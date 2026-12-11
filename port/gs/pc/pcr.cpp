@@ -3014,6 +3014,12 @@ public:
                 drawing_name(), props.deviceName, props.vendorID, props.deviceID, v12.driverName[0] ? v12.driverName : "?",
                 v12.driverInfo, props.driverVersion, VK_API_VERSION_MAJOR(props.apiVersion),
                 VK_API_VERSION_MINOR(props.apiVersion));
+        // (whether a shader's read past a buffer or image is held to it, or can fault and lose the device:
+        // cmake/granite_robust_buffers.cmake, issue #333)
+        const Vulkan::DeviceFeatures &enabled = device_->get_device_features();
+        fprintf(stderr, "[pcr] reads past a buffer: %s; past an image: %s\n",
+                enabled.enabled_features.robustBufferAccess ? "held to it" : "not checked",
+                enabled.vk13_features.robustImageAccess ? "held to it" : "not checked");
         return true;
     }
 
