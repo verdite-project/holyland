@@ -11,6 +11,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "block_hash.hpp"
 #include "render_internal.hpp"
 
 #include <unordered_set>
@@ -524,21 +525,6 @@ bool parse_block(const uint8_t *bytes, uint32_t qwords, RdMeshData &mesh, RdVert
     return true;
 }
 
-uint64_t hash_bytes(const uint8_t *p, size_t n) {
-    uint64_t h = 0x9E3779B97F4A7C15ull ^ n;
-    size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        uint64_t v;
-        memcpy(&v, p + i, 8);
-        h = (h ^ v) * 0xFF51AFD7ED558CCDull;
-        h ^= h >> 32;
-    }
-    for (; i < n; i++) {
-        h = (h ^ p[i]) * 0x100000001B3ull;
-    }
-    return h;
-}
-
 // ---- The mesh cache (the game's thread) ---------------------------------------------------------
 struct CacheEntry {
     uint32_t gen;      // the caller's, or the bytes' hash folded (RD_GEN_HASH)
@@ -621,7 +607,7 @@ extern "C" RdMesh rd_mesh_from_block(const void *block, uint32_t qwords, uint32_
     uint32_t want = gen;
     if (gen == RD_GEN_HASH) {
         auto t0 = dump.file() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-        uint64_t h = hash_bytes(bytes, size_t(qwords) * 16);
+        uint64_t h = rd_block_hash(bytes, size_t(qwords) * 16);
         want = uint32_t(h ^ (h >> 32)) | 1u;
         rd_stats.hash_bytes += uint64_t(qwords) * 16;
         if (dump.f) { // (KF4_ND_DUMP)

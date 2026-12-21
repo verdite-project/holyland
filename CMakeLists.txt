@@ -306,7 +306,7 @@ target_include_directories(kf4_port PRIVATE port/gs/shared)
 # native draw's renderer core (port/include/port/render.h): the game's side hands it draws, the PC renderer
 # draws them (docs/port/NATIVE_DRAW.md)
 enable_language(CXX)
-add_library(kf4_render STATIC port/render/render.cpp port/render/vu1_record.cpp port/render/ripple.cpp)
+add_library(kf4_render STATIC port/render/render.cpp port/render/block_hash.cpp port/render/vu1_record.cpp port/render/ripple.cpp)
 # (vu1_record.cpp's fast arithmetic sets MXCSR's rounding and reads its flags: the compiler must neither assume the
 # rounding nor move a float operation across those). gcc has no -ffp-exception-behavior: its -ftrapping-math (on by
 # default, stated here) with -frounding-math is its equivalent; vu1_record_test compares the fast way with the exact one
@@ -1727,6 +1727,16 @@ if(NOT WIN32)
 endif()
 add_test(NAME vu1_record COMMAND vu1_record_test)
 add_test(NAME vu_matrix COMMAND vu_matrix_test)
+
+# The mesh cache's hash of a block's bytes (port/render/block_hash.cpp)
+add_executable(block_hash_test tests/block_hash_test.cpp port/render/block_hash.cpp)
+set_target_properties(block_hash_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT WIN32)
+    target_compile_options(block_hash_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME block_hash COMMAND block_hash_test)
+endif()
 
 # The reflection's rippled water's record and ADC (port/render/ripple.cpp), and the S and T arithmetic of its shader
 # (port/render/shaders/ripple_maths.h), against Wobble_DrawRippledModel's maths as game/native_draw/nd_water.c writes it
