@@ -1,13 +1,14 @@
-/* Mods' scripts: GDScript, run by Godot's own engine built as a library (libverdot; tools/verdot_build.py builds it
-   from the version in verdot/godot.lock, trimmed to GDScript and Godot's core, with verdot/patches).
+/* Mods' scripts: GDScript, run by Godot's own engine built as a library (libverdot; third_party/verdot/tools/
+   build_runtime.py builds it from the version in its runtime/godot.lock, trimmed to GDScript and Godot's core, with
+   its runtime/patches).
 
    A mod has scripts when its folder has .gd files. Such a mod is off until the player turns it on, as one with a
    plugin is (port/mods.h), and the library is loaded the first time a mod on has them: with none, nothing of Godot is
    in the program.
 
    The scripts' project. At start the game makes a Godot project in <data folder>/verdot/run, its res://:
-     res://addons/verdot/api/      the classes a script is written against, the same files as the editor's
-                                   (editor/godot/addons/verdot/api, beside the program in verdot/api)
+     res://addons/verdot/holyland/api/   the classes a script is written against, the same files as the editor's
+                                   (third_party/verdot/godot; beside the program in verdot/)
      res://mods/<mod>/...          each mod's .gd and .tres files, as they are in its folder
    so a script names another file the way it does in Verdot ("res://mods/my-mod/items/blood_gem.tres"). A script that
    says `class_name` is refused, with its mod's other scripts: those names are one list for every mod (preload instead).
@@ -23,7 +24,7 @@
 
    Threads: everything here is the game's thread, and so is every script: Godot runs on a fiber of its own (8 MB, in
    the host's float mode, never in a save state: port/platform.h), switched to from the game's frame. A call that runs
-   longer than PORT_VERDOT_STUCK_MS is stopped by a watchdog thread at its next loop (verdot/patches: the library's
+   longer than PORT_VERDOT_STUCK_MS is stopped by a watchdog thread at its next loop (runtime/patches: the library's
    changes); a script's error is said in the log with its file and line, and a behaviour with
    PORT_VERDOT_ERRORS_OFF errors is turned off until the next start, with a notice. */
 #ifndef PORT_VERDOT_H

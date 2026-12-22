@@ -71,17 +71,17 @@ jobs:
         with:
           path: out/toolchain-linux
           key: toolchain-linux-${{ hashFiles('packaging/toolchain.lock', 'packaging/fetch.sh', 'packaging/linux/toolchain.sh', 'packaging/linux/build-sdl3.sh', 'packaging/linux/libxml2-stub/*') }}
-      # libverdot, Godot for mods' scripts (tools/verdot_build.py), built again only when what it is made from changed
+      # libverdot, Godot for mods' scripts (third_party/verdot/tools/build_runtime.py), built again only when what it is made from changed
       - name: Restore libverdot
         id: verdot
         uses: actions/cache/restore@v4
         with:
           path: out/verdot/linux
-          key: verdot-linux-${{ hashFiles('verdot/**', 'tools/verdot_build.py') }}
+          key: verdot-linux-${{ hashFiles('third_party/verdot/runtime/**', 'third_party/verdot/tools/build_runtime.py') }}
       - name: libverdot
         run: |
           pip3 install scons==4.11.1
-          python3 tools/verdot_build.py --system linux --jobs 4
+          python3 third_party/verdot/tools/build_runtime.py --out out/verdot --system linux --jobs 4
       - name: Save libverdot
         if: steps.verdot.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -123,14 +123,14 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: out/verdot/windows
-          key: verdot-windows-${{ hashFiles('verdot/**', 'tools/verdot_build.py', 'packaging/toolchain.lock') }}
+          key: verdot-windows-${{ hashFiles('third_party/verdot/runtime/**', 'third_party/verdot/tools/build_runtime.py', 'packaging/toolchain.lock') }}
       - name: libverdot
         if: steps.verdot.outputs.cache-hit != 'true'
         run: |
           pip3 install scons==4.11.1
           release="$(grep -o 'llvm-mingw/releases/download/[0-9]*' packaging/toolchain.lock | head -1 | cut -d/ -f4)"
           curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/$release/llvm-mingw-$release-ucrt-ubuntu-22.04-x86_64.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
-          PATH="$RUNNER_TEMP/llvm-mingw-$release-ucrt-ubuntu-22.04-x86_64/bin:$PATH" python3 tools/verdot_build.py --system windows --jobs 4
+          PATH="$RUNNER_TEMP/llvm-mingw-$release-ucrt-ubuntu-22.04-x86_64/bin:$PATH" python3 third_party/verdot/tools/build_runtime.py --out out/verdot --system windows --jobs 4
       - name: Save libverdot
         if: steps.verdot.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4

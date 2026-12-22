@@ -99,17 +99,17 @@ rm -rf "$ROOT/out/release-$NEW"
 mkdir -p "$DIST"
 
 podman build -q -t holyland-release-linux -f packaging/linux/Containerfile packaging/linux >/dev/null
-# libverdot (Godot for mods' scripts, tools/verdot_build.py): Linux's on Ubuntu 22.04 like the game, Windows' with
+# libverdot (Godot for mods' scripts, third_party/verdot/tools/build_runtime.py): Linux's on Ubuntu 22.04 like the game, Windows' with
 # llvm-mingw; kept in out/verdot-release/ between releases, and built again only when what it is made from changed
 export VERDOT_DIR="$ROOT/out/verdot-release"
 say "libverdot for Linux, on Ubuntu 22.04"
 podman run --rm --userns=keep-id --security-opt label=disable -v "$ROOT:$ROOT" -w "$ROOT" -e HOME="$WORK/home" \
     holyland-release-linux bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory "*" &&
-        python3 tools/verdot_build.py --system linux --out out/verdot-release --jobs 8'
+        python3 third_party/verdot/tools/build_runtime.py --system linux --out out/verdot-release --jobs 8'
 newest="$(objdump -T "$VERDOT_DIR/linux/libverdot.so" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
 [ "$(printf '%s\nGLIBC_2.35\n' "$newest" | sort -V | tail -1)" = GLIBC_2.35 ] || fail "libverdot needs $newest"
 say "libverdot for Windows"
-PATH="$LLVM_MINGW/bin:$PATH" python3 tools/verdot_build.py --system windows --out "$VERDOT_DIR" --jobs 8 \
+PATH="$LLVM_MINGW/bin:$PATH" python3 third_party/verdot/tools/build_runtime.py --system windows --out "$VERDOT_DIR" --jobs 8 \
     || fail "libverdot for Windows (SCons: pip install scons)"
 
 say "the AppImage, on Ubuntu 22.04"

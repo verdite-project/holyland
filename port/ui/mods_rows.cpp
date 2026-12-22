@@ -215,6 +215,9 @@ std::string about(const PortMod *mod) {
         keys += (keys.empty() ? "" : ", ") + std::string(mod->keys[k].label);
     }
     add_line(text, keys.empty() ? keys : port_own_format("Keys: %s.", keys.c_str()));
+    if (mod->other_game) {
+        add_line(text, "This mod is for another game.");
+    }
     if (mod->on && mod->missing[0] != 0) {
         const PortMod *needed = port_mods_by_id(mod->missing);
         text += "\n" + port_own_format("It needs %s, which is not on.", needed != nullptr ? needed->name : mod->missing);
@@ -231,6 +234,9 @@ const char *standing(const PortMod *mod) {
     }
     if (mod->update_waiting) {
         return "Updates on restart";
+    }
+    if (mod->other_game) {
+        return "For another game";
     }
     if (mod->on && mod->missing[0] != 0) {
         return "Needs another mod"; // (its page says which)
@@ -313,7 +319,7 @@ const char *note_at(size_t n) {
     case Part::mod_entry:
         return slots[n].mod == state.installed_mod ? state.message.c_str() : "";
     case Part::mod_on:
-        if (mod != nullptr && mod->on != mod->applied && mod->missing[0] == 0) {
+        if (mod != nullptr && mod->on != mod->applied && mod->missing[0] == 0 && !mod->other_game) {
             return mod->on ? "Restart Holyland to turn it on." : "Restart Holyland to turn it off.";
         }
         return "";
@@ -840,7 +846,7 @@ std::string waiting_changes() {
     std::string changes;
     for (int m = 0; m < port_mods_count(); m++) {
         const PortMod *mod = port_mods_get(m);
-        if ((mod->on != mod->applied && mod->missing[0] == 0) || mod->removed || mod->update_waiting) {
+        if ((mod->on != mod->applied && mod->missing[0] == 0 && !mod->other_game) || mod->removed || mod->update_waiting) {
             changes += std::string(mod->id) + " " + standing(mod) + "\n";
         }
     }

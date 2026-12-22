@@ -282,11 +282,13 @@ static void make_mods(const char *root) {
     }
     /* "after" and "needs": aa-after is applied after c-signs, e-needs not at all (zz-gone is not there) */
     {
-        static const char *const manifests[][2] = {{"aa-after", "{ \"after\": [\"c-signs\"] }"},
+        static const char *const manifests[][2] = {{"f-other", "{ \"game\": \"zeptar\" }"},
+                                                   {"g-ours", "{ \"game\": \"holyland\" }"},
+                                                   {"aa-after", "{ \"after\": [\"c-signs\"] }"},
                                                    {"e-needs", "{ \"needs\": [\"zz-gone\"], \"after\": [\"zz-gone\"] }"}};
         int i;
 
-        for (i = 0; i < 2; i++) {
+        for (i = 0; i < 4; i++) {
             snprintf(path, sizeof(path), "%s/%s", root, manifests[i][0]);
             make_dir(path);
             snprintf(path, sizeof(path), "%s/%s/mod.json", root, manifests[i][0]);
@@ -425,7 +427,9 @@ static void test_disc(const char *base) {
     {
         PortMod *coded = port_mods_by_id("d-code");
 
-        CHECK(port_mods_count() == 7); /* 0-clash, a-text, b-files, c-signs, aa-after, d-code, e-needs (not _off) */
+        CHECK(port_mods_count() == 9); /* 0-clash, a-text, b-files, c-signs, aa-after, d-code, e-needs, f-other, g-ours (not _off) */
+        CHECK(port_mods_by_id("f-other") != NULL && port_mods_by_id("f-other")->other_game && !port_mods_by_id("f-other")->applied);
+        CHECK(port_mods_by_id("g-ours") != NULL && !port_mods_by_id("g-ours")->other_game && port_mods_by_id("g-ours")->applied);
         CHECK(strcmp(port_mods_get(3)->id, "c-signs") == 0 && strcmp(port_mods_get(4)->id, "aa-after") == 0);
         CHECK(port_mods_by_id("aa-after") != NULL && port_mods_by_id("aa-after")->applied);
         CHECK(port_mods_by_id("e-needs") != NULL && port_mods_by_id("e-needs")->on && !port_mods_by_id("e-needs")->applied &&

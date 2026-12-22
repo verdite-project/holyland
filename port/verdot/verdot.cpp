@@ -42,7 +42,7 @@ namespace {
 
 constexpr std::size_t kStackBytes = (8u << 20) - (64u << 10); // a fiber slot's whole stack: Godot's deepest is ~5.4 MB
 constexpr int kEventArgs = 4;
-constexpr const char *kMainScript = "res://addons/verdot/api/scripts_main.gd";
+constexpr const char *kMainScript = "res://addons/verdot/holyland/api/scripts_main.gd";
 #ifdef _WIN32
 constexpr const char *kLibrary = "libverdot.dll";
 #else
@@ -65,7 +65,7 @@ struct Godot {
     void *library = nullptr;
     GDExtensionObjectPtr (*create)(int, char **, GDExtensionInitializationFunction) = nullptr;
     void (*destroy)(GDExtensionObjectPtr) = nullptr;
-    void (*stop_scripts)(int) = nullptr; // verdot/patches
+    void (*stop_scripts)(int) = nullptr; // third_party/verdot/runtime/patches
     GDExtensionInterfaceGetProcAddress proc = nullptr;
     GDExtensionClassLibraryPtr token = nullptr;
     GDExtensionObjectPtr instance = nullptr;
@@ -629,7 +629,7 @@ int port_verdot_start(void) {
     godot.stop_scripts = reinterpret_cast<decltype(godot.stop_scripts)>(symbol("verdot_stop_scripts"));
     auto no_leak_reports = reinterpret_cast<void (*)(void)>(symbol("verdot_no_leak_reports"));
     if (godot.create == nullptr || godot.destroy == nullptr || godot.stop_scripts == nullptr || no_leak_reports == nullptr) {
-        std::fprintf(stderr, "[verdot] %s is not Holyland's Godot (verdot/patches)\n", kLibrary);
+        std::fprintf(stderr, "[verdot] %s is not Verdot's Godot (third_party/verdot/runtime/patches)\n", kLibrary);
         script_mods.clear();
         return 0;
     }

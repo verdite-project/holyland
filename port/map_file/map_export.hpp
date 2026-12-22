@@ -1,4 +1,4 @@
-// A map as files the map editor opens (editor/godot/addons/verdot):
+// A map as files the map editor opens (third_party/verdot):
 //   map.glb    its models and collision meshes, a node each, in metres and y up as glTF has it; nothing is placed
 //   map.json   its lists as the game has them (centimetres, y down), what their fields are, and names for them
 // They hold the game's own data: for the person whose disc it is, never in a mod.

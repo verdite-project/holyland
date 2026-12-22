@@ -405,6 +405,8 @@
 {"%d messages or names", "メッセージまたは名前 %d件"},
 {"1 field of the game's items", "ゲームのアイテムの項目 1件"},
 {"%d fields of the game's items", "ゲームのアイテムの項目 %d件"},
+{"For another game", "別のゲーム用"},
+{"This mod is for another game.", "このMODは別のゲーム用です。"},
 {"Needs another mod", "別のMODが必要"},
 {"It needs %s, which is not on.", "%s が必要ですが、ONになっていません。"},
 {"A script of %s stopped after %d errors.", "%s のスクリプトが %d 回のエラーで停止しました。"},

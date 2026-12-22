@@ -1,4 +1,4 @@
-/* What mods add to the game's items and change in them: <mod>/content.json, which Verdot (editor/godot) writes.
+/* What mods add to the game's items and change in them: <mod>/content.json, which Verdot (third_party/verdot) writes.
 
      {
        "format": 1,

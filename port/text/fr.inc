@@ -405,6 +405,8 @@
 {"%d messages or names", "%d messages ou noms"},
 {"1 field of the game's items", "1 champ des objets du jeu"},
 {"%d fields of the game's items", "%d champs des objets du jeu"},
+{"For another game", "Pour un autre jeu"},
+{"This mod is for another game.", "Ce mod est destiné à un autre jeu."},
 {"Needs another mod", "Requiert un autre mod"},
 {"It needs %s, which is not on.", "Il requiert %s, qui n'est pas activé."},
 {"A script of %s stopped after %d errors.", "Un script de %s s'est arrêté après %d erreurs."},

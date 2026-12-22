@@ -1,6 +1,7 @@
 // Mod packages and the mods folder's waiting changes (port/include/port/mods_install.h). The zip is read with
 // libchdr's miniz (cmake/libchdr.cmake builds its zip reader), straight from the file.
 #include "port/mods_install.h"
+#include "port/mods.h"
 #include "port/own_text.h" // OWN_WORD
 
 #include <cstdint>
@@ -267,8 +268,9 @@ size_t append_bytes(void *to, mz_uint64, const void *bytes, size_t size) {
     return size;
 }
 
-// *out from the package's mod.json (as port/platform/mods.c reads one); false: not readable
-bool read_manifest(Package &package, const Layout &layout, PortModPackage *out) {
+// *out from the package's mod.json (as port/platform/mods.c reads one), and whether it is another game's mod;
+// false: not readable
+bool read_manifest(Package &package, const Layout &layout, PortModPackage *out, bool *other_game) {
     if (layout.manifest < 0) {
         return true; // (a data mod)
     }
@@ -287,6 +289,8 @@ bool read_manifest(Package &package, const Layout &layout, PortModPackage *out) 
     copy_text(out->description, sizeof(out->description), root, "description");
     const cJSON *api = cJSON_GetObjectItemCaseSensitive(root, "api");
     out->api = cJSON_IsNumber(api) ? api->valueint : 0; // (cJSON's int: held to int's range)
+    const cJSON *game = cJSON_GetObjectItemCaseSensitive(root, "game");
+    *other_game = cJSON_IsString(game) && std::string_view(game->valuestring) != PORT_MOD_GAME;
     const cJSON *plugin = cJSON_GetObjectItemCaseSensitive(root, "plugin");
     out->has_plugin = cJSON_IsObject(plugin) && plugin->child != nullptr;
     cJSON_Delete(root);
@@ -315,8 +319,13 @@ std::optional<Layout> look_inside(Package &package, const char *path, const char
     std::snprintf(out->name, sizeof(out->name), "%s", id.c_str());
     out->bytes = (long long)layout->bytes;
     out->has_scripts = layout->scripts;
-    if (!read_manifest(package, *layout, out)) {
+    bool other_game = false;
+    if (!read_manifest(package, *layout, out, &other_game)) {
         *result = PORT_MOD_PACKAGE_UNREADABLE;
+        return std::nullopt;
+    }
+    if (other_game) {
+        *result = PORT_MOD_PACKAGE_OTHER_GAME;
         return std::nullopt;
     }
     if (out->api > HL_API_MAJOR) {
@@ -433,6 +442,8 @@ extern "C" const char *port_mod_package_problem(PortModPackageResult result) {
         return OWN_WORD("This isn't a Holyland mod: it has no mod.json, files folder or text.json.");
     case PORT_MOD_PACKAGE_UNSAFE:
         return OWN_WORD("Not installed: a file in it tries to write outside the mod's folder.");
+    case PORT_MOD_PACKAGE_OTHER_GAME:
+        return "This mod is for another game.";
     case PORT_MOD_PACKAGE_NEWER_API:
         return OWN_WORD("This mod needs a newer version of Holyland.");
     case PORT_MOD_PACKAGE_NO_FOLDER:

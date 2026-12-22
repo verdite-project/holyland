@@ -302,7 +302,7 @@ if(NOT MSVC)
     target_compile_options(kf4_mod_link PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wshadow>)
 endif()
 # a map of the game taken apart and put together, mods' changes to maps and the map editor's export
-# (editor/godot): C++20
+# (third_party/verdot): C++20
 add_library(kf4_map_file STATIC port/map_file/map_file.cpp port/map_file/map_changes.cpp
             port/map_file/map_textures.cpp port/map_file/map_models.cpp port/map_file/map_export.cpp
             port/map_file/map_contents.cpp port/map_file/strips.cpp port/map_file/model_write.cpp
@@ -335,7 +335,7 @@ if(NOT MSVC)
 endif()
 target_link_libraries(kf4_port PRIVATE kf4_content)
 # mods' scripts (port/include/port/verdot.h): the scripts' project made of plain files, and Godot run from libverdot
-# (tools/verdot_build.py); the program finds the API's GDScript (editor/godot/addons/verdot) beside it in verdot/,
+# (third_party/verdot/tools/build_runtime.py); the program finds the API's GDScript (third_party/verdot/godot) beside it in verdot/,
 # and the library beside it, copied there from KF4_VERDOT_DIR when it has one
 add_library(kf4_verdot_project STATIC port/verdot/scripts_project.cpp)
 target_include_directories(kf4_verdot_project PUBLIC port/verdot port/include)
@@ -927,11 +927,15 @@ add_executable(kf4 port/platform/main_host.c $<TARGET_OBJECTS:kf4_state_begin> $
     $<TARGET_OBJECTS:ico_audio> $<TARGET_OBJECTS:kf4_state_end> $<TARGET_OBJECTS:game_host>)
 target_compile_options(kf4 PRIVATE ${KF4_GAME_FLAGS})
 target_link_libraries(kf4 PRIVATE kf4_port ${CMAKE_DL_LIBS})
-# mods' scripts (port/include/port/verdot.h): the API's GDScript beside kf4 in verdot/addons/verdot/, as the editor
-# has it, and libverdot when tools/verdot_build.py has built it (else scripts are off, and the log says why)
-file(GLOB KF4_VERDOT_API CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/editor/godot/addons/verdot/api/*.gd)
+# mods' scripts (port/include/port/verdot.h): the API's GDScript beside kf4 in verdot/addons/verdot/holyland/, as the
+# editor has it, and libverdot when third_party/verdot/tools/build_runtime.py has built it (else scripts are off, and the log says why)
+set(KF4_VERDOT_SCRIPTS ${CMAKE_SOURCE_DIR}/third_party/verdot/godot/addons/verdot/holyland)
+if(NOT EXISTS ${KF4_VERDOT_SCRIPTS}/api/scripts_main.gd)
+    message(FATAL_ERROR "third_party/verdot is missing: run git submodule update --init")
+endif()
+file(GLOB KF4_VERDOT_API CONFIGURE_DEPENDS ${KF4_VERDOT_SCRIPTS}/api/*.gd)
 foreach(kind item weapon worn)
-    list(APPEND KF4_VERDOT_CONTENT ${CMAKE_SOURCE_DIR}/editor/godot/addons/verdot/content/holyland_${kind}.gd)
+    list(APPEND KF4_VERDOT_CONTENT ${KF4_VERDOT_SCRIPTS}/content/holyland_${kind}.gd)
 endforeach()
 if(WIN32)
     set(KF4_VERDOT_LIBRARY_NAME libverdot.dll)
@@ -947,10 +951,12 @@ else()
     set(KF4_VERDOT_DEFAULT_DIR ${CMAKE_SOURCE_DIR}/out/verdot/${KF4_VERDOT_SYSTEM})
 endif()
 set(KF4_VERDOT_DIR ${KF4_VERDOT_DEFAULT_DIR} CACHE PATH
-    "where tools/verdot_build.py put libverdot, copied beside kf4 when it is there")
+    "where build_runtime.py put libverdot, copied beside kf4 when it is there")
 # (a target of its own, so that a change to a .gd file is copied without kf4 linked again)
-set(KF4_VERDOT_OUT ${CMAKE_CURRENT_BINARY_DIR}/verdot/addons/verdot)
+set(KF4_VERDOT_OUT ${CMAKE_CURRENT_BINARY_DIR}/verdot/addons/verdot/holyland)
+# (api/ and content/ beside holyland/: where a build folder from before had them; each class is to be there once)
 set(KF4_VERDOT_COPY
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${KF4_VERDOT_OUT}/../api ${KF4_VERDOT_OUT}/../content
     COMMAND ${CMAKE_COMMAND} -E make_directory ${KF4_VERDOT_OUT}/api ${KF4_VERDOT_OUT}/content
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KF4_VERDOT_API} ${KF4_VERDOT_OUT}/api
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KF4_VERDOT_CONTENT} ${KF4_VERDOT_OUT}/content)

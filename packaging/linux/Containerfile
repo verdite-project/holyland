@@ -8,5 +8,5 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
         libxinerama-dev libxkbcommon-dev libwayland-dev libegl-dev libdecor-0-dev libpulse-dev libasound2-dev \
         libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev python3-pip \
     && rm -rf /var/lib/apt/lists/*
-# (libverdot's build, tools/verdot_build.py: Godot needs SCons 4.4 or newer, and Ubuntu 22.04's is 4.0)
+# (libverdot's build, third_party/verdot/tools/build_runtime.py: Godot needs SCons 4.4 or newer, and Ubuntu 22.04's is 4.0)
 RUN pip3 install --no-cache-dir scons==4.11.1

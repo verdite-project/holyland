@@ -37,6 +37,7 @@
    true, "settings": {"<key>": 1}}}); a mod is on by default unless it has a plugin. On and off take effect at the
    next start: the files and text are applied, and plugins loaded, once. */
 
+#define PORT_MOD_GAME "holyland"   /* mod.json's "game", which Verdot writes; a mod without one is for Holyland */
 #define PORT_MOD_SETTINGS 16
 #define PORT_MOD_KEYS 8
 #define PORT_MOD_CHOICES 8
@@ -71,6 +72,7 @@ typedef struct {
     int api;                  /* the API major it needs, 0 none (a data mod) */
     char plugin[1100];        /* its plugin for this system, "" none */
     int has_plugin;           /* it names a plugin for some system */
+    int other_game;           /* its mod.json's "game" is not PORT_MOD_GAME: it is never applied */
     int has_scripts;          /* it has scripts (port/verdot.h): code, as a plugin is */
     char script[256];         /* mod.json's "script": its main script, a path in its folder; "" none */
     int on;                   /* the player's choice (or the default) */

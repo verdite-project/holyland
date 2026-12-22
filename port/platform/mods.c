@@ -1378,6 +1378,8 @@ static void read_manifest(PortMod *mod) {
     copy_string(mod->version, sizeof(mod->version), root, "version");
     copy_string(mod->author, sizeof(mod->author), root, "author");
     copy_string(mod->description, sizeof(mod->description), root, "description");
+    item = cJSON_GetObjectItemCaseSensitive(root, "game");
+    mod->other_game = cJSON_IsString(item) && strcmp(item->valuestring, PORT_MOD_GAME) != 0;
     mod->api = json_int(root, "api", 0);
     copy_string(mod->script, sizeof(mod->script), root, "script");
     mod->start_map = json_int(cJSON_GetObjectItemCaseSensitive(root, "start"), "map", -1);
@@ -1577,6 +1579,10 @@ void port_mods_open(const char *folder) {
 
         if (!m->on) {
             fprintf(stderr, "[mods] %s: off (the player menu's Mods page)\n", m->id);
+            continue;
+        }
+        if (m->other_game) {
+            fprintf(stderr, "[mods] %s: left out: it is a mod for another game\n", m->id);
             continue;
         }
         if (missing_need(m) != NULL) {

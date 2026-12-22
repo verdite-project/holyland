@@ -10,7 +10,7 @@
 #     cmake/granite_*.cmake edits already made: the player's configure finds them and writes nothing,
 #     so the source can be read-only (an AppImage, Program Files);
 #   - libverdot for the system the release is for (VERDOT_SYSTEM: linux or windows), Godot built as a library for mods'
-#     scripts (port/include/port/verdot.h), from $VERDOT_DIR/<system>/ (default out/verdot; tools/verdot_build.py)
+#     scripts (port/include/port/verdot.h), from $VERDOT_DIR/<system>/ (default out/verdot; third_party/verdot/tools/build_runtime.py)
 #     into verdot/prebuilt/:
 #     the game's build copies it beside the program. Without it the release's game runs no mods' scripts.
 #
@@ -38,9 +38,16 @@ copy_tracked() {
 
 echo "==> the port"
 copy_tracked "$ROOT" "$SRC" . ':!docs' ':!patches' ':!launcher' ':!packaging' ':!.github' ':!decomp' \
-    ':!third_party/parallel-gs' ':!*.md' ':!recomplauncher.json'
+    ':!third_party/parallel-gs' ':!third_party/verdot' ':!*.md' ':!recomplauncher.json'
 copy_tracked "$ROOT" "$SRC" packaging/shared
 cp "$ROOT/LICENSE" "$SRC/" 2>/dev/null || true
+# (a submodule: the files of its own repository. The game's build takes Holyland's scripts' API from it)
+VERDOT_SCRIPTS=godot/addons/verdot/holyland
+[ -f "$ROOT/third_party/verdot/$VERDOT_SCRIPTS/api/scripts_main.gd" ] || {
+    echo "payload.sh: third_party/verdot is not checked out (git submodule update --init)" >&2
+    exit 1
+}
+copy_tracked "$ROOT/third_party/verdot" "$SRC/third_party/verdot" "$VERDOT_SCRIPTS/api" "$VERDOT_SCRIPTS/content"
 
 if [ -n "${VERDOT_SYSTEM:-}" ]; then
     echo "==> libverdot for $VERDOT_SYSTEM"
@@ -50,7 +57,7 @@ if [ -n "${VERDOT_SYSTEM:-}" ]; then
         mkdir -p "$SRC/verdot/prebuilt/$VERDOT_SYSTEM"
         cp "$LIBRARY" "$BUILT/GODOT_LICENSE.txt" "$SRC/verdot/prebuilt/$VERDOT_SYSTEM/"
     else
-        echo "payload.sh: WARNING: no $LIBRARY (tools/verdot_build.py --system $VERDOT_SYSTEM): this release runs no mods' scripts" >&2
+        echo "payload.sh: WARNING: no $LIBRARY (third_party/verdot/tools/build_runtime.py --system $VERDOT_SYSTEM): this release runs no mods' scripts" >&2
     fi
 fi
 

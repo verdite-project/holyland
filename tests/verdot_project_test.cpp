@@ -39,10 +39,10 @@ int main(int argc, char **argv) {
     const fs::path root = argc > 1 ? fs::path(argv[1]) : fs::temp_directory_path() / "verdot_project_test";
     fs::remove_all(root);
     const fs::path api = root / "program/verdot", mods = root / "mods", run = root / "run";
-    write(api / "addons/verdot/api/holyland_game.gd", "## The game\nclass_name HolylandGame\nextends RefCounted\n");
-    write(api / "addons/verdot/api/holyland_behavior.gd", "@abstract\nclass_name HolylandBehavior extends RefCounted\n");
-    write(api / "addons/verdot/api/game_link.gd", "extends RefCounted\n");
-    write(api / "addons/verdot/content/holyland_item.gd", "@tool\nclass_name HolylandItem\nextends Resource\n");
+    write(api / "addons/verdot/holyland/api/holyland_game.gd", "## The game\nclass_name HolylandGame\nextends RefCounted\n");
+    write(api / "addons/verdot/holyland/api/holyland_behavior.gd", "@abstract\nclass_name HolylandBehavior extends RefCounted\n");
+    write(api / "addons/verdot/holyland/api/game_link.gd", "extends RefCounted\n");
+    write(api / "addons/verdot/holyland/content/holyland_item.gd", "@tool\nclass_name HolylandItem\nextends Resource\n");
     write(mods / "good/scripts/drain.gd", "extends HolylandWeaponBehavior\n# class_name in a comment is fine\n");
     write(mods / "good/items/gem.tres", "[gd_resource type=\"Resource\" uid=\"uid://own\" format=3]\n\n"
                                         "[ext_resource type=\"Script\" uid=\"uid://v210wyavs8uo\" path=\"res://a.gd\" id=\"1\"]\n");
@@ -67,13 +67,13 @@ int main(int argc, char **argv) {
     CHECK(read(run / "mods/good/items/gem.tres") == "[gd_resource type=\"Resource\" uid=\"uid://own\" format=3]\n\n"
                                                     "[ext_resource type=\"Script\" path=\"res://a.gd\" id=\"1\"]\n");
     CHECK(!fs::exists(run / "mods/named"));
-    CHECK(fs::exists(run / "addons/verdot/api/game_link.gd") && fs::exists(run / "project.godot"));
+    CHECK(fs::exists(run / "addons/verdot/holyland/api/game_link.gd") && fs::exists(run / "project.godot"));
 
     const std::string classes = read(run / ".godot/global_script_class_cache.cfg");
     CHECK(classes.find("\"class\": &\"HolylandGame\",") != std::string::npos);
     CHECK(classes.find("\"base\": &\"RefCounted\",\n\"class\": &\"HolylandBehavior\",") != std::string::npos);
     CHECK(classes.find("\"is_abstract\": true") != std::string::npos);
-    CHECK(classes.find("\"path\": \"res://addons/verdot/content/holyland_item.gd\"") != std::string::npos);
+    CHECK(classes.find("\"path\": \"res://addons/verdot/holyland/content/holyland_item.gd\"") != std::string::npos);
     CHECK(classes.find("\"is_tool\": true") != std::string::npos);
     CHECK(classes.find("game_link") == std::string::npos);
 

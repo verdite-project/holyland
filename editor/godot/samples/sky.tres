@@ -1,8 +1,0 @@
-[gd_resource type="StandardMaterial3D" load_steps=2 format=3]
-
-[ext_resource type="Texture2D" path="res://samples/sky.png" id="1"]
-
-[resource]
-resource_name = "Sky"
-albedo_texture = ExtResource("1")
-shading_mode = 0
