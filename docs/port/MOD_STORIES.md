@@ -60,7 +60,9 @@ A `creature` or `object` left out is the one the event is about.
 | `gold`, `experience` | `by` |
 | `teach`, `cast` | `magic`: a spell of the game's learned; any magic cast for nothing |
 | `raise` | `attribute` (`hp`, `mp`, `strength`, `magic`), `by` (1) |
-| `heal`; `hurt_player` | `hp`, `mp`; `by` |
+| `heal`; `hurt_player`; `spend_mp` | `hp`, `mp`; `by`; `by` |
+| `pace` | `percent` (100): how fast the player walks, 400 at most, until the next `pace` or a load |
+| `push` | `ahead`, `up`, metres a second: a dash or, upwards, a leap: 12 up is 1.4 metres high, 15 is 2.1 |
 | `mark`; `add` | `name`, `to` (1); `name`, `by` (1): a number of the story's own, kept in the save. `{name}` in a text shows it |
 | `flag`; `value`; `map_flag` | the game's own story: `flag`, `to` (1); `value`, `to`; `flag`, `to`, `map` (the one the player is in) |
 | `warp` | `map`, `position` (its start), `heading` (0). The steps after it are done there |
@@ -93,6 +95,8 @@ Each may also say `"not": true`.
 | `has`; `wears`; `has_gold` | `item`, `count` (1); `item`; `at_least` |
 | `flag`; `value`; `map_flag` | `flag` or `value`, `at_least` (1), and `map` |
 | `in_map`; `open`; `alive` | `map`; `object`; `creature`, in play now |
+| `has_mp` | `at_least` |
+| `on_ground` | the player stands on something: not in the air, nor in water |
 | `level`; `attribute`; `hp_below` | `at_least`; `attribute`, `at_least`; `percent` |
 | `quest` | `quest`, `stage`: it has come to it; without a stage, it is begun and not over |
 | `setting` | `setting`, one of `mod.json`'s, `value` (1) |

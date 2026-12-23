@@ -46,8 +46,11 @@ RUNS = {
     "sounds": Run(2400, {"sounds": {}}, []),
     "film": Run(2700, {"film": {}}, [r"test: filming true, moved 0\.00", r"test: filming false, walked true"]),
     "whole_game": Run(4600, {"whole_game": {}, "to_the_keeper": {}}, [
-        r"map 70, The Gatehouse", r"filming true", r"sword 1, herbs 3", r"map 71, The Undercroft", r"has the ember", r"map 72, The Walled Garden",
+        r"map 70, The Gatehouse", r"filming true", r"sword 1, herbs 3", r"map 71, The Undercroft", r"leapt 3\.[0-6]\d, down again true", r"has the ember", r"map 72, The Walled Garden",
         r"used whole_game/keeper"]),
+    "moves": Run(2700, {"moves": {}, "light_feet": {}}, [
+        r"test: pace 1\.00", r"on the ground true", r"walked (1\.[5-9]|2).*ratio (1\.[5-9]|2)", r"pushed (1\.[5-9]|2\.[0-2])",
+        r"leapt 0\.[78]\d, in the air true, down again true, moved 0\.0"]),
     "titled": Run(2400, {"titled": {}}, [r"test: the end"]),
     "asks": Run(3700, {"asks": {}}, [
         r"test: map 99", r"entering true, no map 900 true", r"player hit for 2 by an enemy false", r"test: map 2,",

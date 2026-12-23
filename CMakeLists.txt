@@ -850,7 +850,7 @@ target_sources(game_data PRIVATE game/map_additions.c)
 target_sources(game_data PRIVATE game/mod_save.c)
 # the items mods add, for the game's code (game/content.h; in every folder's patch that asks what an item is)
 target_sources(game_data PRIVATE game/content.c game/lying_models.c game/verdot_game.c game/verdot_creature.c
-    game/verdot_player.c game/verdot_world.c game/verdot_film.c game/verdot_talk.c game/verdot_pages.c game/verdot_text.c)
+    game/verdot_player.c game/verdot_world.c game/verdot_film.c game/verdot_move.c game/verdot_talk.c game/verdot_pages.c game/verdot_text.c)
 # Smith Job Timers: the smith's Receive list with the time left (game/smith_jobs.c; ui.patch)
 target_sources(game_data PRIVATE game/smith_jobs.c)
 # the font layout of the disc's release (game/release_text.h; ui.patch)

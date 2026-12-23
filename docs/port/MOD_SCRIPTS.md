@@ -59,6 +59,24 @@ func on_enemy_used(talk: HolylandTalk) -> void:
   `play_ending` ends the game as its own end does, `return_to_title` without the ending ([MODS.md](MODS.md), The title).
 - Places are metres, `y` up, as in Verdot's maps; headings are degrees, 0 to -Z.
 
+## How the player moves
+
+```gdscript
+func on_loaded() -> void:
+	player.pace = 1.3                                      # a third faster than the game has it; 0 to 4
+
+func on_key_pressed(key: String) -> void:
+	if key == "leap" and player.on_ground:
+		player.push(player.forward() * 4.0 + Vector3.UP * 13.0) # metres a second
+```
+
+- `pace` is walking alone, not turning. It is not in a save: set it in `on_loaded`. Weight, water and ailments slow the player as ever.
+- `push` takes the place of what is left of the last one. On the ground it wears off (9 metres a second end after 2 metres), in the air it
+  does not. Up, 12 is a leap of 1.4 metres and 15 one of 2.1; who comes down from high enough is hurt, as in any fall. Up does nothing in water.
+- Walls and roofs of the maps stop the player as ever. Doors and other objects do not stop a head from below, and a leap may bring the player
+  over a low wall to where the map has no floor.
+- `modding/examples/light_feet` has a leap and a dash without code. `game/verdot_move.c` has it.
+
 ## A film: the camera where a mod wants it
 
 ```gdscript

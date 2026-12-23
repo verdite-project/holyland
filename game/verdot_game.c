@@ -17,6 +17,7 @@
 #include "port/verdot.h"
 #include "verdot_creature.h"
 #include "verdot_film.h"
+#include "verdot_move.h"
 #include "verdot_game.h"
 #include "verdot_player.h"
 #include "verdot_talk.h"
@@ -597,7 +598,7 @@ static const PortVerdotFunction game_functions[] = {
 };
 
 const PortVerdotFunction *const port_verdot_function_tables[] = {
-    game_functions, verdot_player_functions, verdot_world_functions, verdot_film_functions, verdot_talk_functions, verdot_text_functions, NULL,
+    game_functions, verdot_player_functions, verdot_world_functions, verdot_film_functions, verdot_move_functions, verdot_talk_functions, verdot_text_functions, NULL,
 };
 
 /* ---- Enemies and the game's people: told when they come into play and leave it ----------------------------------- */
