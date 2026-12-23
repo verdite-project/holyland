@@ -935,6 +935,7 @@ if(NOT EXISTS ${KF4_VERDOT_SCRIPTS}/api/scripts_main.gd)
     message(FATAL_ERROR "third_party/verdot is missing: run git submodule update --init")
 endif()
 file(GLOB KF4_VERDOT_API CONFIGURE_DEPENDS ${KF4_VERDOT_SCRIPTS}/api/*.gd)
+file(GLOB KF4_VERDOT_STORY CONFIGURE_DEPENDS ${KF4_VERDOT_SCRIPTS}/../story/*.gd) # (what every game's stories share)
 foreach(kind item weapon worn)
     list(APPEND KF4_VERDOT_CONTENT ${KF4_VERDOT_SCRIPTS}/content/holyland_${kind}.gd)
 endforeach()
@@ -958,8 +959,9 @@ set(KF4_VERDOT_OUT ${CMAKE_CURRENT_BINARY_DIR}/verdot/addons/verdot/holyland)
 # (api/ and content/ beside holyland/: where a build folder from before had them; each class is to be there once)
 set(KF4_VERDOT_COPY
     COMMAND ${CMAKE_COMMAND} -E rm -rf ${KF4_VERDOT_OUT}/../api ${KF4_VERDOT_OUT}/../content
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${KF4_VERDOT_OUT}/api ${KF4_VERDOT_OUT}/content
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${KF4_VERDOT_OUT}/api ${KF4_VERDOT_OUT}/content ${KF4_VERDOT_OUT}/../story
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KF4_VERDOT_API} ${KF4_VERDOT_OUT}/api
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KF4_VERDOT_STORY} ${KF4_VERDOT_OUT}/../story
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KF4_VERDOT_CONTENT} ${KF4_VERDOT_OUT}/content)
 if(EXISTS ${KF4_VERDOT_DIR}/${KF4_VERDOT_LIBRARY_NAME})
     list(APPEND KF4_VERDOT_COPY COMMAND ${CMAKE_COMMAND} -E copy_if_different

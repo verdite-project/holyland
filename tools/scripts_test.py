@@ -33,6 +33,9 @@ RUNS = {
     "talk": Run(2700, {"talk": {}}, [r"test: loaded", r"ok: heading", r"ok: no such script", r"ok: the third choice", r"test: said"]),
     "errand": Run(3300, {"errand": {"wanted": 1}, "to_the_old_man": {}},
                   [r"took the errand, gold 0", r"test: paid 300"]),
+    "old_smith": Run(3600, {"old_smith": {}, "to_the_smith": {}},
+                     [r"smith is there, takes orders true", r"used old_smith/smith", r"hammer 1, sword 0, gold 0",
+                      r"hammer 0, sword 0, gold 300", r"hammer 0, sword 1, gold 50"]),
     "many_magics": Run(2500, {"many_magics": {}},
                        [r"test: Spell 39, launched true, mp 200", r"staff true", r"cast many_magics/spell_38, mp 162"]),
     "asks": Run(3700, {"asks": {}}, [

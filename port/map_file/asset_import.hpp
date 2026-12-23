@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -31,6 +32,10 @@ private:
     std::map<std::string, Blob> files_;
     std::map<int, std::optional<MapContents>> maps_;
 };
+
+// Lets an enemy's kind be loaded into any of the game's five places for kinds. A map may give an enemy a place of its own
+// (0 to 4), which one of another kind would wait for as long as the kind it was a copy of is there.
+void use_any_place(std::span<std::uint8_t> enemy);
 
 // The items that can lie in a map: its own, those its enemies drop and those its chests, graves and the like hold
 std::set<int> lying_items(const MapFile &map, DiscFiles &disc);

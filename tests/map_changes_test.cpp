@@ -128,6 +128,9 @@ void adding() {
                                            "changed": {"enemies": {"1": {"kind": 12}}})")});
     check("an enemy of a mod's kind, and one made another kind", lord.map && get(lord, ListId::enemies, 2, "kind") == 256 &&
                                                                    get(lord, ListId::enemies, 1, "kind") == 12);
+    const auto place = [&](const Applied &from, std::size_t enemy) { return from.map->record(ListId::enemies, enemy)[0x34]; };
+    check("  each loaded wherever there is room", lord.map && place(lord, 2) == 0xFF && place(lord, 1) == 0xFF);
+    check("  one of the same kind where it was", more.map && place(more, 2) == place(lord, 0) && place(more, 2) != 0xFF);
     check("ids of their own", more.map && get(more, ListId::objects, 4, "id") == 0 &&
                                   get(more, ListId::enemies, 2, "id") == 255 && get(more, ListId::enemies, 3, "id") == 254);
 

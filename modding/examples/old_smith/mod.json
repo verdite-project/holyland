@@ -1,0 +1,11 @@
+{
+  "id": "old_smith",
+  "name": "The Old Smith",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of a story without code: a smith in the Village Ruins has lost a hammer, and opens a shop for whoever brings it back.",
+  "game": "holyland",
+  "keys": [
+    {"key": "journal", "label": "Journal", "default": "key:J"}
+  ]
+}

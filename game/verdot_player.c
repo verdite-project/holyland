@@ -211,6 +211,18 @@ static const char *item_title(const PortVerdotValue *args, int count, PortVerdot
     return NULL;
 }
 
+/* (item) how many the player can carry: 0, there is no such item */
+static const char *item_most(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    int item;
+
+    if (!takes(args, count, "t")) {
+        return "item_most takes an item's name";
+    }
+    item = named_item(&args[0]);
+    put_int(result, item < 0 ? 0 : Item_IsEquipment(item) ? 1 : 99);
+    return NULL;
+}
+
 /* ---- Magic ------------------------------------------------------------------------------------------------------ */
 /* The row of a magic a script names ("my-mod/frost", "12"), 0 none */
 static int named_magic(const PortVerdotValue *args, int count) {
@@ -341,6 +353,7 @@ const PortVerdotFunction verdot_player_functions[] = {
     {"use_item", use_item},
     {"take", take},
     {"item_title", item_title},
+    {"item_most", item_most},
     {"magic_title", magic_title},
     {"magic_name", magic_name},
     {"magic_level", magic_level},

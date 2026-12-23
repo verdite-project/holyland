@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "items": {
+    "hammer": {"like": 47, "name": "Smith's Hammer", "text": "The handle is worn to the shape of a hand."}
+  },
+  "creatures": {
+    "smith": {"like": 107, "thinks": true}
+  }
+}

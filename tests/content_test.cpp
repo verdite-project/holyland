@@ -241,7 +241,7 @@ static void creatures() {
     const std::uint8_t *mindful = chr.data() + static_cast<std::size_t>(content.creatures().number("m/mindful")) * kRecord;
     check(mindful[2] == PORT_CONTENT_SCRIPT_MIND && chr[static_cast<std::size_t>(lord) * kRecord + 2] == chr[5 * kRecord + 2],
           "a kind that thinks has the script's entity type; the others their like's");
-    check(game.told("mindless") && game.told("no behaviour"), "  one that thinks with no behaviour is told");
+    check(!game.told("no behaviour"), "  one that thinks with no behaviour is not wrong: the mod's story or script may tell it what to do");
     {
         const std::uint8_t *like = chr.data() + 5 * kRecord;
         const std::uint8_t *second = mindful + 0x240 + 0x88, *hit = second + 0x10;

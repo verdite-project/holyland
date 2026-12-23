@@ -439,6 +439,17 @@ static const char *enemy_order(const PortVerdotValue *args, int count, PortVerdo
     return NULL;
 }
 
+/* It is of a kind whose script thinks: enemy_order can tell it what to do: (enemy) */
+static const char *enemy_takes_orders(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    const char *problem;
+    const Entity *enemy = enemy_asked(args, count, 1, &problem);
+
+    if (enemy != NULL) {
+        put_bool(result, VerdotCreature_Is(enemy));
+    }
+    return problem;
+}
+
 /* An action or attack of its own running (busy), or none: (enemy) */
 static const char *enemy_busy(const PortVerdotValue *args, int count, PortVerdotValue *result) {
     const char *problem;
@@ -570,6 +581,7 @@ static const PortVerdotFunction game_functions[] = {
     {"enemy_number", enemy_number},
     {"enemies", enemies},
     {"enemy_order", enemy_order},
+    {"enemy_takes_orders", enemy_takes_orders},
     {"enemy_busy", enemy_busy},
     {"enemy_player_distance", enemy_player_distance},
     {"enemy_sees_player", enemy_sees_player},

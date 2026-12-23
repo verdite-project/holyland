@@ -17,7 +17,7 @@ constexpr std::uintmax_t kMostFileBytes = 4u << 20;  // a script or resource lar
 constexpr std::uintmax_t kMostModBytes = 64u << 20;
 
 bool is_script(const fs::path &path) { return path.extension() == ".gd"; }
-bool is_copied(const fs::path &path) { return is_script(path) || path.extension() == ".tres"; }
+bool is_story(const fs::path &path) { return path.filename() == "story.json"; }
 
 std::optional<std::string> read_file(const fs::path &path) {
     std::ifstream in(path, std::ios::binary);
@@ -208,6 +208,13 @@ bool copy_mod(const ModFolder &mod, const fs::path &run, std::string &problem) {
 
 } // namespace
 
+bool is_copied(const fs::path &file) { return is_script(file) || is_story(file) || file.extension() == ".tres"; }
+
+bool has_story(const fs::path &mod_folder) {
+    std::error_code error;
+    return fs::is_regular_file(mod_folder / "story.json", error);
+}
+
 bool has_scripts(const fs::path &mod_folder) {
     std::error_code error;
     for (fs::recursive_directory_iterator it(mod_folder, error), end; !error && it != end; it.increment(error)) {
@@ -248,4 +255,8 @@ ScriptsProject make_scripts_project(const fs::path &run, const fs::path &api, st
 
 extern "C" int port_verdot_folder_has_scripts(const char *mod_folder) {
     return mod_folder != nullptr && port::verdot::has_scripts(port::verdot::utf8_path(mod_folder)) ? 1 : 0;
+}
+
+extern "C" int port_verdot_folder_has_story(const char *mod_folder) {
+    return mod_folder != nullptr && port::verdot::has_story(port::verdot::utf8_path(mod_folder)) ? 1 : 0;
 }

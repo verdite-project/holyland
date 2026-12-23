@@ -107,6 +107,7 @@ mods/
       param/item_nam.prm
       msg/m0010.tm2
     text.json           text in place of the game's own
+    story.json          what happens and who says what (MOD_STORIES.md)
 ```
 
 **`files/`**: any member of `KF4.DAT`, at its path in the archive (the names are listed in the log, or by the
@@ -140,6 +141,7 @@ The rebuilt `font.txc` must fit the game's room for it, 0x5FC00 bytes (from 0x1A
 heap); the US file takes 0x29994. The log says when it does not, and the messages are then left out.
 
 Scripts, in GDScript: [MOD_SCRIPTS.md](MOD_SCRIPTS.md).
+What happens and who says what, without code: [MOD_STORIES.md](MOD_STORIES.md).
 
 ## How it works
 

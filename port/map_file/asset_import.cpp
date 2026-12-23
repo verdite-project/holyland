@@ -182,6 +182,9 @@ void clear_ties(std::span<std::uint8_t> record, ListId list) {
     if (list == ListId::enemies && whole_field(record, list, "start") == kByScript) {
         field_set(record, field(list, "start"), 0, 0);
     }
+    if (list == ListId::enemies) {
+        use_any_place(record);
+    }
 }
 
 // ---- The models items lie on the ground with: a table of which they are (MapItem_FindModelSource) -------------------
@@ -197,6 +200,12 @@ std::optional<std::size_t> item_kind_place(Bytes tables, std::uint16_t kind) {
 }
 
 } // namespace
+
+void use_any_place(std::span<std::uint8_t> enemy) {
+    constexpr std::size_t kPlaceAt = 0x34; // (decomp: EntitySpawnInfo.pool_size)
+    constexpr std::uint8_t kAny = 0xFF;    // (5 or more: Entity_StartLoadsInRange)
+    enemy[kPlaceAt] = kAny;
+}
 
 DiscFiles::DiscFiles(MapReadDisc read)
     : read_([read](const std::string &name) {

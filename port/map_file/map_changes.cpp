@@ -107,6 +107,20 @@ Problem add_copy_of(Change &change, ListId list, const cJSON *of) {
     return "";
 }
 
+// A record's fields as the mod has them; an enemy made another kind no longer has the place its old kind is loaded into
+Problem set_record(MapFile &map, ListId list, std::size_t index, const cJSON *entry, std::initializer_list<std::string_view> others) {
+    if (list != ListId::enemies) {
+        return set_fields(map, list, index, entry, others);
+    }
+    const Field &kind = *field_named(list, "kind");
+    const double before = field_get(map.record(list, index), kind);
+    const Problem problem = set_fields(map, list, index, entry, others);
+    if (field_get(map.record(list, index), kind) != before) {
+        use_any_place(map.record(list, index));
+    }
+    return problem;
+}
+
 Problem add(Change &change, ListId list, const cJSON *entry) {
     MapFile &map = change.map;
     if (map.count(list) >= list_info(list).room) {
@@ -126,7 +140,7 @@ Problem add(Change &change, ListId list, const cJSON *entry) {
     if (const Problem problem = take_behaviour(list, index, entry, change.behaviours); !problem.empty()) {
         return problem;
     }
-    return set_fields(map, list, index, entry, {"copy_of", "behaviour"});
+    return set_record(map, list, index, entry, {"copy_of", "behaviour"});
 }
 
 using EachList = Problem (*)(Change &, ListId, const cJSON *);
@@ -158,7 +172,7 @@ Problem change_all(Change &change, ListId list, const cJSON *entries) {
         if (const Problem problem = take_behaviour(list, *index, fields, change.behaviours); !problem.empty()) {
             return problem;
         }
-        if (const Problem problem = set_fields(change.map, list, *index, fields, {"behaviour"}); !problem.empty()) {
+        if (const Problem problem = set_record(change.map, list, *index, fields, {"behaviour"}); !problem.empty()) {
             return problem;
         }
     }

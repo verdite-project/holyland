@@ -1443,6 +1443,7 @@ void port_mods_scan(const char *folder) {
             snprintf(m->folder, sizeof(m->folder), "%s", mod);
             read_manifest(m);
             m->has_scripts = port_verdot_folder_has_scripts(m->folder);
+            m->has_story = port_verdot_folder_has_story(m->folder);
             m->on = !m->has_plugin && !m->has_scripts; /* (a mod with code starts off) */
         }
         free(names[i]);

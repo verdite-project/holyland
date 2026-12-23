@@ -122,6 +122,9 @@ extern const PortVerdotFunction *const port_verdot_function_tables[];
 /* (any thread) 1 when a mod's folder has scripts: a .gd file anywhere in it */
 int port_verdot_folder_has_scripts(const char *mod_folder);
 
+/* (any thread) 1 when it has a story.json, which the scripts' engine tells and is no code of the mod's */
+int port_verdot_folder_has_story(const char *mod_folder);
+
 /* After port_mods_open: makes the scripts' project, loads the library and starts the mods' scripts. 1: scripts run; 0:
    none (no mod on has scripts, or the library or a script could not start: the log says) */
 int port_verdot_start(void);

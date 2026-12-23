@@ -47,7 +47,8 @@ VERDOT_SCRIPTS=godot/addons/verdot/holyland
     echo "payload.sh: third_party/verdot is not checked out (git submodule update --init)" >&2
     exit 1
 }
-copy_tracked "$ROOT/third_party/verdot" "$SRC/third_party/verdot" "$VERDOT_SCRIPTS/api" "$VERDOT_SCRIPTS/content"
+copy_tracked "$ROOT/third_party/verdot" "$SRC/third_party/verdot" "$VERDOT_SCRIPTS/api" "$VERDOT_SCRIPTS/content" \
+    ":(glob)$(dirname "$VERDOT_SCRIPTS")/story/*.gd"
 
 if [ -n "${VERDOT_SYSTEM:-}" ]; then
     echo "==> libverdot for $VERDOT_SYSTEM"

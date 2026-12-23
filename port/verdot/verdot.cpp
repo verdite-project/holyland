@@ -568,7 +568,7 @@ fs::file_time_type newest_in(const std::vector<port::verdot::ModFolder> &mods) {
         std::error_code error;
         for (fs::recursive_directory_iterator it(mod.folder, error), end; !error && it != end; it.increment(error)) {
             const fs::path &p = it->path();
-            if (p.extension() == ".gd" || p.extension() == ".tres") {
+            if (port::verdot::is_copied(p)) {
                 newest = std::max(newest, it->last_write_time(error));
             }
         }
@@ -638,7 +638,7 @@ void port_verdot_watch_scripts(void) {
 int port_verdot_start(void) {
     for (int i = 0; i < port_mods_count(); i++) {
         const PortMod *m = port_mods_get(i);
-        if (m->applied && m->has_scripts) {
+        if (m->applied && (m->has_scripts || m->has_story)) {
             script_mods.push_back({m->id, utf8_path(m->folder)});
         }
     }

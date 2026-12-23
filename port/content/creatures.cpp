@@ -260,9 +260,6 @@ void Creatures::set_mind(const std::string &what, const cJSON *json, std::uint8_
         return;
     }
     if (cJSON_IsTrue(thinks)) {
-        if (!cJSON_IsString(get(json, "behaviour"))) {
-            problem(what + ": it thinks with no behaviour: it will stand where it is");
-        }
         record[kTypeAt] = PORT_CONTENT_SCRIPT_MIND;
     }
 }

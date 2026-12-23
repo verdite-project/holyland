@@ -134,7 +134,7 @@ bool ignored_name(std::string_view name) {
 
 // A mod's top: what only a mod's folder has
 bool mod_top_entry(std::string_view rest) {
-    return rest == "mod.json" || rest == "text.json" || rest == "content.json" || rest.substr(0, 6) == "files/" ||
+    return rest == "mod.json" || rest == "text.json" || rest == "content.json" || rest == "story.json" || rest.substr(0, 6) == "files/" ||
            rest.substr(0, 5) == "maps/";
 }
 

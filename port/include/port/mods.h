@@ -18,6 +18,7 @@
      <mod>/content.json     items of its own, changes to the game's, shops (port/content.h)
      <mod>/mod.json's "start": { "map": NNN }   where a new game starts, instead of the game's own opening
      <mod>/.../NAME.gd, mod.json's "script"   scripts (port/verdot.h): code, so the mod starts off, as one with a plugin
+     <mod>/story.json                         what happens and who says what, without code (docs/port/MOD_STORIES.md)
 
    The new files are kept in memory and the disc reads them in place of the disc's (port_disc_replace_member).
    A mod folder whose name starts with "." or "_" is skipped (a quick way to turn one off). */
@@ -74,6 +75,7 @@ typedef struct {
     int has_plugin;           /* it names a plugin for some system */
     int other_game;           /* its mod.json's "game" is not PORT_MOD_GAME: it is never applied */
     int has_scripts;          /* it has scripts (port/verdot.h): code, as a plugin is */
+    int has_story;            /* it has a story.json, which the scripts' engine tells (port/verdot.h); no code */
     char script[256];         /* mod.json's "script": its main script, a path in its folder; "" none */
     int on;                   /* the player's choice (or the default) */
     int applied;              /* on at this start: its files and text applied, its plugin loaded if any */

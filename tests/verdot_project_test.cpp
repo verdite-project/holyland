@@ -10,6 +10,7 @@
 namespace fs = std::filesystem;
 using port::verdot::class_name_line;
 using port::verdot::has_scripts;
+using port::verdot::has_story;
 using port::verdot::make_scripts_project;
 using port::verdot::ModFolder;
 
@@ -49,9 +50,11 @@ int main(int argc, char **argv) {
     write(mods / "good/maps/060/map.glb", "glTF");
     write(mods / "named/main.gd", "extends HolylandModBehavior\nclass_name Sword # two mods could both say it\n");
     write(mods / "data/content.json", "{}");
+    write(mods / "data/story.json", "{\"format\": 1}");
     write(run / "stale.txt", "from the last start");
 
     CHECK(has_scripts(mods / "good") && has_scripts(mods / "named") && !has_scripts(mods / "data"));
+    CHECK(has_story(mods / "data") && !has_story(mods / "good") && !has_story(mods / "nowhere"));
     CHECK(class_name_line("extends Node\nclass_name  Foo\n") == "class_name Foo");
     CHECK(class_name_line("extends Node\n  # class_name Foo\n").empty());
     CHECK(class_name_line("class_name Bar extends Node\n") == "class_name Bar");
@@ -67,6 +70,7 @@ int main(int argc, char **argv) {
     CHECK(read(run / "mods/good/items/gem.tres") == "[gd_resource type=\"Resource\" uid=\"uid://own\" format=3]\n\n"
                                                     "[ext_resource type=\"Script\" path=\"res://a.gd\" id=\"1\"]\n");
     CHECK(!fs::exists(run / "mods/named"));
+    CHECK(read(run / "mods/data/story.json") == "{\"format\": 1}" && !fs::exists(run / "mods/data/content.json"));
     CHECK(fs::exists(run / "addons/verdot/holyland/api/game_link.gd") && fs::exists(run / "project.godot"));
 
     const std::string classes = read(run / ".godot/global_script_class_cache.cfg");
