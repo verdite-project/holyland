@@ -27,6 +27,8 @@ extern PlayerItemDef weapon_defs[];
 void Player_RecomputeStats(void);
 void Player_AddExperience(int amount);
 int Player_CastMagic(int magic);
+#define FULL_GAUGE 5000 /* PlayerState.magic_gauge */
+#define MOST_MP 999
 void Player_LoadArmModels(void);
 void Sound_LoadMgBank(int bank);
 void Hands_HoldWeapon(int weapon); /* game/hands.c */
@@ -227,6 +229,20 @@ static const char *magic_title(const PortVerdotValue *args, int count, PortVerdo
     return NULL;
 }
 
+/* (row) a mod's magic's name; nil for the game's own, which go by number */
+static const char *magic_name(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    const char *name;
+
+    if (!takes(args, count, "i")) {
+        return "magic_name takes a row";
+    }
+    name = port_content_magic_name(clamp_int(args[0].number, 0, port_content_magic_limit()));
+    if (name != NULL) {
+        put_text(result, name);
+    }
+    return NULL;
+}
+
 /* The spell that a row is a level of: its place in spell_levels, NULL: not one that is learned */
 static u8 *spell_of(int row) {
     int spell = (row - 1) / SPELL_LEVELS;
@@ -294,6 +310,26 @@ static const char *cast_magic(const PortVerdotValue *args, int count, PortVerdot
     return NULL;
 }
 
+/* (magic) cast for nothing, whatever the gauge has: the MP, the gauge and what it charges for stay as they are */
+static const char *launch_magic(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    int row = named_magic(args, count);
+    s32 mp = player_state.mp_now, gauge = player_state.magic_gauge, delay = player_state.magic_gauge_delay;
+    int charging = player_state.charging_magic;
+
+    if (row == 0) {
+        return "there is no such magic";
+    }
+    player_state.mp_now = MOST_MP;
+    player_state.magic_gauge = FULL_GAUGE;
+    Player_CastMagic(row);
+    put_bool(result, player_state.magic_gauge == 0); /* (casting empties it) */
+    player_state.mp_now = mp;
+    player_state.magic_gauge = gauge;
+    player_state.magic_gauge_delay = delay;
+    player_state.charging_magic = charging;
+    return NULL;
+}
+
 const PortVerdotFunction verdot_player_functions[] = {
     {"player_get", player_get},
     {"player_set", player_set},
@@ -306,10 +342,12 @@ const PortVerdotFunction verdot_player_functions[] = {
     {"take", take},
     {"item_title", item_title},
     {"magic_title", magic_title},
+    {"magic_name", magic_name},
     {"magic_level", magic_level},
     {"teach_magic", teach_magic},
     {"magic_in_hand", magic_in_hand},
     {"hold_magic", hold_magic},
     {"cast_magic", cast_magic},
+    {"launch_magic", launch_magic},
     {NULL, NULL},
 };

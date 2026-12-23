@@ -26,6 +26,7 @@ extern MenuItem gauntlet_entries[], boot_entries[], ring_entries[], bracelet_ent
 extern MenuItem all_item_entries[ITEM_ROOM], shortcut_entries[];
 
 _Static_assert(ITEM_ROOM == PORT_CONTENT_ITEM_ROOM && ITEM_COUNT == PORT_CONTENT_DISC_ITEMS, "two sizes for the items");
+_Static_assert(FX_TABLE_ROOM == PORT_CONTENT_MAGIC_ROOM, "two sizes for the magic");
 
 /* The runs of the game's own items, and the entries of each run's ring */
 static const struct {

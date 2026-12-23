@@ -39,7 +39,7 @@ constexpr ParamField kFields[] = {
     {.name = "attack_level_2", .table = ParamTable::weapon, .offset = 0x12, .is = Is::signed_number, .count = 9, .least = -999, .most = 999},
     {.name = "attack_level_3", .table = ParamTable::weapon, .offset = 0x24, .is = Is::signed_number, .count = 9, .least = -999, .most = 999},
     {.name = "ailments", .table = ParamTable::weapon, .offset = 0x36, .is = Is::number, .count = 6, .most = 100},
-    {.name = "magic", .table = ParamTable::weapon, .offset = 0x42, .is = Is::magic}, // cast by a swing at full strength
+    {.name = "magic", .table = ParamTable::weapon, .offset = 0x42, .is = Is::magic}, // cast by the use button, a blow, then the magic button while it swings
     {.name = "magic_frame", .table = ParamTable::weapon, .offset = 0x44, .is = Is::number},
     {.name = "magic_power", .table = ParamTable::weapon, .offset = 0x8A, .is = Is::number},
     {.name = "magic_magic", .table = ParamTable::weapon, .offset = 0x8C, .is = Is::number},

@@ -1,6 +1,6 @@
 // The magic mods add and change (content.json's "magic" and "magic_changes", port/content.h): rows of param/magic.prm.
-// The game has 256 rows and no room for more (fx_table): a mod's magic goes in one of the rows the disc leaves doing
-// nothing, which nothing of the game's names (free_rows), and a mod's weapon casts it. The spells the player learns
+// A mod's magic goes in one of the rows the disc leaves doing nothing, which nothing of the game's names (free_rows), then
+// in rows after the disc's, for which the file is made longer; a mod's weapon or script casts it. The spells the player learns
 // (rows 1 to 90) may be changed, not added to. No files and no game here: the file's bytes go in and come out. One
 // thread at a time.
 #pragma once
@@ -15,6 +15,7 @@
 
 #include "cJSON.h"
 #include "param_fields.hpp"
+#include "port/content.h"
 
 namespace port::content {
 
@@ -25,8 +26,9 @@ using WriteName = std::function<void(const char *name, std::uint8_t *to, std::si
 
 class Magics final {
 public:
-    static constexpr int kRows = 256;
-    static std::span<const int> free_rows(); // the rows a mod's magic may have, in the order they are given
+    static constexpr int kRows = PORT_CONTENT_DISC_MAGIC;
+    static std::span<const int> free_rows(); // the disc's a mod's magic may have, in the order they are given
+    static int most();                       // how many the mods may add
 
     // One mod's: its root's "magic" and "magic_changes", kept to build with; what is wrong told
     void add(const std::string &mod, const cJSON *root, const Problem &problem);
@@ -38,6 +40,7 @@ public:
     bool build(Bytes &magic_prm, const Names &names, const WriteName &write_name, const Problem &problem) const;
 
     int row(std::string_view name) const;  // "<mod>/<name>", or one of the game's by number; -1: there is none
+    int limit() const;                     // one past the last row there is
     const char *name(int row) const;       // "<mod>/<name>" of a mod's, nullptr: not one
     const char *behaviour(int row) const;  // "<mod>/<path in its folder>" of its script, nullptr: none
 
@@ -53,7 +56,10 @@ private:
         const cJSON *json;
     };
 
-    std::vector<Magic> magics_; // the first in the first free row, and so on
+    static int row_of(std::size_t index); // of magics_
+    const Magic *magic(int row) const;    // a mod's, nullptr: not one
+
+    std::vector<Magic> magics_;
     std::vector<Change> changes_;
     std::map<std::string, int, std::less<>> rows_;
     std::map<int, std::string> behaviours_; // a changed row's

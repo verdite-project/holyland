@@ -1,5 +1,5 @@
 diff --git a/src/game/script/script.c b/src/game/script/script.c
-index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..a346da5ff0347ff574ef087dc7a7a308e1c85393 100644
+index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..63becf756b0f2fe3b45564241859fd3342dbea8a 100644
 --- a/src/game/script/script.c
 +++ b/src/game/script/script.c
 @@ -15,8 +15,9 @@
@@ -242,7 +242,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..a346da5ff0347ff574ef087dc7a7a308
 +    SCRIPT_VAR_FIELD(PlayerState, struck_solid_object, 0x262),
 +    SCRIPT_VAR_FIELD(PlayerState, swing_ended, 0x263),
 +    SCRIPT_VAR_FIELD(PlayerState, charging_magic, 0x264),
-+    SCRIPT_VAR_FIELD(PlayerState, pad265, 0x265),
++    SCRIPT_VAR_FIELD(PlayerState, pad266, 0x266),
 +    SCRIPT_VAR_FIELD(PlayerState, swing_shot, 0x268),
 +    SCRIPT_VAR_FIELD(PlayerState, swing_shot.strength_gauge, 0x26A),
 +    SCRIPT_VAR_FIELD(PlayerState, swing_shot.attack_request, 0x26C),

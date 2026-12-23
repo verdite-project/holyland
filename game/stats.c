@@ -67,7 +67,7 @@ static void item_name(int item, char *out, size_t size) {
 
 static void spell_name(int id, char *out, size_t size) {
     out[0] = 0;
-    if (id > 0 && id < 0x100) {
+    if (id > 0 && id < FX_TABLE_ROOM) {
         port_game_text((const u16 *)&fx_table[id], 0x34 / 2, out, size);
     }
 }

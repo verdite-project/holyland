@@ -107,6 +107,22 @@ void Content::number_items(const Tools &tools) {
     }
 }
 
+// Most of the game's weapons have no first magic, nor frames of the swing to ask for it in: it may be asked for from the
+// swing's beginning to its last frame that strikes, and is cast at the first that does (decomp: PlayerItemDef, player/player.h)
+static void set_magic_frames(std::span<std::uint8_t> weapon, bool cast_frame_given) {
+    constexpr std::size_t kCast = 0x44, kWindowStart = 0x4A, kWindowEnd = 0x4C, kFirstStrike = 0x78, kLastStrike = 0x7A;
+    const auto is_set = [&](std::size_t at) { return weapon[at] != 0 || weapon[at + 1] != 0; };
+    const auto copy = [&](std::size_t from, std::size_t to) { std::copy_n(weapon.begin() + from, 2, weapon.begin() + to); };
+    if (is_set(kWindowEnd)) {
+        return;
+    }
+    weapon[kWindowStart] = 1;
+    copy(kLastStrike, kWindowEnd);
+    if (!cast_frame_given) {
+        copy(kFirstStrike, kCast);
+    }
+}
+
 void Content::set_fields(const Mod &mod, const std::string &what, const cJSON *json, int item, int like,
                          std::array<Bytes, 4> &tables, const Tools &tools) const {
     static constexpr const char *kNotFields[] = {"like", "name", "text", "model", "behaviour"};
@@ -127,6 +143,9 @@ void Content::set_fields(const Mod &mod, const std::string &what, const cJSON *j
         if (!wrong.empty()) {
             tools.problem(what + ": \"" + std::string(name) + "\" is left out: " + wrong);
         }
+    }
+    if (table_of(like) == ParamTable::weapon && get(json, "magic") != nullptr) {
+        set_magic_frames(record_of(tables, ParamTable::weapon, item), get(json, "magic_frame") != nullptr);
     }
 }
 

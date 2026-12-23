@@ -70,6 +70,27 @@ std::span<const int> Magics::free_rows() {
     return kFreeRows;
 }
 
+int Magics::most() {
+    return static_cast<int>(std::size(kFreeRows)) + PORT_CONTENT_MAGIC_ROOM - kRows;
+}
+
+int Magics::row_of(std::size_t index) {
+    return index < std::size(kFreeRows) ? kFreeRows[index] : kRows + static_cast<int>(index - std::size(kFreeRows));
+}
+
+int Magics::limit() const {
+    return magics_.size() <= std::size(kFreeRows) ? kRows : row_of(magics_.size() - 1) + 1;
+}
+
+const Magics::Magic *Magics::magic(int row) const {
+    const auto found = std::find(std::begin(kFreeRows), std::end(kFreeRows), row);
+    if (row < kRows && found == std::end(kFreeRows)) {
+        return nullptr;
+    }
+    const auto index = static_cast<std::size_t>(row < kRows ? found - std::begin(kFreeRows) : row - kRows + std::ssize(kFreeRows));
+    return index < magics_.size() ? &magics_[index] : nullptr;
+}
+
 void Magics::add(const std::string &mod, const cJSON *root, const Problem &problem) {
     std::vector<const cJSON *> own;
     for (const cJSON *json = get(root, "magic") ? get(root, "magic")->child : nullptr; json != nullptr; json = json->next) {
@@ -86,13 +107,13 @@ void Magics::add(const std::string &mod, const cJSON *root, const Problem &probl
                                 ? "\"like\" is not one of the game's magic, 0 to 255"
                             : rows_.contains(name)                   ? "there are two of that name"
                             : !script_ok                             ? "\"behaviour\" is not a script's path in the mod's folder"
-                            : magics_.size() == std::size(kFreeRows) ? "there is more magic than the game has room for (31)"
+                            : std::ssize(magics_) == most()          ? "there is more magic than the game has room for (799)"
                                                                      : nullptr;
         if (wrong != nullptr) {
             problem(name + " is left out: " + wrong);
             continue;
         }
-        rows_[name] = kFreeRows[magics_.size()];
+        rows_[name] = row_of(magics_.size());
         magics_.push_back({name, mod, std::move(script), json, like->valueint});
     }
     for (const cJSON *json = get(root, "magic_changes") ? get(root, "magic_changes")->child : nullptr; json != nullptr;
@@ -121,6 +142,7 @@ bool Magics::build(Bytes &magic_prm, const Names &names, const WriteName &write_
         problem("the mods' magic is left out: param/magic.prm is not the one it is made for");
         return false;
     }
+    magic_prm.resize(static_cast<std::size_t>(limit()) * kRecord);
     const auto record = [&](int row) { return magic_prm.data() + static_cast<std::size_t>(row) * kRecord; };
     for (const Change &change : changes_) { // (first: magic like a changed one is like it as the game has it now)
         const cJSON *name = get(change.json, "name");
@@ -131,10 +153,11 @@ bool Magics::build(Bytes &magic_prm, const Names &names, const WriteName &write_
     }
     for (std::size_t i = 0; i < magics_.size(); i++) {
         const Magic &magic = magics_[i];
-        std::memcpy(record(kFreeRows[i]), record(magic.like), kRecord);
+        const int row = row_of(i);
+        std::memcpy(record(row), record(magic.like), kRecord);
         const cJSON *name = get(magic.json, "name");
-        write_name(cJSON_IsString(name) ? name->valuestring : magic.name.c_str() + magic.mod.size() + 1, record(kFreeRows[i]), kNameRoom);
-        set_fields(magic.name, magic.mod, magic.json, names, record(kFreeRows[i]), problem);
+        write_name(cJSON_IsString(name) ? name->valuestring : magic.name.c_str() + magic.mod.size() + 1, record(row), kNameRoom);
+        set_fields(magic.name, magic.mod, magic.json, names, record(row), problem);
     }
     return true;
 }
@@ -145,16 +168,13 @@ int Magics::row(std::string_view name) const {
 }
 
 const char *Magics::name(int row) const {
-    const auto found = std::find(std::begin(kFreeRows), std::end(kFreeRows), row);
-    const auto index = static_cast<std::size_t>(found - std::begin(kFreeRows));
-    return found != std::end(kFreeRows) && index < magics_.size() ? magics_[index].name.c_str() : nullptr;
+    const Magic *found = magic(row);
+    return found != nullptr ? found->name.c_str() : nullptr;
 }
 
 const char *Magics::behaviour(int row) const {
-    const auto found = std::find(std::begin(kFreeRows), std::end(kFreeRows), row);
-    const auto index = static_cast<std::size_t>(found - std::begin(kFreeRows));
-    if (found != std::end(kFreeRows) && index < magics_.size()) {
-        return magics_[index].behaviour.empty() ? nullptr : magics_[index].behaviour.c_str();
+    if (const Magic *found = magic(row)) {
+        return found->behaviour.empty() ? nullptr : found->behaviour.c_str();
     }
     const auto changed = behaviours_.find(row);
     return changed != behaviours_.end() ? changed->second.c_str() : nullptr;

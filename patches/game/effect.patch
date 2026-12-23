@@ -1,5 +1,5 @@
 diff --git a/src/game/effect/effect.c b/src/game/effect/effect.c
-index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aaf38c0b2c 100644
+index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..a3676d6c9501a94e6c6e339f420e5bf084b8b94a 100644
 --- a/src/game/effect/effect.c
 +++ b/src/game/effect/effect.c
 @@ -7,13 +7,12 @@
@@ -45,7 +45,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
  extern FxTableEntry fx_table[];
 +/* PORT: an effect with no magic has effect_param 0xFFFF, and retail still reads its fx_table entry, 17 MB
 +   past the table's 0x100 entries (0x402DA8 on the PS2): game RAM. An entry past the table is read there. */
-+#define FX_TABLE_ENTRY(param) ((u32)(param) < 0x100 ? &fx_table[param] : EE_RAM_AT(FxTableEntry *, 0x402DA8) + (param))
++#define FX_TABLE_ENTRY(param) ((u32)(param) < FX_TABLE_ROOM ? &fx_table[param] : EE_RAM_AT(FxTableEntry *, 0x402DA8) + (param))
  extern PlayerState player_state;
  extern Vector4 origin_point;
  extern int current_map_slot;
@@ -334,7 +334,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
  #define EFFECT_TEST_COLOUR_ON_TOP 0x33001       /* TEST_1: colour only, depth test ALWAYS */
  #define EFFECT_TEST_CUTOUT_DEPTH 0x5000D        /* TEST_1: pixels with alpha above 0, depth test GEQUAL */
 diff --git a/src/game/effect/effect.h b/src/game/effect/effect.h
-index aaa845d5a1d3ac421addaa54b8b7bccd46548933..4bf944aa47909949adc66fd5380bd347574333ca 100644
+index aaa845d5a1d3ac421addaa54b8b7bccd46548933..f9c0f1c4fbbfbae20534897a46119ef4055ded33 100644
 --- a/src/game/effect/effect.h
 +++ b/src/game/effect/effect.h
 @@ -8,6 +8,8 @@
@@ -499,6 +499,16 @@ index aaa845d5a1d3ac421addaa54b8b7bccd46548933..4bf944aa47909949adc66fd5380bd347
  
  #define EFFECT_SLOT_VIEW(slot) ((EffectSlotView *)(slot))
  
+@@ -1033,6 +1059,9 @@ typedef struct {
+     u8 instant_kill_chance_percent; /* 0x27 chance of an instant kill, in percent */
+ } FxTableHitCheck;
+ 
++/* PC: the rows fx_table has room for: the disc's 256, then mods' magic (PORT_CONTENT_MAGIC_ROOM, port/content.h) */
++#define FX_TABLE_ROOM 1024
++
+ /* fx_table[]: a table entry of 0x110 bytes, indexed by effect id (Attack_LaunchMagicEffect) */
+ typedef struct {
+     char pad00[0x34];
 diff --git a/src/game/effect/effect_handlers.c b/src/game/effect/effect_handlers.c
 index b838114fb1a612a884cf66b295fbcdea0816f8d7..84e8135d897b6c5a437b9b921a6fc8bee0b6a311 100644
 --- a/src/game/effect/effect_handlers.c

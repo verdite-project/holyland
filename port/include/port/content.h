@@ -50,14 +50,15 @@
 
    magic          magic of the mod's own, named as items are: a copy of the game's row `like` of param/magic.prm (0 to
                   255; what it looks like and how it flies come from its "effect"), then its "name" and the fields in
-                  port/content/param_fields.cpp. The game has no room for more rows: a mod's goes in one of 31 the disc
-                  leaves unused. A weapon casts one by its "magic" (a swing at full strength) or "second_magic" (a bow's
+                  port/content/param_fields.cpp. A mod's goes in one of the 31 rows the disc leaves unused, then after
+                  the disc's: 799 for all mods. A weapon casts one by its "magic" (the use button, a blow, then the magic
+                  button while it swings, with a full gauge) or "second_magic" (the same at its third level; a bow's
                   shot): its name, as an item's, or a number. A "behaviour" is told each cast and each hit
                   (port/verdot.h). The spells the player learns are rows 1 to 90: they may be changed, not added to.
    magic_changes  the game's own rows by number, as "changes" are for items; a "behaviour" too.
 
    The mods' items get the numbers after the game's, afresh at each start: mods in their order, a mod's items by name;
-   the mods' kinds of creature likewise after the game's 256, and their magic the free rows. A number is never in a
+   the mods' kinds of creature likewise after the game's 256, and their magic the free rows, then those after the disc's. A number is never in a
    file; saves have the names (port/mod_save.h), and no save holds a kind or a mod's magic.
 
    port_mods_open reads and applies them (port/platform/mods.c), before the game starts; after that the answers do not
@@ -101,7 +102,9 @@ const char *port_content_creature_behaviour(int kind);
 /* The kind of "<mod>/<name>"; -1: there is none now */
 int port_content_creature_number(const char *name);
 
-/* The magic: its rows of param/magic.prm. 256, always (the game has no room for more) */
+#define PORT_CONTENT_DISC_MAGIC 256 /* param/magic.prm's rows */
+#define PORT_CONTENT_MAGIC_ROOM 1024 /* rows there are (FX_TABLE_ROOM, effect/effect.h) */
+/* One past the last row of magic: 256 when the mods' fit in those the disc leaves unused */
 int port_content_magic_limit(void);
 /* The row of "<mod>/<name>", or of "12" for one of the game's own; -1: there is none now */
 int port_content_magic_row(const char *name);

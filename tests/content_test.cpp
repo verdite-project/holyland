@@ -319,6 +319,8 @@ static void magic() {
         "magic_changes": {"1": {"mp_cost": 3, "behaviour": "scripts/one.gd"}, "300": {"mp_cost": 1}}})",
                       game.tools),
           "a mod with magic is taken");
+    std::uint8_t *like = const_cast<std::uint8_t *>(game.row(ParamTable::weapon, 160));
+    std::fill_n(like + 0x4A, 4, std::uint8_t{0}); // (as most weapons: no frames to ask for a first magic in)
     content.build(game.tables, game.tools);
     const std::span<const int> free = Magics::free_rows();
     const Magics &magics = content.magics();
@@ -327,6 +329,8 @@ static void magic() {
           "the magic has free rows, by name; the game's by number");
     const std::uint8_t *staff = game.row(ParamTable::weapon, content.number("m/staff"));
     check(get16(staff + 0x42) == free[0] && get16(staff + 0x52) == 7, "a weapon casts magic by its name or number");
+    check(get16(staff + 0x44) == get16(staff + 0x78) && get16(staff + 0x4A) == 1 && get16(staff + 0x4C) == get16(staff + 0x7A),
+          "  as it strikes, as its like has no frames for one");
 
     check(magics.build(prm, content, game.tools.write_name, game.tools.problem), "magic.prm is made");
     check(prm.size() == before.size(), "  no longer than the disc's");
@@ -360,15 +364,26 @@ static void magic() {
     check(!magics.build(short_file, content, game.tools.write_name, game.tools.problem) && short_file.size() == 100,
           "a magic.prm not the disc's is left as it is");
 
+    // more than the disc leaves unused go after its rows
     std::string many = R"({"format": 1, "magic": {)";
-    for (int i = 0; i < 32; i++) {
-        many += (i > 0 ? "," : "") + std::string("\"s") + std::to_string(100 + i) + "\": {\"like\": 1}";
+    for (int i = 0; i < Magics::most() + 1; i++) {
+        many += (i > 0 ? "," : "") + std::string("\"s") + std::to_string(1000 + i) + "\": {\"like\": 1, \"mp_cost\": " + std::to_string(i % 900) + "}";
     }
     Game crowded;
     Content full;
     full.add("n", many + "}}", crowded.tools);
-    check(full.magics().row("n/s130") == free[30] && full.magics().row("n/s131") == -1 && crowded.told("room"),
-          "magic past the game's room is told");
+    const Magics &all = full.magics();
+    check(all.row("n/s1030") == free[30] && all.row("n/s1031") == 256 && all.row("n/s1798") == 1023 && all.limit() == 1024 &&
+              magics.limit() == 256,
+          "magic past the disc's unused rows goes after its rows");
+    check(all.row("n/s1799") == -1 && crowded.told("room"), "magic past the game's room is told");
+    check(std::string(all.name(256)) == "n/s1031" && all.name(1024) == nullptr && all.name(-1) == nullptr && all.name(255) == nullptr,
+          "  by name, none past the last");
+    prm = before;
+    check(all.build(prm, full, crowded.tools.write_name, crowded.tools.problem) && prm.size() == 1024 * kRecord, "the longer magic.prm is made");
+    check(get16(prm.data() + 256 * kRecord + 0xFC) == 31 && get16(prm.data() + 1023 * kRecord + 0xFC) == 798 &&
+              std::equal(prm.begin() + 255 * kRecord, prm.begin() + 256 * kRecord, before.begin() + 255 * kRecord),
+          "  each row its own, the disc's last as it was");
 }
 
 int main() {

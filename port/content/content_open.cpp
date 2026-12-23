@@ -106,7 +106,7 @@ void build_magic(const ContentGame &game, const Content &content) {
         return;
     }
     int added = 0;
-    for (const int row : Magics::free_rows()) {
+    for (int row = 0; row < magics.limit(); row++) {
         added += magics.name(row) != nullptr;
     }
     std::fprintf(stderr, "[mods] %d magic added to the game's\n", added);
@@ -198,7 +198,7 @@ const char *port_content_magic_behaviour(int row) {
 }
 
 int port_content_magic_limit(void) {
-    return Magics::kRows;
+    return open().content.magics().limit();
 }
 
 int port_content_shop_lines(const PortShopLine **lines) {
