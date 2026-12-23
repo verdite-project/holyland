@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "items": {
+    "swift_boots": {"like": 326, "name": "Swift Boots", "text": "They would rather be elsewhere.", "behaviour": "scripts/swift_boots.gd"},
+    "patient_ring": {"like": 352, "name": "Patient Ring", "text": "Whatever ails you, it has seen worse.", "behaviour": "scripts/patient_ring.gd"},
+    "grudge": {"like": 151, "name": "Grudge", "text": "Once drawn, it wants three lives.", "behaviour": "scripts/grudge.gd"}
+  }
+}

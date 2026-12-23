@@ -215,16 +215,12 @@ static const char *player_worn(const PortVerdotValue *args, int count, PortVerdo
 
     (void)args;
     names[0] = 0;
-    for (slot = 0; slot < 8; slot++) {
-        int item = player_state.equipment[slot] + ITEM_WORN_FIRST;
-        const char *name = port_content_item_name(item);
-        char number[16];
+    for (slot = 0; slot < VERDOT_WEAPON_SLOT; slot++) {
+        const char *name = VerdotPlayer_NameIn(slot);
 
-        if (Item_Kind(item) == ITEM_KIND_NONE || item_counts[item] == 0) {
-            continue;
+        if (name[0] != 0) {
+            at += (size_t)snprintf(names + at, sizeof(names) - at, "%s%s", at > 0 ? "," : "", name);
         }
-        snprintf(number, sizeof(number), "%d", item);
-        at += (size_t)snprintf(names + at, sizeof(names) - at, "%s%s", at > 0 ? "," : "", name != NULL ? name : number);
         if (at >= sizeof(names)) {
             break;
         }
@@ -235,14 +231,9 @@ static const char *player_worn(const PortVerdotValue *args, int count, PortVerdo
 }
 
 static const char *player_weapon(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    static char number[16];
-    int item = player_state.weapon + ITEM_WEAPON_FIRST;
-    const char *name = port_content_item_name(item);
-
     (void)args;
-    snprintf(number, sizeof(number), "%d", item);
     result->type = PORT_VERDOT_TEXT;
-    result->text = Item_IsWeapon(item) && item_counts[item] != 0 ? (name != NULL ? name : number) : "";
+    result->text = VerdotPlayer_NameIn(VERDOT_WEAPON_SLOT);
     return count == 0 ? NULL : "player_weapon takes nothing";
 }
 

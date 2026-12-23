@@ -49,6 +49,14 @@ RUNS = {
     "learned": Run(3800, {"learner": {}}, [
         r"unlearned 0, held false", r"taught true true, level 1", r"held true, one for the menu false", r"cast learner/ember, mp",
         r"forgotten true, held 0, one of the game's false"]),
+    "wearer": Run(2300, {"wearer": {}}, [
+        r"not carried false, not worn false", r"on true true", r"wearer/cap is put on, worn true", r"helm 'wearer/cap' for ''",
+        r"weapon 'wearer/blade' for ''", r"wearer/cap is taken off, worn false", r"helm 'wearer/hood' for 'wearer/cap'",
+        r"wearing the hood true, the cap false, weapon wearer/blade", r"off true true, weapon ''", r"helm '' for 'wearer/hood'",
+        r"weapon '' for 'wearer/blade'", r"poison for 20 s, slowness 1, curse 0", r"it hurt true, 18 s left, slowness is over true",
+        r"cured true, hurts no more true"]),
+    "living_gear": Run(2000, {"living_gear": {}, "to_the_gear": {}}, [
+        r"pace 1\.5, the curse lasts 3 s", r"pace 1\.0, ring false, still in hand 'living_gear/grudge'"]),
     "sounds": Run(2400, {"sounds": {}}, []),
     "film": Run(2700, {"film": {}}, [r"test: filming true, moved 0\.00", r"test: filming false, walked true"]),
     "whole_game": Run(4600, {"whole_game": {}, "to_the_keeper": {}}, [

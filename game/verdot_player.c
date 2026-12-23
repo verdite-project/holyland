@@ -13,17 +13,19 @@
 #include "verdot_player.h"
 #include "verdot_values.h"
 
-#define EQUIPMENT_SLOTS 8
+#define EQUIPMENT_SLOTS VERDOT_WEAPON_SLOT
 #define SPELL_SCHOOLS 6
 #define SPELLS_A_SCHOOL 5
 #define SPELL_LEVELS 3      /* rows of param/magic.prm to a spell, one for each level, from row 1 */
 #define NAME_BYTES 256
+#define BARE_HAND 0         /* PlayerState.weapon */
 
 extern PlayerState player_state;
 extern u8 item_counts[];
 extern u8 spell_levels[SPELL_SCHOOLS][SPELLS_A_SCHOOL];
 extern GameDefinition item_name_defs[ITEM_ROOM];
 extern FxTableEntry fx_table[];
+extern u32 frame_counter;
 extern PlayerItemDef weapon_defs[];
 void Player_RecomputeStats(void);
 void Player_AddExperience(int amount);
@@ -122,19 +124,124 @@ static const char *player_turn(const PortVerdotValue *args, int count, PortVerdo
     return NULL;
 }
 
+/* The game's own items for a slot with nothing in it: "None" in its lists */
+static const int nothing_worn[EQUIPMENT_SLOTS] = {ITEM_SHIELD_NONE, ITEM_HELM_NONE, ITEM_ARMOR_NONE, ITEM_GAUNTLET_NONE,
+                                                  ITEM_BOOT_NONE, ITEM_RING_NONE, ITEM_BRACELET_NONE, ITEM_AMULET_NONE};
+
+int VerdotPlayer_ItemIn(int slot) {
+    int is_weapon = slot == VERDOT_WEAPON_SLOT;
+    int item = is_weapon ? player_state.weapon + ITEM_WEAPON_FIRST : player_state.equipment[slot] + ITEM_WORN_FIRST;
+
+    if (item < 0 || item >= ITEM_ROOM || Item_Kind(item) == ITEM_KIND_NONE || item_counts[item] == 0) {
+        return -1;
+    }
+    return item == (is_weapon ? ITEM_WEAPON_FIRST + BARE_HAND : nothing_worn[slot]) ? -1 : item;
+}
+
+const char *VerdotPlayer_NameIn(int slot) {
+    static char number[16];
+    int item = VerdotPlayer_ItemIn(slot);
+    const char *name = item >= 0 ? port_content_item_name(item) : "";
+
+    snprintf(number, sizeof(number), "%d", item);
+    return name != NULL ? name : number;
+}
+
 /* (slot: EQUIP_ of player/player.h) the item's name there, "" none */
 static const char *player_equipped(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    static char number[16];
-    const char *name;
-    int item;
-
     if (!takes(args, count, "i") || args[0].number < 0 || args[0].number >= EQUIPMENT_SLOTS) {
         return "player_equipped takes a slot, 0 to 7";
     }
-    item = player_state.equipment[args[0].number] + ITEM_WORN_FIRST;
-    name = port_content_item_name(item);
-    snprintf(number, sizeof(number), "%d", item);
-    put_text(result, Item_Kind(item) == ITEM_KIND_NONE || item_counts[item] == 0 ? "" : name != NULL ? name : number);
+    put_text(result, VerdotPlayer_NameIn((int)args[0].number));
+    return NULL;
+}
+
+static void gear_changed(void) {
+    Player_RecomputeStats();
+    player_state.hp_now = player_state.hp_now > player_state.hp_max ? player_state.hp_max : player_state.hp_now;
+    player_state.mp_now = player_state.mp_now > player_state.mp_max ? player_state.mp_max : player_state.mp_now;
+    Player_LoadArmModels();
+}
+
+static int is_on(int item) {
+    return item_counts[item] != 0 &&
+           (Item_IsWeapon(item) ? player_state.weapon == ITEM_WEAPON_INDEX(item)
+                                : Item_IsWorn(item) && player_state.equipment[Item_Kind(item) - ITEM_KIND_SHIELD] == ITEM_WORN_INDEX(item));
+}
+
+/* The item in each slot and then the weapon in hand, by number, -1 none: "-1,251,-1,..." */
+static const char *player_gear(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    static char numbers[(EQUIPMENT_SLOTS + 1) * 8];
+    size_t at = 0;
+    int slot;
+
+    (void)args;
+    for (slot = 0; slot <= EQUIPMENT_SLOTS; slot++) {
+        at += (size_t)snprintf(numbers + at, sizeof(numbers) - at, "%s%d", slot > 0 ? "," : "", VerdotPlayer_ItemIn(slot));
+        if (at >= sizeof(numbers)) {
+            break;
+        }
+    }
+    put_text(result, numbers);
+    return count == 0 ? NULL : "player_gear takes nothing";
+}
+
+/* (item) off, or the weapon put away; false: it is not on */
+static const char *take_off(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    int item = takes(args, count, "t") ? named_item(&args[0]) : -1;
+
+    if (item < 0) {
+        return "there is no such item";
+    }
+    put_bool(result, is_on(item));
+    if (!is_on(item)) {
+        return NULL;
+    }
+    if (Item_IsWeapon(item)) {
+        Hands_HoldWeapon(BARE_HAND);
+        return NULL;
+    }
+    player_state.equipment[Item_Kind(item) - ITEM_KIND_SHIELD] = ITEM_WORN_INDEX(nothing_worn[Item_Kind(item) - ITEM_KIND_SHIELD]);
+    gear_changed();
+    return NULL;
+}
+
+/* ---- What ails them --------------------------------------------------------------------------------------------- */
+#define AILMENTS 6 /* PlayerState.timed_flags: poison, paralysis, darkness, curse, slowness, magic seal */
+#define FRAME_MS (1000.0 / 30.0)
+
+/* (ailment) milliseconds it lasts yet, 0: the player does not have it */
+static const char *ailment_left(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    if (!takes(args, count, "i") || args[0].number < 0 || args[0].number >= AILMENTS) {
+        return "the ailments are 0 to 5";
+    }
+    put_int(result, (int64_t)((u16)player_state.timed_flags[args[0].number] * FRAME_MS));
+    return NULL;
+}
+
+/* (ailment, milliseconds) */
+static const char *afflict(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    u32 *const started[AILMENTS] = {&player_state.ailment0_start_frame, &player_state.ailment1_start_frame, &player_state.ailment2_start_frame,
+                                    &player_state.ailment3_start_frame, &player_state.ailment4_start_frame, &player_state.ailment5_start_frame};
+    int which;
+
+    (void)result;
+    if (!takes(args, count, "ii") || args[0].number < 0 || args[0].number >= AILMENTS) {
+        return "afflict takes an ailment, 0 to 5, and how long";
+    }
+    which = (int)args[0].number;
+    player_state.timed_flags[which] = (s16)(u16)clamp_int((int64_t)(clamp_int(args[1].number, 0, 2000000) / FRAME_MS + 0.5), 1, 0xFFFF);
+    player_state.flag_timers[which] = 0; /* (a cure's ward, which holds it at 0) */
+    *started[which] = frame_counter;
+    return NULL;
+}
+
+static const char *cure(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    (void)result;
+    if (!takes(args, count, "i") || args[0].number < 0 || args[0].number >= AILMENTS) {
+        return "the ailments are 0 to 5";
+    }
+    player_state.timed_flags[args[0].number] = 0;
     return NULL;
 }
 
@@ -154,8 +261,7 @@ static const char *equip(const PortVerdotValue *args, int count, PortVerdotValue
         Hands_HoldWeapon(ITEM_WEAPON_INDEX(item));
     } else {
         player_state.equipment[Item_Kind(item) - ITEM_KIND_SHIELD] = ITEM_WORN_INDEX(item);
-        Player_RecomputeStats();
-        Player_LoadArmModels();
+        gear_changed();
     }
     put_bool(result, 1);
     return NULL;
@@ -367,6 +473,11 @@ const PortVerdotFunction verdot_player_functions[] = {
     {"player_turn", player_turn},
     {"player_equipped", player_equipped},
     {"equip", equip},
+    {"take_off", take_off},
+    {"player_gear", player_gear},
+    {"ailment_left", ailment_left},
+    {"afflict", afflict},
+    {"cure", cure},
     {"use_item", use_item},
     {"take", take},
     {"item_title", item_title},

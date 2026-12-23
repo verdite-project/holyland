@@ -7,6 +7,7 @@
 - `examples/whole_game`: a game of its own without code: a title, three maps, a quest and an end (docs/port/MODS.md).
 - `examples/light_feet`: a key to leap and one to dash, without code (docs/port/MOD_STORIES.md, `push`).
 - `examples/strange_lights`: effects of a mod's own: a blue fire ball, a falling star and the souls of the slain (docs/port/MOD_SCRIPTS.md).
+- `examples/living_gear`: equipment that does things while it is worn: boots, a ring and a sword (docs/port/MOD_SCRIPTS.md).
 - `examples/own_screens`: a HUD of a mod's own in place of the game's, a page to read and a menu (docs/port/MOD_SCRIPTS.md).
 - `examples/hello`: a small mod with code: a setting, a key, events and a hook on a game function.
 

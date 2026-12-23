@@ -44,6 +44,7 @@ conditions hold happens; of the others, all.
 | `item_used` | 1 | `item`, `used_up` (`false`) |
 | `item_picked_up` | | `item` |
 | `magic_cast` | | `magic` |
+| `put_on` | | `item`: worn, or taken in hand; not told at a load |
 | `key_pressed` | 1 | `key`, one of `mod.json`'s |
 
 ## Steps
@@ -63,6 +64,8 @@ A `creature` or `object` left out is the one the event is about.
 | `teach`, `cast` | `magic`: a spell of the game's, or a mod's, learned; any magic cast for nothing |
 | `raise` | `attribute` (`hp`, `mp`, `strength`, `magic`), `by` (1) |
 | `heal`; `hurt_player`; `spend_mp` | `hp`, `mp`; `by`; `by` |
+| `equip`; `take_off` | `item`, one the player carries |
+| `afflict`; `cure` | `ailment` (`poison`, `paralysis`, `darkness`, `curse`, `slowness`, `magic_seal`), `seconds` (60); `ailment` |
 | `pace` | `percent` (100): how fast the player walks, 400 at most, until the next `pace` or a load |
 | `push` | `ahead`, `up`, metres a second: a dash or, upwards, a leap: 12 up is 1.4 metres high, 15 is 2.1 |
 | `mark`; `add` | `name`, `to` (1); `name`, `by` (1): a number of the story's own, kept in the save. `{name}` in a text shows it |
@@ -98,6 +101,7 @@ Each may also say `"not": true`.
 | `flag`; `value`; `map_flag` | `flag` or `value`, `at_least` (1), and `map` |
 | `in_map`; `open`; `alive` | `map`; `object`; `creature`, in play now |
 | `has_mp` | `at_least` |
+| `ailment` | `ailment`: the player has it |
 | `on_ground` | the player stands on something: not in the air, nor in water |
 | `level`; `attribute`; `hp_below` | `at_least`; `attribute`, `at_least`; `percent` |
 | `quest` | `quest`, `stage`: it has come to it; without a stage, it is begun and not over |

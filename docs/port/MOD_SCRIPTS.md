@@ -81,6 +81,26 @@ at the left hand on the Equipment page, with its `name` and `text` from `content
 like; the magic button casts it. It has one level. `player.forget` takes it away, `hold_magic` puts it in hand, `magic_level` says whether
 it is known. Saves keep it by name (`port/include/port/mod_save.h`). It cannot be on the shortcut button.
 
+## What the player wears, and what ails them
+
+```gdscript
+extends HolylandWornBehavior # the "behaviour" of a worn item in content.json; a weapon's is a HolylandWeaponBehavior
+
+func on_put_on() -> void:
+	player.pace = 1.5
+
+func on_taken_off() -> void:
+	player.pace = 1.0
+```
+
+- `on_put_on` is told again after a load, after `on_loaded`. `is_worn` says how it is, for an `on_frame` that does something all the
+  while. What is on and off again within one frame is not told. A mod's own script hears of every item in `on_equipped(slot, item, before)`;
+  the weapon in hand is `Slot.WEAPON`.
+- `player.equip(item)`, as before, `player.take_off(item)` and `player.is_wearing(item)`.
+- `player.afflict(HolylandPlayer.Ailment.CURSE, 20.0)`, `cure`, `ailment` (1 or 0) and `ailment_seconds`. The game shows, counts and heals them as
+  its own; an amulet or ring that protects from one does not keep a script's off.
+- `modding/examples/living_gear` has boots that hurry, a ring that shakes ailments off, and a sword that will not be put away.
+
 ## How the player moves
 
 ```gdscript
