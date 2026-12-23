@@ -46,6 +46,7 @@ void fsiopsnd_resume_ticks(uint64_t now);
 /* The driver's tick in SPU2 frames: 614448 EE cycles / 3072 = 200 + 1/64 */
 #define TICK_FRAMES_X64 12801u
 #define TICKS_PER_SECOND 240.0f
+#define LONGEST_FADE_S 3600.0F
 
 static int initialised;
 static int device_clock;      /* the IOP side runs on the sound device's clock */
@@ -123,7 +124,8 @@ static void mix_files(int16_t *samples, int frames) {
 }
 
 void port_audio_fade_music(int level, float seconds) {
-    modmidi_fade_level(level, (int)(seconds * TICKS_PER_SECOND));
+    /* (a longer fade is no fade; and it fits an int) */
+    modmidi_fade_level(level, (int)((seconds < LONGEST_FADE_S ? seconds : LONGEST_FADE_S) * TICKS_PER_SECOND));
 }
 
 /* ---- The player's volume -------------------------------------------------------------------------- */
