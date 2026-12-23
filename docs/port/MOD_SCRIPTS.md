@@ -115,6 +115,24 @@ func on_key_pressed(_key: String) -> void:
 - One killed after it was brought counts as killed in the save, as ever. Where it was brought to is not in a save.
 - `modding/examples/restless` has what the player kills rise once more behind them. `game/verdot_spawn.c` has it.
 
+## Objects that move
+
+```gdscript
+var gate := game.object(12)                                  # by its number in the map, as Verdot's map gives it
+await gate.move_to(gate.position + Vector3.UP * 3.0, 2.0)    # up in two seconds
+gate.shown = false                                           # and gone
+```
+
+- An object's `position`, `rotation_degrees` and `scale` may be set: its picture and what is in the player's way go with it. `move_to(place,
+  seconds, turned)` does it in time, and its signal comes when it is there. Who stands on it is carried and turned with it, as on the game's lifts.
+- A wall stops who is carried, not the object. Nothing stops an object: it goes through walls.
+- `shown` says whether it is there at all, `tint(colour)` colours it, `shatter()` breaks a kind that can break.
+- `play(motion, over_and_over)` begins one of the eight motions its kind may have (a door's opening, a chest's lid). The object then does
+  nothing by itself until `let_go()`.
+- What is shown and what is open is in a save, as ever. A place, turn, size and colour are not, and are as the map has them when it is entered
+  again: set them in `on_map_entered`.
+- `modding/examples/ferry` is a raft over lava. `game/verdot_object.c` has it.
+
 ## How the player moves
 
 ```gdscript

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "map": 99,
+  "made_from": "0adfb408806d777827507779309806471191b939d7bb6465d84def41a9bd5ecf",
+  "added": {
+    "objects": [
+      {"copy_of": [2, 66], "position": [-6180, -15, -10200], "scale": [4, 0.3, 4], "behaviour": "scripts/ferry.gd"}
+    ]
+  }
+}

@@ -82,6 +82,9 @@ A `creature` or `object` left out is the one the event is about.
 | `wait` | `seconds` of play |
 | `signal` | `object`, `on` (`true`): a door opens or closes, a chest opens, a switch turns |
 | `run_script` | `script`, one of the map's own |
+| `move` | `object`, `position`, `seconds` (0: at once): moves it there, with who stands on it; the next step waits for it |
+| `show` | `object`, `shown` (`true`): there, or neither seen nor in the way |
+| `shatter` | `object`: breaks it, when its kind can break |
 | `spawn` | `enemy`, its number in the map, and `position`: brings it into play there, or back from death; without it where it belongs |
 | `face_player`; `walk` | `creature`; `creature`, `position`, `seconds` (10, at most): for kinds that think |
 | `hurt`; `kill` | `creature`, `by`; `creature` |

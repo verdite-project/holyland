@@ -20,6 +20,7 @@
 #include "verdot_film.h"
 #include "verdot_game.h"
 #include "verdot_move.h"
+#include "verdot_object.h"
 #include "verdot_picture.h"
 #include "verdot_player.h"
 #include "verdot_spawn.h"
@@ -39,9 +40,7 @@ extern PlayerState player_state;
 extern MapSlot map_slots[2];
 extern u8 item_counts[];
 extern MapObject map_slot_objects[2][0x200];
-extern s32 map_object_counts[2];
 extern EventRunner view_ray_status;
-void MapObject_Signal(MapObject *object, int signal);
 const char *Quick_WhyNotInPlay(void);
 const char *Quick_WhyWorldStands(void);
 
@@ -101,37 +100,9 @@ static Entity *enemy_of(int64_t handle) {
     return present[place] && lives[place] == (u16)(handle >> 16) ? &entity_pool[0][0] + place : NULL;
 }
 
-/* ---- Map objects' numbers: map * PORT_MODS_OBJECT_ROWS + row (port/mods.h) --------------------------------------- */
-static int64_t object_number(const MapObject *object) {
-    ptrdiff_t at = object - &map_slot_objects[0][0];
-    int slot = (int)(at / 0x200);
-
-    if (at < 0 || at >= 2 * 0x200 || !map_slots[slot].loaded) {
-        return -1;
-    }
-    return (int64_t)map_slots[slot].tag * PORT_MODS_OBJECT_ROWS + at % 0x200;
-}
-
-/* The object of a number when its map is loaded, NULL when not */
-static MapObject *object_of(int64_t number) {
-    int slot;
-
-    if (number < 0 || number >= port_mods_object_limit()) {
-        return NULL;
-    }
-    for (slot = 0; slot < 2; slot++) {
-        int row = (int)(number % PORT_MODS_OBJECT_ROWS);
-
-        if (map_slots[slot].loaded && map_slots[slot].tag == number / PORT_MODS_OBJECT_ROWS && row < map_object_counts[slot]) {
-            return &map_slot_objects[slot][row];
-        }
-    }
-    return NULL;
-}
-
 /* The number of an object with a behaviour: -1 of any other */
 static int64_t scripted_object(const MapObject *object) {
-    int64_t number = object != NULL ? object_number(object) : -1;
+    int64_t number = object != NULL ? VerdotObject_Number(object) : -1;
 
     return number >= 0 && port_mods_object_behaviour((int)number) != NULL ? number : -1;
 }
@@ -346,48 +317,6 @@ static const char *enemy_position(const PortVerdotValue *args, int count, PortVe
     return problem;
 }
 
-static const char *object_here(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    if (!takes_ints(args, count, 1)) {
-        return "object_here takes an object";
-    }
-    put_bool(result, object_of(args[0].number) != NULL);
-    return NULL;
-}
-
-/* The object of a number in args[0], or NULL with the problem */
-static MapObject *object_asked(const PortVerdotValue *args, int count, int wanted, const char **problem) {
-    MapObject *object;
-
-    if (!takes_ints(args, count, wanted)) {
-        *problem = "an object's function takes the object (and a number)";
-        return NULL;
-    }
-    object = object_of(args[0].number);
-    *problem = object == NULL ? "the object's map is not loaded (HolylandObject.here says so)" : NULL;
-    return object;
-}
-
-static const char *object_position(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    const char *problem;
-    const MapObject *object = object_asked(args, count, 1, &problem);
-
-    if (object != NULL) {
-        put_place(result, object->model->position.x, object->model->position.y, object->model->position.z);
-    }
-    return problem;
-}
-
-static const char *object_signal(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    const char *problem;
-    MapObject *object = object_asked(args, count, 2, &problem);
-
-    (void)result;
-    if (object != NULL) {
-        MapObject_Signal(object, clamp_int(args[1].number, 0, 1));
-    }
-    return problem;
-}
-
 /* An order to one of a kind whose script thinks (game/verdot_creature.h): (enemy, what, a number or a place) */
 static const char *enemy_order(const PortVerdotValue *args, int count, PortVerdotValue *result) {
     static const struct {
@@ -525,35 +454,6 @@ static const char *enemies(const PortVerdotValue *args, int count, PortVerdotVal
     return count == 0 ? NULL : "enemies takes nothing";
 }
 
-/* How many objects the map the player is in has, those hidden or used up too */
-static const char *object_count(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    (void)args;
-    put_int(result, map_slots[current_map_slot & 1].loaded ? map_object_counts[current_map_slot & 1] : 0);
-    return count == 0 ? NULL : "object_count takes nothing";
-}
-
-/* MapObjectDefinition.kind: (object) */
-static const char *object_kind(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    const char *problem;
-    const MapObject *object = object_asked(args, count, 1, &problem);
-
-    if (object != NULL) {
-        put_int(result, object->definition->kind);
-    }
-    return problem;
-}
-
-/* Whether a door, chest or lid is open: (object) */
-static const char *object_open(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    const char *problem;
-    MapObject *object = object_asked(args, count, 1, &problem);
-
-    if (object != NULL) {
-        put_bool(result, MAP_OBJECT_BITS(object)->bit17);
-    }
-    return problem;
-}
-
 static const PortVerdotFunction game_functions[] = {
     {"player_hp", player_hp},
     {"player_max_hp", player_max_hp},
@@ -582,17 +482,11 @@ static const PortVerdotFunction game_functions[] = {
     {"enemy_busy", enemy_busy},
     {"enemy_player_distance", enemy_player_distance},
     {"enemy_sees_player", enemy_sees_player},
-    {"object_here", object_here},
-    {"object_position", object_position},
-    {"object_signal", object_signal},
-    {"object_open", object_open},
-    {"object_count", object_count},
-    {"object_kind", object_kind},
     {NULL, NULL},
 };
 
 const PortVerdotFunction *const port_verdot_function_tables[] = {
-    game_functions, verdot_player_functions, verdot_world_functions, verdot_film_functions, verdot_move_functions, verdot_talk_functions, verdot_text_functions, verdot_picture_functions, verdot_button_functions, verdot_spawn_functions, NULL,
+    game_functions, verdot_player_functions, verdot_world_functions, verdot_film_functions, verdot_move_functions, verdot_talk_functions, verdot_text_functions, verdot_picture_functions, verdot_button_functions, verdot_spawn_functions, verdot_object_functions, NULL,
 };
 
 /* ---- Enemies and the game's people: told when they come into play and leave it ----------------------------------- */
@@ -712,7 +606,7 @@ int Verdot_UsePressed(void) {
     if (current < (const void *)map_slot_objects || current >= (const void *)(map_slot_objects + 2)) {
         return 1; /* (nothing, or an item to pick up) */
     }
-    used[0] = object_number((const MapObject *)current);
+    used[0] = VerdotObject_Number((const MapObject *)current);
     tell_where();
     return used[0] < 0 || port_verdot_ask(PORT_VERDOT_OBJECT_USED, used, 1, 1) != 0;
 }

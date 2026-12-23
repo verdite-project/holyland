@@ -49,6 +49,11 @@ RUNS = {
     "summoner": Run(3700, {"summoner": {}}, [
         r"none false, in play already false", r"it died", r"dead, called true", r"it came with (\d+) of \1 hp, [23]\.\d m away", r"it died",
         r"once more true", r"it came with"]),
+    "mover": Run(3700, {"mover": {}}, [
+        r"up 2\.0 m, the player off by 0\.0\d m", r"turned 90", r"twice as large \(2\.0, 2\.0, 2\.0\)", r"hidden true, the player fell true",
+        r"again true, turned 10 160", r"motion true, none of number 8 true", r"plays on true", r"let go true, broken true",
+        r"gone true, a stone does not break true"]),
+    "ferry": Run(4000, {"ferry": {}, "to_the_ferry": {}}, [r"the player on it true", r"back within 0\.0 m"]),
     "restless": Run(3700, {"restless": {}, "killer": {}}, [
         r"it came", r"it died", r"it came again, behind the player true", r"it died", r"still dead true"]),
     "learned": Run(3800, {"learner": {}}, [
