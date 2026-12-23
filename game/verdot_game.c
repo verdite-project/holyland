@@ -22,6 +22,7 @@
 #include "verdot_move.h"
 #include "verdot_picture.h"
 #include "verdot_player.h"
+#include "verdot_spawn.h"
 #include "verdot_talk.h"
 #include "verdot_text.h"
 #include "verdot_values.h"
@@ -591,7 +592,7 @@ static const PortVerdotFunction game_functions[] = {
 };
 
 const PortVerdotFunction *const port_verdot_function_tables[] = {
-    game_functions, verdot_player_functions, verdot_world_functions, verdot_film_functions, verdot_move_functions, verdot_talk_functions, verdot_text_functions, verdot_picture_functions, verdot_button_functions, NULL,
+    game_functions, verdot_player_functions, verdot_world_functions, verdot_film_functions, verdot_move_functions, verdot_talk_functions, verdot_text_functions, verdot_picture_functions, verdot_button_functions, verdot_spawn_functions, NULL,
 };
 
 /* ---- Enemies and the game's people: told when they come into play and leave it ----------------------------------- */
@@ -652,6 +653,7 @@ void Verdot_Poll(void) {
     }
     frames = frames > 30 ? 30 : frames; /* (after a pause or a load, a frame's worth, not the time away) */
     VerdotFilm_Frame((f32)frames / 60.0f);
+    VerdotSpawn_Frame();
     tell_where();
     port_verdot_event(PORT_VERDOT_FRAME, &frames, 1);
 }

@@ -46,6 +46,11 @@ RUNS = {
                        [r"test: Spell 39, launched true, mp 200", r"staff true", r"cast many_magics/spell_38, mp 162"]),
     "strange_lights": Run(2900, {"strange_lights": {}, "to_the_lights": {}}, [
         r"rod 1, Cold Fire", r"test: fire true", r"test: star true", r"test: the game's true", r"test: soul true"]),
+    "summoner": Run(3700, {"summoner": {}}, [
+        r"none false, in play already false", r"it died", r"dead, called true", r"it came with (\d+) of \1 hp, [23]\.\d m away", r"it died",
+        r"once more true", r"it came with"]),
+    "restless": Run(3700, {"restless": {}, "killer": {}}, [
+        r"it came", r"it died", r"it came again, behind the player true", r"it died", r"still dead true"]),
     "learned": Run(3800, {"learner": {}}, [
         r"unlearned 0, held false", r"taught true true, level 1", r"held true, one for the menu false", r"cast learner/ember, mp",
         r"forgotten true, held 0, one of the game's false"]),

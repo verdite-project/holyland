@@ -101,6 +101,20 @@ func on_taken_off() -> void:
   its own; an amulet or ring that protects from one does not keep a script's off.
 - `modding/examples/living_gear` has boots that hurry, a ring that shakes ailments off, and a sword that will not be put away.
 
+## Enemies that are called in
+
+```gdscript
+func on_key_pressed(_key: String) -> void:
+	game.spawn(12, player.position + player.forward() * 4.0)   # enemy 12 of the map, alive again, four metres ahead
+```
+
+- `spawn(number, at)` brings an enemy of the map's own list, one that waits or one that died: the number is the one Verdot's map gives it.
+  Without `at` it comes where it belongs, or where it was last brought. `on_enemy_appeared` tells when it has come.
+- It is `false` when the map has no such number, or that enemy is in play. So as many come at once as the map has: place some for it, with
+  "When a script starts it" for "Start".
+- One killed after it was brought counts as killed in the save, as ever. Where it was brought to is not in a save.
+- `modding/examples/restless` has what the player kills rise once more behind them. `game/verdot_spawn.c` has it.
+
 ## How the player moves
 
 ```gdscript

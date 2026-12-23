@@ -1,0 +1,9 @@
+{
+  "id": "restless",
+  "name": "Restless",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of calling creatures in: what you kill rises once more, behind you.",
+  "game": "holyland",
+  "script": "scripts/main.gd"
+}
