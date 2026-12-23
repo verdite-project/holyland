@@ -41,6 +41,7 @@ RUNS = {
     "many_magics": Run(2500, {"many_magics": {}},
                        [r"test: Spell 39, launched true, mp 200", r"staff true", r"cast many_magics/spell_38, mp 162"]),
     "sounds": Run(2400, {"sounds": {}}, []),
+    "film": Run(2700, {"film": {}}, [r"test: filming true, moved 0\.00", r"test: filming false, walked true"]),
     "asks": Run(3700, {"asks": {}}, [
         r"test: map 99", r"entering true, no map 900 true", r"player hit for 2 by an enemy false", r"test: map 2,",
         r"weapon true", r"held true 1", r"using true", r"about to use 6, used up true", r"used 6, have 2, hp 150",

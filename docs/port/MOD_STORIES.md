@@ -65,6 +65,8 @@ A `creature` or `object` left out is the one the event is about.
 | `flag`; `value`; `map_flag` | the game's own story: `flag`, `to` (1); `value`, `to`; `flag`, `to`, `map` (the one the player is in) |
 | `warp` | `map`, `position` (its start), `heading` (0). The steps after it are done there |
 | `sound`; `music` | the disc's own: `sound`, `bank` (`common`, `map`, `menu`), `volume` (100); `music` |
+| `film` | `position`, `looks_at`, `seconds` (0): the picture is seen from a place, towards another, and gets there in so many seconds; the player stands still, unhurt, until `film_end`. The next step is done at once: put a `wait` after it |
+| `film_end` | |
 | `play` | `file` (`"sounds/bell.ogg"`, in the mod's folder), `loudness` (100, percent), `position`, `reach` (2000): a sound of the mod's own, from a place or everywhere |
 | `play_music` | `file`, `loudness`, `fade` (2, seconds): the mod's own music in place of the game's, until the next `play_music`, over maps and saves; without a file, back to what `music` says |
 | `quest` | `quest`, `stage`: brings one of `quests` to a stage, once, and says so |

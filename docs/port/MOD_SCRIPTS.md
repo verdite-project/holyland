@@ -58,6 +58,19 @@ func on_enemy_used(talk: HolylandTalk) -> void:
   scripts; `open_trade`, `open_smith` and `open_save` open the game's menus.
 - Places are metres, `y` up, as in Verdot's maps; headings are degrees, 0 to -Z.
 
+## A film: the camera where a mod wants it
+
+```gdscript
+game.film(Vector3(-40.0, 3.5, 85.7), Vector3(-43.0, 1.5, 82.7))      # there at once, looking at the second place
+game.film(Vector3(-46.0, 2.5, 85.7), Vector3(-43.0, 1.5, 82.7), 4.0) # and over to here in 4 seconds
+await game.wait(4.0)
+game.end_film()
+```
+
+The player stands where they are, unhurt and without the HUD, as in the game's own scenes; people, enemies and scripts go on. `say` and
+`show_text` put words over it. It ends by itself when the player comes to another map, at a load, and a minute after its last shot. While a
+scene of the game's own holds the player there is none (`film` gives false). `game/verdot_film.c` has it.
+
 ## Sounds and music of a mod's own
 
 - `game.play_file("my-mod/sounds/bell.ogg")` plays a file of the mod's, by the mod and its place in the mod's folder: `.ogg` (Vorbis) or

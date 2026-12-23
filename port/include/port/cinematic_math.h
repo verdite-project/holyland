@@ -21,6 +21,16 @@ double cinematic_turn_between(double a_rad, double b_rad);
 /* An angle wrapped into [-pi, pi] */
 double cinematic_wrap(double angle_rad);
 
+/* Where a camera is and looks, in the game's space */
+typedef struct {
+    double eye[3];
+    double yaw_rad, pitch_rad;
+} CinematicPose;
+
+/* The camera of a film's shot (game/verdot_film.c) at_s seconds after it left `from` for `to`, where it is after length_s: it starts and
+   stops softly and turns the short way */
+CinematicPose cinematic_shot_at(const CinematicPose *from, const CinematicPose *to, double at_s, double length_s);
+
 /* The look filter: a target that takes the turns the game applied, and the smoothed view that trails it */
 typedef struct {
     int primed;

@@ -29,6 +29,20 @@ double cinematic_turn_between(double a_rad, double b_rad) {
     return cinematic_wrap(b_rad - a_rad);
 }
 
+CinematicPose cinematic_shot_at(const CinematicPose *from, const CinematicPose *to, double at_s, double length_s) {
+    double part = length_s > 0.0 && at_s < length_s ? (at_s > 0.0 ? at_s / length_s : 0.0) : 1.0;
+    double share = part * part * (3.0 - 2.0 * part);
+    CinematicPose now;
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        now.eye[i] = from->eye[i] + (to->eye[i] - from->eye[i]) * share;
+    }
+    now.yaw_rad = cinematic_wrap(from->yaw_rad + cinematic_turn_between(from->yaw_rad, to->yaw_rad) * share);
+    now.pitch_rad = from->pitch_rad + (to->pitch_rad - from->pitch_rad) * share;
+    return now;
+}
+
 static double clamp_pitch(double pitch_rad) {
     if (pitch_rad > CINEMATIC_PITCH_LIMIT_RAD) {
         return CINEMATIC_PITCH_LIMIT_RAD;

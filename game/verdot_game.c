@@ -16,6 +16,7 @@
 #include "port/platform.h"
 #include "port/verdot.h"
 #include "verdot_creature.h"
+#include "verdot_film.h"
 #include "verdot_game.h"
 #include "verdot_player.h"
 #include "verdot_talk.h"
@@ -38,6 +39,7 @@ extern s32 map_object_counts[2];
 extern EventRunner view_ray_status;
 void MapObject_Signal(MapObject *object, int signal);
 const char *Quick_WhyNotInPlay(void);
+const char *Quick_WhyWorldStands(void);
 
 /* ---- Enemies' handles: (its life << 16) | its place in entity_pool ----------------------------------------------- */
 static u16 lives[ENTITIES];   /* how many times the place has been taken */
@@ -595,7 +597,7 @@ static const PortVerdotFunction game_functions[] = {
 };
 
 const PortVerdotFunction *const port_verdot_function_tables[] = {
-    game_functions, verdot_player_functions, verdot_world_functions, verdot_talk_functions, verdot_text_functions, NULL,
+    game_functions, verdot_player_functions, verdot_world_functions, verdot_film_functions, verdot_talk_functions, verdot_text_functions, NULL,
 };
 
 /* ---- Enemies and the game's people: told when they come into play and leave it ----------------------------------- */
@@ -640,16 +642,17 @@ void Verdot_Poll(void) {
 
     last_vblank = vblank;
     VerdotWorld_Frame();
-    if (VerdotTalk_Frame() || Quick_WhyNotInPlay() != NULL) {
+    if (VerdotTalk_Frame() || (VerdotFilm_IsOn() ? Quick_WhyWorldStands() : Quick_WhyNotInPlay()) != NULL) {
         return;
     }
+    frames = frames > 30 ? 30 : frames; /* (after a pause or a load, a frame's worth, not the time away) */
+    VerdotFilm_Frame((f32)frames / 60.0f);
     map_now = map_slots[current_map_slot & 1].tag;
     if (map_now != last_map) {
         last_map = (int)map_now;
         port_verdot_event(PORT_VERDOT_MAP_ENTERED, &map_now, 1);
     }
     tell_creatures();
-    frames = frames > 30 ? 30 : frames; /* (after a pause or a load, a frame's worth, not the time away) */
     port_verdot_event(PORT_VERDOT_FRAME, &frames, 1);
 }
 

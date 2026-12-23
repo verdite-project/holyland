@@ -94,11 +94,28 @@ static void test_pitch_held_at_limit(void) {
     CHECK(near(pitch, CINEMATIC_PITCH_LIMIT_RAD, 1e-3));
 }
 
+static void test_shot(void) {
+    CinematicPose from = {{0.0, 100.0, 0.0}, 3.0, 0.0}, to = {{1000.0, 100.0, -500.0}, -3.0, 0.4};
+    CinematicPose now = cinematic_shot_at(&from, &to, 0.0, 2.0);
+
+    CHECK(now.eye[0] == 0.0 && near(now.yaw_rad, 3.0, 1e-9));
+    now = cinematic_shot_at(&from, &to, 1.0, 2.0);
+    CHECK(near(now.eye[0], 500.0, 1e-9) && near(now.eye[2], -250.0, 1e-9) && near(now.pitch_rad, 0.2, 1e-9));
+    CHECK(near(fabs(now.yaw_rad), PI, 1e-9)); /* the short way, past the half turn */
+    now = cinematic_shot_at(&from, &to, 0.1, 2.0);
+    CHECK(now.eye[0] < 10.0); /* softly */
+    now = cinematic_shot_at(&from, &to, 5.0, 2.0);
+    CHECK(near(now.eye[0], 1000.0, 1e-9) && near(now.yaw_rad, -3.0, 1e-9));
+    now = cinematic_shot_at(&from, &to, 0.0, 0.0);
+    CHECK(near(now.eye[2], -500.0, 1e-9)); /* at once */
+}
+
 int main(void) {
     test_lag_same_at_any_rate();
     test_turn_short_way();
     test_look_trails_and_arrives();
     test_pitch_held_at_limit();
+    test_shot();
     if (failures != 0) {
         fprintf(stderr, "cinematic_test: %d failed\n", failures);
         return 1;

@@ -482,8 +482,8 @@ static void fill_info(PortQuickInfo *info) {
     keep_world(info);
 }
 
-/* Why the player is not in control now (NULL: he is); the cheats (game/cheats.c) ask too */
-const char *Quick_WhyNotInPlay(void) {
+/* Why the world does not go on now (NULL: it does), whoever has the player's control */
+const char *Quick_WhyWorldStands(void) {
     if (game_status.bit9) {
         return OWN_WORD("the game is leaving play");
     }
@@ -493,7 +493,7 @@ const char *Quick_WhyNotInPlay(void) {
     if (!map_slots[current_map_slot & 1].loaded) {
         return OWN_WORD("no map is loaded");
     }
-    if (game_status.player_control == 0 || (game_status.update_hold_flags & 1)) {
+    if (game_status.update_hold_flags & 1) {
         return OWN_WORD("an event has the player's control");
     }
     if (game_status.paused || (game_status.bit12 && game_status.bit13)) {
@@ -512,6 +512,13 @@ const char *Quick_WhyNotInPlay(void) {
         return OWN_WORD("a menu is opening");
     }
     return NULL;
+}
+
+/* Why the player is not in control now (NULL: he is); the cheats (game/cheats.c) ask too */
+const char *Quick_WhyNotInPlay(void) {
+    const char *why = Quick_WhyWorldStands();
+
+    return why == NULL && game_status.player_control == 0 ? OWN_WORD("an event has the player's control") : why;
 }
 
 /* Why the world cannot be saved now (NULL: it can): as Quick_WhyNotInPlay, and not while a script the game set
