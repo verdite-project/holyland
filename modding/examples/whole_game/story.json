@@ -1,0 +1,78 @@
+{
+  "format": 1,
+  "events": [
+    {
+      "when": "map_entered",
+      "map": 70,
+      "once": true,
+      "do": [
+        {"do": "film", "position": [-450, -280, -420], "looks_at": [0, -120, 600]},
+        {"do": "film", "position": [0, -170, -380], "looks_at": [0, -120, 600], "seconds": 7},
+        {"do": "show_text", "name": "one", "text": "The keeper of the garden kept one lamp lit.", "down": 0.8},
+        {"do": "show_text", "name": "two", "text": "It has gone out, and the gate has not opened since.", "down": 0.87},
+        {"do": "wait", "seconds": 7},
+        {"do": "show_text", "name": "one"},
+        {"do": "show_text", "name": "two"},
+        {"do": "film_end"},
+        {"do": "give", "item": 160},
+        {"do": "give", "item": 6, "count": 3},
+        {"do": "notice", "text": "You have a sword, and three herbs"}
+      ]
+    },
+    {"when": "map_entered", "map": 71, "once": true, "do": [{"do": "notice", "text": "Something is still warm down here"}]},
+    {"when": "item_picked_up", "item": "ember", "do": [{"do": "quest", "quest": "lamp", "stage": "found"}]},
+    {
+      "when": "creature_used",
+      "creature": "keeper",
+      "if": [{"is": "has", "item": "ember"}],
+      "do": [
+        {"do": "say", "text": "You carried it all the way up, and it is still alight."},
+        {
+          "do": "ask",
+          "text": "Then there will be a light at the gate again. Shall we?",
+          "choices": [{"text": "Light the lamp", "do": [{"do": "take", "item": "ember"}, {"do": "run", "steps": "the_lamp"}]}, {"text": "Not yet"}]
+        }
+      ]
+    },
+    {
+      "when": "creature_used",
+      "creature": "keeper",
+      "do": [
+        {"do": "say", "text": "So the old gate still opens. I had begun to doubt it."},
+        {"do": "say", "text": "My lamp is out. The last ember of it fell into the undercroft, and my knees are not what they were."},
+        {"do": "quest", "quest": "lamp", "stage": "asked"}
+      ]
+    },
+    {"when": "key_pressed", "key": "journal", "do": [{"do": "journal"}]}
+  ],
+  "steps": {
+    "the_lamp": [
+      {"do": "quest", "quest": "lamp", "stage": "lit"},
+      {"do": "play", "file": "sounds/kindle.ogg"},
+      {"do": "film", "position": [-300, -170, -100], "looks_at": [-400, -150, 300]},
+      {"do": "film", "position": [600, -600, -900], "looks_at": [-400, -100, 300], "seconds": 9},
+      {"do": "show_text", "name": "one", "text": "From the road they saw a light in the garden,", "down": 0.8},
+      {"do": "show_text", "name": "two", "text": "and knew that the gate was open.", "down": 0.87},
+      {"do": "wait", "seconds": 9},
+      {"do": "show_text", "name": "one"},
+      {"do": "show_text", "name": "two"},
+      {"do": "the_end"}
+    ]
+  },
+  "quests": {
+    "lamp": {
+      "title": "The Keeper's Lamp",
+      "stages": [
+        {"stage": "asked", "text": "The keeper's lamp is out. Its last ember fell into the undercroft."},
+        {"stage": "found", "text": "The ember still glows. It belongs in the garden above."},
+        {"stage": "lit", "text": "There is a light at the gate again.", "ends": true}
+      ]
+    }
+  },
+  "music": [
+    {"map": 70, "file": "music/embers.ogg", "loudness": 60},
+    {"map": 71, "file": "music/embers.ogg", "loudness": 40},
+    {"map": 72, "file": "music/embers.ogg", "loudness": 70}
+  ],
+  "people": [{"creature": "keeper", "does": "stand", "fights": "never", "safe": true}]
+}

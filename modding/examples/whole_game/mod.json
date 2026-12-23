@@ -1,0 +1,10 @@
+{
+  "id": "whole_game",
+  "name": "The Keeper's Lamp",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of a game of its own: another title, three places that are not on the disc, a story with an end. No code, and nothing of the game's own data.",
+  "game": "holyland",
+  "start": {"map": 70},
+  "keys": [{"key": "journal", "label": "Journal", "default": "key:J"}]
+}

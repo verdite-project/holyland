@@ -31,7 +31,7 @@ class Run(NamedTuple):
     shown: list  # what the log has to show, in order
 
 
-TITLE_SHOTS = {"titled": (300, 2300)}  # the title at first, and after the game's end
+TITLE_SHOTS = {"titled": (300, 2300), "whole_game": (300, 4500)}  # the title at first, and after the game's end
 
 # by the name of the .pad
 RUNS = {
@@ -45,6 +45,9 @@ RUNS = {
                        [r"test: Spell 39, launched true, mp 200", r"staff true", r"cast many_magics/spell_38, mp 162"]),
     "sounds": Run(2400, {"sounds": {}}, []),
     "film": Run(2700, {"film": {}}, [r"test: filming true, moved 0\.00", r"test: filming false, walked true"]),
+    "whole_game": Run(4600, {"whole_game": {}, "to_the_keeper": {}}, [
+        r"map 70, The Gatehouse", r"filming true", r"sword 1, herbs 3", r"map 71, The Undercroft", r"has the ember", r"map 72, The Walled Garden",
+        r"used whole_game/keeper"]),
     "titled": Run(2400, {"titled": {}}, [r"test: the end"]),
     "asks": Run(3700, {"asks": {}}, [
         r"test: map 99", r"entering true, no map 900 true", r"player hit for 2 by an enemy false", r"test: map 2,",
@@ -97,6 +100,13 @@ def problems_with_title(done, data):
     return found + ([] if seconds > 5 else [f"the title's music was heard for {seconds:.2f} s"])
 
 
+def problems_with_return(data):
+    """After its end the game is at the mod's title again, with the same picture as at first"""
+    first, last = (picture.mean_colour(data / f"frame_{shot:06}.png") for shot in TITLE_SHOTS["whole_game"])
+    is_the_same = min(first) > 5 and all(abs(a - b) < 3 for a, b in zip(first, last))
+    return [] if is_the_same else [f"the last picture's mean colour is {last}, the title's {first}"]
+
+
 def problems_of(done, wanted):
     lines = [line for line in done.stdout.splitlines() if line.startswith("[verdot]")]
     found = [f"it ended with {done.returncode}"] if done.returncode else []
@@ -133,6 +143,8 @@ def main():
                 found += problems_with_sounds(Path(args.keep or folder) / name / "sound.wav")
             if name == "titled":
                 found += problems_with_title(run.result(), Path(args.keep or folder) / name)
+            if name == "whole_game":
+                found += problems_with_return(Path(args.keep or folder) / name)
             failed |= bool(found)
             print(f"{'FAIL' if found else 'ok  '} {name}", *found, sep="\n     " if found else "")
     return 1 if failed else 0
