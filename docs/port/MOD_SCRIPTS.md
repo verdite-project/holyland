@@ -59,6 +59,21 @@ func on_enemy_used(talk: HolylandTalk) -> void:
   `play_ending` ends the game as its own end does, `return_to_title` without the ending ([MODS.md](MODS.md), The title).
 - Places are metres, `y` up, as in Verdot's maps; headings are degrees, 0 to -Z.
 
+## Effects of a mod's own
+
+What a magic looks like and how it flies is an effect. `content.json` has a mod's own ("effects"; in Verdot, New Effect on the Items tab),
+each like one of the game's with another colour, size, look or speed; all it sets off (a fire ball's ball, tail and burst) is its own too:
+
+```json
+"effects": {"cold_fire": {"like": 14, "tint": "#2060ff", "size": 160, "parts": {"1": {"speed": 14}}}},
+"magic": {"cold_fire": {"like": 1, "name": "Cold Fire", "effect": "cold_fire"}}
+```
+
+- The `effect` of a magic names it; `port/include/port/content.h` has the format, `port/content/param_fields.cpp` the fields.
+- `game.show_effect("my-mod/soul", place, direction)` shows one anywhere, or one of the game's by number. It hurts nobody.
+- A part is changed by the game's number of it. The fire ball (14) sets off 1, the ball; 17, its sparks; and 5, its burst.
+- `modding/examples/strange_lights` has a blue fire ball, a star that falls and bursts, and the souls of the slain.
+
 ## How the player moves
 
 ```gdscript

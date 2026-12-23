@@ -2,6 +2,7 @@
 // left out.
 #include <cstdio>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -386,10 +387,131 @@ static void magic() {
           "  each row its own, the disc's last as it was");
 }
 
+static float get_real(const std::uint8_t *at) {
+    float value = 0;
+    std::memcpy(&value, at, sizeof(value));
+    return value;
+}
+
+// sfx.prm: 1024 records; a mod's effects go after them, each a copy of its like's, with another's look, then its fields
+static void effects() {
+    constexpr std::size_t kRecord = 0x120;
+    Bytes prm(Effects::kDisc * kRecord);
+    for (std::size_t i = 0; i < prm.size(); i++) {
+        prm[i] = static_cast<std::uint8_t>(i / kRecord * 3 + i % kRecord);
+    }
+    const auto disc = [&prm](int number) { return prm.data() + static_cast<std::size_t>(number) * kRecord; };
+    for (int number = 0; number < Effects::kDisc; number++) {
+        for (std::size_t i = 0; i < 16; i++) {
+            const float size = static_cast<float>(number + 1);
+            std::memcpy(disc(number) + i * 4, &size, sizeof(size));
+        }
+    }
+    const std::uint8_t colours[] = {200, 100, 0, 128, 50, 100, 0, 64, 0, 0, 0, 9, 255, 255, 255, 1};
+    std::memcpy(disc(7) + 0x80, colours, sizeof(colours));
+    // what they set off: 3 -> 20 and 21, and ends in 21; 21 -> 20 again and 3; 20, which moves the way of 5, sends out 22; all others none
+    for (int number = 0; number < Effects::kDisc; number++) {
+        std::fill_n(disc(number) + 0x10C, 6, std::uint8_t{0xFF});
+        disc(number)[0x100] = disc(number)[0x101] = 0;
+        disc(number)[0x118] = disc(number)[0x119] = 0xFF;
+    }
+    const auto set_off = [&disc](int number, std::size_t at, int other) {
+        disc(number)[at] = static_cast<std::uint8_t>(other);
+        disc(number)[at + 1] = static_cast<std::uint8_t>(other >> 8);
+    };
+    set_off(3, 0x10C, 20);
+    set_off(3, 0x10E, 21);
+    set_off(3, 0x118, 21);
+    set_off(21, 0x10C, 20);
+    set_off(21, 0x110, 3);
+    set_off(20, 0x100, 5);
+    set_off(20, 0xEC, 22);
+    const Bytes before = prm;
+
+    Game game;
+    Content content;
+    check(content.add("m", R"({"format": 1,
+        "magic": {"bolt": {"like": 1, "effect": "star"}, "old": {"like": 1, "effect": 40}, "none": {"like": 1, "effect": "moon"}},
+        "effects": {"star": {"like": 3, "looks_like": 7, "tint": "#ff8000", "size": 250, "speed": 30, "gravity": 9, "times": 4, "on_end": "burst", "then": [21, null, "whole"],
+                             "parts": {"20": {"size": 100, "times": 9}, "23": {"times": 9}, "21": 4}},
+                    "burst": {"like": 5, "colours": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], "on_end": null, "then": [1, 2, "moon"]},
+                    "whole": {"like": 3, "size": 300},
+                    "wrong": {"like": 1, "tint": "red", "size": 0, "times": 0, "wings": 1, "looks_like": 1024, "colours": [1], "on_end": "moon"},
+                    "Bad": {"like": 1}, "far": {"like": 1024}, "half": {"like": 1.5}, "nothing": 3},
+        "effect_changes": {"40": {"size": 50}, "1024": {"size": 50}, "41": {"parts": {}}, "42": 7}})",
+                      game.tools),
+          "a mod with effects is taken");
+    content.build(game.tables, game.tools);
+    Effects &all = content.effects();
+    check(all.number("m/burst") == 1024 && all.number("m/star") == 1025 && all.number("m/whole") == 1026 && all.number("m/wrong") == 1027 &&
+              all.number("40") == 40 && all.number("1024") == -1 && all.number("m/Bad") == -1 && all.number("star") == -1 && all.number("") == -1,
+          "the effects have the numbers after the disc's, by name");
+    check(all.limit() == 1024, "  and are none of the game's before they are made");
+    // (star: copies of 21, 20, 3 and 22; whole: of 20, 21, 22 and 3, each once though it is set off twice)
+    check(all.build(prm, content, game.tools.problem) && all.limit() == 1028 + 4 + 4 && prm.size() == static_cast<std::size_t>(all.limit()) * kRecord,
+          "sfx.prm is made longer");
+    const std::uint8_t *star = disc(1025), *burst = disc(1024), *whole = disc(1026), *wrong = disc(1027);
+    check(get_real(star) == 20 && get_real(star + 0x38) == 20 && get_real(star + 0x0C) == 8, "  its size is 250% of the other's, and the unused number is not");
+    const std::uint8_t tinted[] = {200, 100, 0, 128, 100, 50, 0, 64, 0, 0, 0, 9, 255, 128, 0, 1};
+    check(std::equal(tinted, tinted + 16, star + 0x80), "  its colours are the tint's, as light as the other's");
+    check(std::abs(get_real(star + 0xD8) - 100) < 0.001F && std::abs(get_real(star + 0x104) - 1) < 0.001F && star[0xA6] == 4 &&
+              get16(star + 0x118) == 1024,
+          "  its fields are set, and it ends in another of the mod's");
+    check(std::equal(star + 0xF4, star + 0xFD, before.data() + 7 * kRecord + 0xF4) && get16(star + 0xFE) == get16(before.data() + 7 * kRecord + 0xFE) &&
+              get16(star + 0x100) == get16(before.data() + 3 * kRecord + 0x100) && star[0xFD] == before[3 * kRecord + 0xFD],
+          "  the other's look, its like's way of moving");
+    const std::uint8_t *of_21 = disc(get16(star + 0x10C)), *of_20 = disc(get16(of_21 + 0x10C)), *of_3 = disc(get16(of_21 + 0x110));
+    check(get16(star + 0x10C) >= 1028 && get16(star + 0x10E) == -1 && get16(star + 0x110) == 1026, "  it sets off what it is given");
+    check(get_real(of_21) == 55 && get_real(of_3) == 10 && get16(of_3 + 0x10C) == get16(of_21 + 0x10C) && get16(of_3 + 0x118) == get16(star + 0x10C),
+          "  as copies of its own, of its size, that set off each other");
+    check(get_real(of_20) == 52.5F && of_20[0xA6] == 9 && get_real(disc(get16(of_20 + 0xEC))) == 57.5F && of_21[0xA6] == before[21 * kRecord + 0xA6],
+          "  a part has fields of its own, and what it sends out by its way of moving is a copy too");
+    check(get_real(whole) == 12 && get16(whole + 0x10E) == get16(whole + 0x118) && get16(whole + 0x118) >= 1028 && get16(whole + 0x118) != get16(star + 0x10C),
+          "  another of the same has others");
+    check(burst[0x80] == 1 && burst[0x8F] == 16 && get16(burst + 0x118) == -1 && get16(burst + 0x10C) == -1, "  lists, none, and a list with one wrong left out");
+    check(std::equal(wrong, wrong + kRecord, before.data() + kRecord), "  one with nothing right in it is its like");
+    check(get_real(disc(40)) == 20.5F && std::equal(before.begin(), before.begin() + 40 * static_cast<std::ptrdiff_t>(kRecord), prm.begin()),
+          "  a change is made, and to no other");
+    for (const char *told : {"\"tint\"", "\"size\"", "\"times\"", "\"wings\"", "\"looks_like\"", "\"colours\"", "no such effect", "m/Bad", "m/far", "m/half",
+                             "m/nothing", "\"1024\"", "\"42\"", "part \"23\"", "part \"21\"", "effect 41: \"parts\""}) {
+        check(game.told(told), told);
+    }
+    Bytes magic_prm(Magics::kRows * std::size_t{0x110});
+    check(content.magics().build(magic_prm, content, game.tools.write_name, game.tools.problem), "magic with effects is made");
+    const auto effect_of = [&](const char *name) { return get16(magic_prm.data() + static_cast<std::size_t>(content.magics().row(name)) * 0x110 + 0x100); };
+    check(effect_of("m/bolt") == 1025 && effect_of("m/old") == 40 && effect_of("m/none") == 0, "  its effect by name or number");
+
+    std::string trees = R"({"format": 1, "effects": {)";
+    for (int i = 0; i < 1000; i++) {
+        trees += (i > 0 ? "," : "") + std::string("\"t") + std::to_string(i) + R"(": {"like": 3})";
+    }
+    Game wood;
+    Content woods;
+    woods.add("w", trees + "}}", wood.tools);
+    Bytes grown = before;
+    check(woods.effects().build(grown, woods, wood.tools.problem) && woods.effects().limit() == PORT_CONTENT_EFFECT_ROOM &&
+              grown.size() == PORT_CONTENT_EFFECT_ROOM * kRecord && wood.told("no room for more"),
+          "what does not fit of what they set off stays the game's, and is told");
+
+    Bytes short_file(100);
+    check(!all.build(short_file, content, game.tools.problem) && short_file.size() == 100, "an sfx.prm not the disc's is left as it is");
+
+    std::string many = R"({"format": 1, "effects": {)";
+    for (int i = 0; i < Effects::kMost + 1; i++) {
+        many += (i > 0 ? "," : "") + std::string("\"e") + std::to_string(10000 + i) + R"(": {"like": 1})";
+    }
+    Game crowded;
+    Content full;
+    full.add("n", many + "}}", crowded.tools);
+    check(full.effects().number("n/e13071") == PORT_CONTENT_EFFECT_ROOM - 1 && full.effects().number("n/e13072") == -1 && crowded.told("room"),
+          "effects past the game's room are told");
+}
+
 int main() {
     items_are_made();
     creatures();
     magic();
+    effects();
     changes_and_shops();
     models();
     what_is_wrong();

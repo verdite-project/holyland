@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "items": {
+    "lantern_rod": {"like": 160, "name": "Lantern Rod", "magic": "cold_fire"}
+  },
+  "magic": {
+    "cold_fire": {"like": 1, "name": "Cold Fire", "effect": "cold_fire"},
+    "falling_star": {"like": 37, "name": "Falling Star", "effect": "falling_star"}
+  },
+  "effects": {
+    "cold_fire": {"like": 14, "tint": "#2060ff", "size": 160, "parts": {"1": {"speed": 14}}},
+    "falling_star": {"like": 271, "tint": "#ffb020", "size": 110, "speed": 22, "gravity": 6, "on_end": "burst"},
+    "burst": {"like": 5, "tint": "#ffb020", "size": 200},
+    "soul": {"like": 87, "tint": "#40ff80", "size": 60}
+  }
+}

@@ -4,6 +4,8 @@
 #include <charconv>
 #include <cstring>
 
+#include "names_of_mod.hpp"
+
 namespace port::content {
 namespace {
 
@@ -23,21 +25,6 @@ int game_row(std::string_view text) {
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
     return error == std::errc() && end == text.data() + text.size() && number >= 0 && number < Magics::kRows ? number : -1;
 }
-
-// What a mod's file names: anything by "<mod>/<name>" or number, its own by name alone too
-struct NamesOfMod final : Names {
-    NamesOfMod(const Names &all, const std::string &mod) : all(all), mod(mod) {}
-    int number(std::string_view name) const override {
-        const int found = all.number(name);
-        return found >= 0 ? found : all.number(mod + "/" + std::string(name));
-    }
-    int magic(std::string_view name) const override {
-        const int found = all.magic(name);
-        return found >= 0 ? found : all.magic(mod + "/" + std::string(name));
-    }
-    const Names &all;
-    const std::string &mod;
-};
 
 void set_fields(const std::string &what, const std::string &mod, const cJSON *json, const Names &names,
                 std::uint8_t *record, const Problem &problem) {

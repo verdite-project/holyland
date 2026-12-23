@@ -14,7 +14,9 @@
        "creature_changes": { "56": { "hit_points": 300 } },
        "magic": { "blood_bolt": { "like": 1, "name": "Blood Bolt", "attack": [0, 0, 0, 0, 0, 0, 0, 0, 120], "mp_cost": 0,
                                   "behaviour": "scripts/blood_bolt.gd" } },
-       "magic_changes": { "1": { "mp_cost": 3 } }
+       "magic_changes": { "1": { "mp_cost": 3 } },
+       "effects": { "blood_star": { "like": 14, "tint": "#c01020", "size": 200, "parts": { "1": { "speed": 20 } } } },
+       "effect_changes": { "40": { "gravity": 4 } }
      }
 
    items    the mod's own, each by a name of small letters, digits and _: "<mod>/<name>" everywhere outside the mod. An
@@ -56,6 +58,15 @@
                   shot): its name, as an item's, or a number. A "behaviour" is told each cast and each hit
                   (port/verdot.h). The spells the player learns are rows 1 to 90: they may be changed, not added to.
    magic_changes  the game's own rows by number, as "changes" are for items; a "behaviour" too.
+
+   effects         effects of the mod's own, named as items are: what a magic's "effect" may name. Each is a copy of the game's
+                   effect `like` (a record of param/sfx.prm, 0 to 1023: how it moves comes from there), then has the look of
+                   `looks_like`, another of the game's (its model, pictures, sizes and colours), "tint" (shades of one
+                   colour), "size" (a percentage) and the fields in port/content/param_fields.cpp. What it sets off (the
+                   ball, its tail, its burst) are copies of its own too, with its tint and size; "parts" gives them
+                   fields of their own, by the game's number. "on_end" and "then" name effects. 3072 for all mods,
+                   these copies among them.
+   effect_changes  the game's own by number, as "changes" are for items.
 
    The mods' items get the numbers after the game's, afresh at each start: mods in their order, a mod's items by name;
    the mods' kinds of creature likewise after the game's 256, and their magic the free rows, then those after the disc's. A number is never in a
@@ -112,6 +123,13 @@ int port_content_magic_row(const char *name);
 const char *port_content_magic_name(int row);
 /* "<mod>/<path in its folder>" of the script that is its behaviour, NULL: none */
 const char *port_content_magic_behaviour(int row);
+
+#define PORT_CONTENT_DISC_EFFECTS 1024 /* param/sfx.prm's records */
+#define PORT_CONTENT_EFFECT_ROOM 4096 /* (effect_table, effect/effect.c) */
+/* One past the last effect: 1024 with no mods' effects */
+int port_content_effect_limit(void);
+/* The number of "<mod>/<name>", or of "40" for one of the game's own; -1: there is none now */
+int port_content_effect_number(const char *name);
 
 /* The model the items of a kind (LevelDef.file_number) lie on the ground with, a mod's or the disc's, as a map's file has
    it: malloc'd, NULL: there is none. Reads the disc: not for every frame. */

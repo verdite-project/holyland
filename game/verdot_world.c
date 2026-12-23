@@ -4,9 +4,11 @@
 
 #include "common.h"
 #include "core/game.h"
+#include "effect/effect.h"
 #include "gfx/screen.h"
 #include "map/map.h"
 #include "player/player.h"
+#include "port/content.h"
 #include "port/disc_members.h"
 #include "port/mods.h"
 #include "port/own_text.h"
@@ -25,10 +27,12 @@
 #define MAPS_WITH_FLAGS (0x2000 / MAP_FLAGS)
 #define TRADE_TABLES 5          /* ui/trade.c's trade_stock_tables */
 #define NO_HEADING (-1000.0f)
+#define NO_MAGIC 0xFFFF /* EffectActor.effect_param of an effect no magic is behind */
 #define MUSIC_OPTION 1 /* the options' volumes, 0 to 127 */
 #define SOUNDS_OPTION 2
 
 extern PlayerState player_state;
+void EffectAngle_FromVector(void *angles, void *direction); /* effect/fx_shared.c */
 extern GameStatus game_status;
 extern MapSlot map_slots[2];
 extern int current_map_slot;
@@ -177,6 +181,23 @@ static const char *play_sound_at(const PortVerdotValue *args, int count, PortVer
     return NULL;
 }
 
+/* (effect, place, direction) shown there, flying that way; false: no room for more. Nobody's, so it hurts nobody */
+static const char *show_effect(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    Vector4 place = {0.0f, 0.0f, 0.0f, 1.0f}, toward = {0.0f, 0.0f, 0.0f, 0.0f}, angles = {0.0f, 0.0f, 0.0f, 0.0f};
+    int effect = takes(args, count, "tpp") ? port_content_effect_number(args[0].text) : -1;
+
+    if (effect < 0) {
+        return "show_effect takes an effect there is, a place and a direction";
+    }
+    game_place(&args[1], &place.x);
+    game_place(&args[2], &toward.x);
+    if (toward.x != 0.0f || toward.y != 0.0f || toward.z != 0.0f) {
+        EffectAngle_FromVector(&angles, &toward);
+    }
+    put_bool(result, Effect_Spawn(effect, &place, &angles, NULL, NO_MAGIC, NULL) >= 0);
+    return NULL;
+}
+
 /* (number) the music of the maps with that number, until the player goes to another map; false: the disc has none */
 static const char *play_music(const PortVerdotValue *args, int count, PortVerdotValue *result) {
     char name[32];
@@ -307,6 +328,7 @@ const PortVerdotFunction verdot_world_functions[] = {
     {"warp", warp},
     {"enter", enter},
     {"map_title", map_title},
+    {"show_effect", show_effect},
     {"play_sound", play_sound},
     {"play_sound_at", play_sound_at},
     {"play_music", play_music},

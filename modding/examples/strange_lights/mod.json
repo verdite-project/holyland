@@ -1,0 +1,9 @@
+{
+  "game": "holyland",
+  "id": "strange_lights",
+  "name": "Strange Lights",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of effects of a mod's own: a rod that casts slow blue fire, a star that falls and bursts, and the souls of the slain.",
+  "script": "scripts/main.gd"
+}

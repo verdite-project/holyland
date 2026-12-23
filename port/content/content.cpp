@@ -4,6 +4,8 @@
 #include <charconv>
 #include <cstring>
 
+#include "names_of_mod.hpp"
+
 namespace port::content {
 namespace {
 
@@ -49,20 +51,6 @@ std::span<std::uint8_t> record_of(std::array<Bytes, 4> &tables, ParamTable table
 
 } // namespace
 
-struct Content::NamesOf final : Names {
-    NamesOf(const Content &all, const std::string &mod) : all(all), mod(mod) {}
-    int number(std::string_view name) const override {
-        const int found = all.number(name);
-        return found >= 0 ? found : all.number(mod + "/" + std::string(name));
-    }
-    int magic(std::string_view name) const override {
-        const int found = all.magic(name);
-        return found >= 0 ? found : all.magic(mod + "/" + std::string(name));
-    }
-    const Content &all;
-    const std::string &mod;
-};
-
 bool Content::add(const std::string &mod, std::string_view json, const Tools &tools) {
     std::unique_ptr<cJSON, Delete> root(cJSON_ParseWithLength(json.data(), json.size()));
     if (!cJSON_IsObject(root.get())) {
@@ -77,6 +65,7 @@ bool Content::add(const std::string &mod, std::string_view json, const Tools &to
     mods_.push_back({mod, std::move(root)});
     creatures_.add(mod, mods_.back().root.get(), tools.problem);
     magics_.add(mod, mods_.back().root.get(), tools.problem);
+    effects_.add(mod, mods_.back().root.get(), tools.problem);
     return true;
 }
 
@@ -126,7 +115,7 @@ static void set_magic_frames(std::span<std::uint8_t> weapon, bool cast_frame_giv
 void Content::set_fields(const Mod &mod, const std::string &what, const cJSON *json, int item, int like,
                          std::array<Bytes, 4> &tables, const Tools &tools) const {
     static constexpr const char *kNotFields[] = {"like", "name", "text", "model", "behaviour"};
-    const NamesOf names(*this, mod.id);
+    const NamesOfMod names(*this, mod.id);
     for (const cJSON *value = json->child; value != nullptr; value = value->next) {
         const std::string_view name = value->string;
         if (std::any_of(std::begin(kNotFields), std::end(kNotFields), [&](const char *other) { return name == other; })) {
@@ -242,7 +231,7 @@ void Content::change_items(const Mod &mod, std::array<Bytes, 4> &tables, const T
 }
 
 void Content::read_shops(const Mod &mod, const Tools &tools) {
-    const NamesOf names(*this, mod.id);
+    const NamesOfMod names(*this, mod.id);
     const cJSON *shops = get(mod.root.get(), "shops");
     for (const cJSON *shop = shops != nullptr ? shops->child : nullptr; shop != nullptr; shop = shop->next) {
         const int number = shop->string != nullptr ? disc_number(shop->string) : -1;
@@ -309,6 +298,10 @@ const char *Content::name(int item) const {
 
 int Content::magic(std::string_view name) const {
     return magics_.row(name);
+}
+
+int Content::effect(std::string_view name) const {
+    return effects_.number(name);
 }
 
 int Content::number(std::string_view name) const {

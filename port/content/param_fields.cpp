@@ -1,5 +1,6 @@
 #include "param_fields.hpp"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -16,6 +17,7 @@ constexpr TableInfo kTables[] = {
     {"param/item_pct.prm", 0x40, 220, 160},
     {"param/chr.prm", 0x450, 0, 256}, // (after the records, data they point into: creatures.cpp)
     {"param/magic.prm", 0x110, 0, 256},
+    {"param/sfx.prm", 0x120, 0, 1024},
 };
 
 // (decomp: GameDefinition, LevelDef, ItemCommonDef, PlayerItemDef, LevelRecordDef)
@@ -137,7 +139,7 @@ constexpr ParamField kMagicFields[] = {
     {.name = "mp_cost", .table = ParamTable::magic, .offset = 0xFC, .is = Is::number, .most = 999},
     {.name = "charge_divisor", .table = ParamTable::magic, .offset = 0xFE, .is = Is::number, .most = 999}, // more: slower
     {.name = "refill_delay", .table = ParamTable::magic, .offset = 0x104, .is = Is::number, .most = 999}, // frames
-    {.name = "effect", .table = ParamTable::magic, .offset = 0x100, .is = Is::number, .most = 0x3FF}, // param/sfx.prm's
+    {.name = "effect", .table = ParamTable::magic, .offset = 0x100, .is = Is::effect}, // param/sfx.prm's
     {.name = "on_the_player", .table = ParamTable::magic, .offset = 0x102, .is = Is::byte, .most = 1}, // 1: no effect, the stats
     // slash, strike, stab, fire, earth, wind, water, light, dark
     {.name = "attack", .table = ParamTable::magic, .offset = kHit, .is = Is::signed_number, .count = 9, .least = -999, .most = 999},
@@ -155,6 +157,33 @@ constexpr ParamField kMagicFields[] = {
     {.name = "heal_step_frames", .table = ParamTable::magic, .offset = kStats + 0x4E, .is = Is::signed_number, .most = 999}, // the rest a point at a time
 };
 
+// (decomp: EffectDef, effect/effect.h) an effect and what sends it out. The game counts in centimetres and thirtieths of a second
+constexpr double kSpeed = 100.0 / 30, kPull = 100.0 / (30 * 30);
+constexpr ParamField kEffectFields[] = {
+    {.name = "speed", .table = ParamTable::effect, .offset = 0xD8, .is = Is::real, .scale = kSpeed, .least = -500, .most = 500}, // metres a second
+    {.name = "gravity", .table = ParamTable::effect, .offset = 0x104, .is = Is::real, .scale = kPull, .least = -100, .most = 100}, // down, m/s a second
+    {.name = "at_once", .table = ParamTable::effect, .offset = 0xA5, .is = Is::byte, .least = 1, .most = 64},
+    {.name = "times", .table = ParamTable::effect, .offset = 0xA6, .is = Is::byte, .least = 1, .most = 255},
+    {.name = "times_every_frames", .table = ParamTable::effect, .offset = 0xA7, .is = Is::byte, .most = 255},
+    {.name = "delay_frames", .table = ParamTable::effect, .offset = 0xFD, .is = Is::byte, .most = 255},
+    {.name = "rotation_spread", .table = ParamTable::effect, .offset = 0xB4, .is = Is::real, .count = 3, .most = 360}, // degrees, either way
+    {.name = "place", .table = ParamTable::effect, .offset = 0xC0, .is = Is::real, .count = 3, .least = -5000, .most = 5000}, // centimetres, y down
+    {.name = "place_spread", .table = ParamTable::effect, .offset = 0xCC, .is = Is::real, .count = 3, .most = 5000},
+    {.name = "colours", .table = ParamTable::effect, .offset = 0x80, .is = Is::byte, .count = 16, .most = 255}, // red, green, blue, opacity, four times
+    {.name = "colour_frames", .table = ParamTable::effect, .offset = 0x98, .is = Is::number, .count = 2, .most = 9999}, // of the two in between
+    {.name = "frames", .table = ParamTable::effect, .offset = 0x102, .is = Is::number, .least = 1, .most = 9999}, // of its sizes and colours
+    {.name = "flight_frames", .table = ParamTable::effect, .offset = 0x108, .is = Is::number, .most = 9999}, // 0: no limit
+    {.name = "on_end", .table = ParamTable::effect, .offset = 0x118, .is = Is::effect},
+    {.name = "then", .table = ParamTable::effect, .offset = 0x10C, .is = Is::effect, .count = 3}, // set off beside it, null: none
+    {.name = "then_frames", .table = ParamTable::effect, .offset = 0x112, .is = Is::number, .count = 3, .most = 9999}, // and when
+    {.name = "sound", .table = ParamTable::effect, .offset = 0x11A, .is = Is::number},
+    // what they are is each way of moving's own (decomp: EffectDef)
+    {.name = "turn_rate", .table = ParamTable::effect, .offset = 0xDC, .is = Is::real, .least = -10000, .most = 10000},
+    {.name = "ground_height", .table = ParamTable::effect, .offset = 0xE0, .is = Is::real, .least = -10000, .most = 10000},
+    {.name = "spread_angle", .table = ParamTable::effect, .offset = 0xE4, .is = Is::real, .least = -10000, .most = 10000},
+    {.name = "spin_rate", .table = ParamTable::effect, .offset = 0xE8, .is = Is::real, .least = -10000, .most = 10000},
+};
+
 void put16(std::uint8_t *at, unsigned value) {
     at[0] = static_cast<std::uint8_t>(value);
     at[1] = static_cast<std::uint8_t>(value >> 8);
@@ -170,6 +199,7 @@ void put(const ParamField &field, std::uint8_t *at, double value) {
     case Is::signed_number:
     case Is::item:
     case Is::magic:
+    case Is::effect:
         put16(at, static_cast<unsigned>(whole) & 0xFFFF);
         break;
     case Is::real: {
@@ -190,6 +220,30 @@ void put(const ParamField &field, std::uint8_t *at, double value) {
 
 std::size_t size_of(Is is) {
     return is == Is::real ? 4 : is == Is::byte || is == Is::bits ? 1 : 2;
+}
+
+constexpr int kNone = 0xFFFF; // a JSON null
+
+struct Named {
+    int (Names::*ask)(std::string_view) const;
+    const char *wrong;
+};
+Named named_by(Is is) {
+    switch (is) {
+    case Is::item: return {&Names::number, "there is no such item"};
+    case Is::magic: return {&Names::magic, "there is no such magic"};
+    case Is::effect: return {&Names::effect, "there is no such effect"};
+    default: return {nullptr, ""};
+    }
+}
+
+// By name, by number, or a JSON null for none; -1: there is no such thing
+int number_of(const cJSON *value, const Named &named, const Names &names) {
+    if (cJSON_IsNull(value)) {
+        return kNone;
+    }
+    const std::string name = cJSON_IsString(value) ? value->valuestring : cJSON_IsNumber(value) ? std::to_string(value->valueint) : "";
+    return (names.*named.ask)(name);
 }
 
 } // namespace
@@ -221,6 +275,10 @@ std::span<const ParamField> magic_fields() {
     return kMagicFields;
 }
 
+std::span<const ParamField> effect_fields() {
+    return kEffectFields;
+}
+
 bool good_name(std::string_view name) {
     constexpr std::size_t kMostName = 48;
     return !name.empty() && name.size() <= kMostName && std::all_of(name.begin(), name.end(), [](char c) {
@@ -238,30 +296,21 @@ std::string set_field(const ParamField &field, const cJSON *value, const Names &
     if (field.offset + size * static_cast<std::size_t>(field.count) > record.size()) {
         return "the item has no such field";
     }
-    if ((field.is == Is::item || field.is == Is::magic) && cJSON_IsNull(value)) { // (none)
-        put(field, record.data() + field.offset, 0xFFFF);
-        return "";
-    }
-    if (field.is == Is::item) {
-        const int item = cJSON_IsString(value) ? names.number(value->valuestring)
-                         : cJSON_IsNumber(value) ? names.number(std::to_string(value->valueint)) : -1;
-        if (item < 0) {
-            return "there is no such item";
-        }
-        put(field, record.data() + field.offset, item);
-        return "";
-    }
-    if (field.is == Is::magic) {
-        const int row = cJSON_IsString(value) ? names.magic(value->valuestring)
-                        : cJSON_IsNumber(value) ? names.magic(std::to_string(value->valueint)) : -1;
-        if (row < 0) {
-            return "there is no such magic";
-        }
-        put(field, record.data() + field.offset, row);
-        return "";
-    }
     if (field.count > 1 && (!cJSON_IsArray(value) || cJSON_GetArraySize(value) != field.count)) {
         return "it is a list of " + std::to_string(field.count) + " numbers";
+    }
+    if (const Named named = named_by(field.is); named.ask != nullptr) {
+        std::array<int, 4> numbers{}; // (a list is whole or not at all; none has more)
+        for (int i = 0; i < field.count; i++) {
+            numbers[static_cast<std::size_t>(i)] = number_of(field.count > 1 ? cJSON_GetArrayItem(value, i) : value, named, names);
+            if (numbers[static_cast<std::size_t>(i)] < 0) {
+                return named.wrong;
+            }
+        }
+        for (int i = 0; i < field.count; i++) {
+            put(field, record.data() + field.offset + size * static_cast<std::size_t>(i), numbers[static_cast<std::size_t>(i)]);
+        }
+        return "";
     }
     for (int i = 0; i < field.count; i++) {
         const cJSON *one = field.count > 1 ? cJSON_GetArrayItem(value, i) : value;

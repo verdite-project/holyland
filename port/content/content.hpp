@@ -13,6 +13,7 @@
 
 #include "cJSON.h"
 #include "creatures.hpp"
+#include "effects.hpp"
 #include "magics.hpp"
 #include "param_fields.hpp"
 #include "port/content.h"
@@ -60,12 +61,16 @@ public:
     const char *behaviour(int item) const;
     int number(std::string_view name) const override;
     int magic(std::string_view name) const override;
+    int effect(std::string_view name) const override;
     const std::vector<PortShopLine> &shop_lines() const { return shop_lines_; }
     // The mods' kinds of creature, read as their files were added
     Creatures &creatures() { return creatures_; }
     const Creatures &creatures() const { return creatures_; }
     // The mods' magic, likewise
     const Magics &magics() const { return magics_; }
+    // and their effects
+    Effects &effects() { return effects_; }
+    const Effects &effects() const { return effects_; }
 
 private:
     struct Delete {
@@ -82,8 +87,6 @@ private:
         int like;
         int text = 0;
     };
-    // names as one mod's file means them: its own without the mod's id too
-    struct NamesOf;
 
     void number_items(const Tools &tools);
     void make_item(int number, std::array<Bytes, 4> &tables, const Tools &tools);
@@ -104,6 +107,7 @@ private:
     std::map<std::pair<int, std::string>, std::string> changed_by_; // the game's item and field -> the last mod to change it
     Creatures creatures_;
     Magics magics_;
+    Effects effects_;
 };
 
 } // namespace port::content

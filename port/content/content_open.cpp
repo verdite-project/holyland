@@ -112,6 +112,23 @@ void build_magic(const ContentGame &game, const Content &content) {
     std::fprintf(stderr, "[mods] %d magic added to the game's\n", added);
 }
 
+// param/sfx.prm with the mods' effects, when they have any
+void build_effects(const ContentGame &game, Content &content) {
+    Effects &effects = content.effects();
+    if (effects.empty()) {
+        return;
+    }
+    Bytes sfx_prm = read_member(game, "param/sfx.prm");
+    if (!effects.build(sfx_prm, content, tell)) {
+        return;
+    }
+    if (!game.replace_member("param/sfx.prm", sfx_prm.data(), static_cast<std::uint32_t>(sfx_prm.size()))) {
+        tell("param/sfx.prm could not be replaced: the mods' effects are not right");
+        return;
+    }
+    std::fprintf(stderr, "[mods] %d effects added to the game's, with all they set off\n", effects.limit() - Effects::kDisc);
+}
+
 } // namespace
 
 int content_add(const char *mod, const char *json, size_t size) {
@@ -142,6 +159,7 @@ int content_build(const ContentGame *game) {
     std::fprintf(stderr, "[mods] %d items added to the game's\n", all.content.limit() - PORT_CONTENT_DISC_ITEMS);
     build_creatures(*game, all.content);
     build_magic(*game, all.content);
+    build_effects(*game, all.content);
     return all.problems;
 }
 
@@ -199,6 +217,14 @@ const char *port_content_magic_behaviour(int row) {
 
 int port_content_magic_limit(void) {
     return open().content.magics().limit();
+}
+
+int port_content_effect_limit(void) {
+    return open().content.effects().limit();
+}
+
+int port_content_effect_number(const char *name) {
+    return open().content.effects().number(name);
 }
 
 int port_content_shop_lines(const PortShopLine **lines) {

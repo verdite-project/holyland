@@ -325,7 +325,7 @@ if(NOT MSVC)
 endif()
 target_link_libraries(kf4_port PRIVATE kf4_map_file)
 # what mods add to the items (port/include/port/content.h): C++20
-add_library(kf4_content STATIC port/content/content.cpp port/content/creatures.cpp port/content/creature_body_files.cpp port/content/magics.cpp port/content/param_fields.cpp port/content/content_open.cpp
+add_library(kf4_content STATIC port/content/content.cpp port/content/creatures.cpp port/content/creature_body_files.cpp port/content/magics.cpp port/content/effects.cpp port/content/param_fields.cpp port/content/content_open.cpp
             port/content/item_model_files.cpp)
 target_include_directories(kf4_content PUBLIC port/content port/include third_party/cjson)
 target_link_libraries(kf4_content PRIVATE kf4_map_file)

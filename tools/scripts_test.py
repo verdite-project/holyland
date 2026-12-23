@@ -44,6 +44,8 @@ RUNS = {
                       r"hammer 0, sword 0, gold 300", r"hammer 0, sword 1, gold 50"]),
     "many_magics": Run(2500, {"many_magics": {}},
                        [r"test: Spell 39, launched true, mp 200", r"staff true", r"cast many_magics/spell_38, mp 162"]),
+    "strange_lights": Run(2900, {"strange_lights": {}, "to_the_lights": {}}, [
+        r"rod 1, Cold Fire", r"test: fire true", r"test: star true", r"test: the game's true", r"test: soul true"]),
     "sounds": Run(2400, {"sounds": {}}, []),
     "film": Run(2700, {"film": {}}, [r"test: filming true, moved 0\.00", r"test: filming false, walked true"]),
     "whole_game": Run(4600, {"whole_game": {}, "to_the_keeper": {}}, [

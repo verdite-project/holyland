@@ -6,6 +6,8 @@
 
 #include "port/content.h"
 
+#include "names_of_mod.hpp"
+
 namespace port::content {
 namespace {
 
@@ -53,21 +55,6 @@ bool offsets_fit(const Bytes &file) {
     return true;
 }
 
-// The items a mod's file names: any by "<mod>/<name>" or number, its own by name alone too
-struct ItemsOfMod final : Names {
-    ItemsOfMod(const Names &all, const std::string &mod) : all(all), mod(mod) {}
-    int number(std::string_view name) const override {
-        const int found = all.number(name);
-        return found >= 0 ? found : all.number(mod + "/" + std::string(name));
-    }
-    int magic(std::string_view name) const override {
-        const int found = all.magic(name);
-        return found >= 0 ? found : all.magic(mod + "/" + std::string(name));
-    }
-    const Names &all;
-    const std::string &mod;
-};
-
 } // namespace
 
 void Creatures::add(const std::string &mod, const cJSON *root, const Problem &problem) {
@@ -114,7 +101,7 @@ void Creatures::add(const std::string &mod, const cJSON *root, const Problem &pr
 
 void Creatures::set_fields(const std::string &what, const std::string &mod, const cJSON *json, const Names &items,
                            std::uint8_t *record, const Problem &problem) const {
-    const ItemsOfMod names(items, mod);
+    const NamesOfMod names(items, mod);
     for (const cJSON *value = json->child; value != nullptr; value = value->next) {
         const std::string_view name = value->string;
         if (name == "like" || name == "behaviour" || name == "name" || name == "model" || name == "actions" || name == "thinks") {

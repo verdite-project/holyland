@@ -13,8 +13,8 @@
 namespace port::content {
 
 // The game's parameter files, as the archive has them: the item tables, a record per item; the creatures', a record per
-// kind of creature; and the magic's, a row per magic
-enum class ParamTable { name, carried, weapon, worn, creature, magic };
+// kind of creature; the magic's, a row per magic; and the effects', a record each
+enum class ParamTable { name, carried, weapon, worn, creature, magic, effect };
 
 struct TableInfo {
     const char *member;
@@ -31,7 +31,7 @@ struct ParamField {
     const char *name;
     ParamTable table;
     std::size_t offset;
-    enum class Is { byte, number, signed_number, real, bits, item, magic } is;
+    enum class Is { byte, number, signed_number, real, bits, item, magic, effect } is;
     int count = 1;           // numbers in a list, one after the other
     double scale = 1;        // the game's number is this times the file's
     double least = 0, most = 65535;
@@ -42,6 +42,8 @@ std::span<const ParamField> item_fields();
 std::span<const ParamField> creature_fields();
 // A magic's, in ParamTable::magic (content.json's "magic" and "magic_changes")
 std::span<const ParamField> magic_fields();
+// An effect's, in ParamTable::effect (content.json's "effects" and "effect_changes")
+std::span<const ParamField> effect_fields();
 
 // A creature's attacks (content.json's "melee" and "ranged"): a list of up to `count` records lying one after the other
 // from `first` in its record, each an object of `fields` (their offsets from the record's start), and with a list of up
@@ -61,6 +63,7 @@ std::span<const AttackRecords> creature_attacks();
 struct Names {
     virtual int number(std::string_view item) const = 0;
     virtual int magic(std::string_view name) const = 0; // its row of param/magic.prm
+    virtual int effect(std::string_view name) const = 0; // its record of param/sfx.prm
 
 protected:
     ~Names() = default;
