@@ -184,10 +184,16 @@ const char *play_music_file(const PortVerdotValue *given, int count, PortVerdotV
         return problem_with(args[0].text, "there is no such file of a mod that is on, or it is too large");
     }
     std::string problem;
-    if (!with_sounds([&](::verdot::FileSounds &files) { return files.play_music(std::move(*file), *loudness, *fade_s, problem); })) {
+    const bool plays = with_sounds([&](::verdot::FileSounds &files) {
+        if (!files.play_music(std::move(*file), *loudness, *fade_s, problem)) {
+            return false;
+        }
+        port_audio_fade_music(0, *fade_s);
+        return true;
+    });
+    if (!plays) {
         return problem_with(args[0].text, problem);
     }
-    port_audio_fade_music(0, *fade_s);
     answer(result, true);
     return nullptr;
 }
@@ -198,10 +204,12 @@ const char *stop_music(const PortVerdotValue *given, int count, PortVerdotValue 
     if (!fade_s) {
         return "it takes the seconds to fade, 0 or more";
     }
-    if (with_sounds([](::verdot::FileSounds &files) { return files.is_music_heard(); })) {
-        with_sounds([&](::verdot::FileSounds &files) { files.stop_music(*fade_s); });
-        port_audio_fade_music(kFullLevel, *fade_s);
-    }
+    with_sounds([&](::verdot::FileSounds &files) {
+        if (files.is_music_heard()) {
+            files.stop_music(*fade_s);
+            port_audio_fade_music(kFullLevel, *fade_s);
+        }
+    });
     return nullptr;
 }
 
