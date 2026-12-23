@@ -6,6 +6,7 @@
 #include "hud_packet.h"
 #include "map/map.h"
 #include "port/platform.h"
+#include "verdot_film.h"
 #include "verdot_text.h"
 #include "verdot_values.h"
 
@@ -108,7 +109,7 @@ static void draw_line(const TextLine *line) {
 void VerdotText_Draw(void) {
     int i, queued = 0;
 
-    if (map_draw_state.hud_shown == 0) {
+    if (map_draw_state.hud_shown == 0 && !VerdotFilm_IsOn()) { /* (a mod's film hides the HUD, not its own words) */
         return;
     }
     for (i = 0; i < TEXT_LINES; i++) {

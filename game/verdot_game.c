@@ -633,12 +633,23 @@ static void tell_creatures(void) {
 }
 
 /* ---- What happens ------------------------------------------------------------------------------------------------ */
+/* The map and who is in it, before anything that happens there. The player may use things while the picture still comes up, when
+   Verdot_Poll tells nothing yet: so what they do asks for this first. */
+static void tell_where(void) {
+    static int last_map = -1;
+    int64_t map_now = map_slots[current_map_slot & 1].tag;
+
+    if (map_now != last_map) {
+        last_map = (int)map_now;
+        port_verdot_event(PORT_VERDOT_MAP_ENTERED, &map_now, 1);
+    }
+    tell_creatures();
+}
+
 void Verdot_Poll(void) {
     static uint64_t last_vblank;
-    static int last_map = -1;
     uint64_t vblank = port_vblank_count();
     int64_t frames = last_vblank != 0 && vblank > last_vblank ? (int64_t)(vblank - last_vblank) : 1;
-    int64_t map_now;
 
     last_vblank = vblank;
     VerdotWorld_Frame();
@@ -647,12 +658,7 @@ void Verdot_Poll(void) {
     }
     frames = frames > 30 ? 30 : frames; /* (after a pause or a load, a frame's worth, not the time away) */
     VerdotFilm_Frame((f32)frames / 60.0f);
-    map_now = map_slots[current_map_slot & 1].tag;
-    if (map_now != last_map) {
-        last_map = (int)map_now;
-        port_verdot_event(PORT_VERDOT_MAP_ENTERED, &map_now, 1);
-    }
-    tell_creatures();
+    tell_where();
     port_verdot_event(PORT_VERDOT_FRAME, &frames, 1);
 }
 
@@ -704,12 +710,14 @@ int Verdot_UsePressed(void) {
 
         used[0] = Verdot_EnemyHandle(view_ray_status.facing_entity);
         used[1] = talks;
+        tell_where();
         return used[0] < 0 || port_verdot_ask(PORT_VERDOT_ENEMY_USED, used, 2, talks) != 0 || !talks;
     }
     if (current < (const void *)map_slot_objects || current >= (const void *)(map_slot_objects + 2)) {
         return 1; /* (nothing, or an item to pick up) */
     }
     used[0] = object_number((const MapObject *)current);
+    tell_where();
     return used[0] < 0 || port_verdot_ask(PORT_VERDOT_OBJECT_USED, used, 1, 1) != 0;
 }
 
@@ -778,6 +786,7 @@ int Verdot_MagicCasting(int magic, int cost) {
 
     args[0] = magic;
     args[1] = cost;
+    tell_where();
     return clamp_int(port_verdot_ask(PORT_VERDOT_MAGIC_CASTING, args, 2, cost), -1, MOST_DAMAGE);
 }
 
@@ -787,6 +796,7 @@ PortVerdotUse Verdot_ItemUsing(int item, int used_up) {
 
     args[0] = item;
     args[1] = used_up;
+    tell_where();
     return (PortVerdotUse)clamp_int(port_verdot_ask(PORT_VERDOT_ITEM_USING, args, 2, otherwise), PORT_VERDOT_USE_KEPT,
                                     PORT_VERDOT_USE_REFUSED);
 }
@@ -794,5 +804,6 @@ PortVerdotUse Verdot_ItemUsing(int item, int used_up) {
 void Verdot_ItemPickedUp(int item) {
     int64_t arg = item;
 
+    tell_where();
     port_verdot_event(PORT_VERDOT_ITEM_PICKED_UP, &arg, 1);
 }

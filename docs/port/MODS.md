@@ -163,6 +163,17 @@ What happens and who says what, without code: [MOD_STORIES.md](MOD_STORIES.md).
 `game.play_ending()`, or the step `the_end` in a story, ends the game: its ending, then the title. `game.return_to_title()`
 (`"ending": false`) goes to the title at once. Either way what was not saved is lost.
 
+## A game of its own
+
+A mod can leave nothing of the disc's own story: its title (`title.json`), the map a new game starts on (`"start": {"map": 70}` in
+`mod.json`), maps of its own (`maps/NNN/`, made in Verdot; 000 to 127, those of the disc too), people, creatures, items and magic
+(`content.json`), what they say, want and do (`story.json`, or scripts), its sounds and music, and an end (`the_end`).
+[`modding/examples/whole_game`](../../modding/examples/whole_game) is a small one, played through in a few minutes, without code and with
+nothing of the disc's in it: copy it and change it piece by piece.
+
+What still is the game's: its menus and their pictures, how the player moves and fights, what kinds of equipment there are (a new one is a
+copy of one of the disc's, with other numbers and looks), and how its creatures and magics move.
+
 ## How it works
 
 `port/platform/mods.c` reads the mods after `port_disc_open`. `files/` entries go straight to

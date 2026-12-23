@@ -121,4 +121,4 @@ tables, which `story.gd` beside it does. Steps from before a load are not gone o
 
 - `verdot_project_test`: the file is copied for the engine.
 - `third_party/verdot/tools/story_test.py --godot ...`: each step and condition, without the game.
-- `tools/scripts_test.py`: the example, in the game itself.
+- `tools/scripts_test.py`: the example, and [`whole_game`](../../modding/examples/whole_game) from its title to its end, in the game itself.
