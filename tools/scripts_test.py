@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
+import picture
 import tone
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,6 +30,8 @@ class Run(NamedTuple):
     mods: dict   # those that are on, with their settings
     shown: list  # what the log has to show, in order
 
+
+TITLE_SHOTS = {"titled": (300, 2300)}  # the title at first, and after the game's end
 
 # by the name of the .pad
 RUNS = {
@@ -42,6 +45,7 @@ RUNS = {
                        [r"test: Spell 39, launched true, mp 200", r"staff true", r"cast many_magics/spell_38, mp 162"]),
     "sounds": Run(2400, {"sounds": {}}, []),
     "film": Run(2700, {"film": {}}, [r"test: filming true, moved 0\.00", r"test: filming false, walked true"]),
+    "titled": Run(2400, {"titled": {}}, [r"test: the end"]),
     "asks": Run(3700, {"asks": {}}, [
         r"test: map 99", r"entering true, no map 900 true", r"player hit for 2 by an enemy false", r"test: map 2,",
         r"weapon true", r"held true 1", r"using true", r"about to use 6, used up true", r"used 6, have 2, hp 150",
@@ -61,11 +65,14 @@ def play(exe, disc, name, keep):
     if name == "sounds":
         tone.write_wav(mods / "sounds/music/hum.wav", hz=3000, seconds=0.2)
         shutil.copy(ROOT / "third_party/verdot/sound/tests/tone.ogg", mods / "sounds/bell.ogg")
+    if name == "titled":
+        picture.write_red(mods / "titled/title.png", 64, 48)
+        tone.write_wav(mods / "titled/hum.wav", hz=3000, seconds=0.2)
     (data / "settings.json").write_text(json.dumps({"mod_list": {
         mod: {"on": True, "settings": settings} for mod, settings in run.mods.items()}}))
     done = subprocess.run(
         [exe, "--disc", disc, "--fast", "--headless", "--frames", str(run.frames), "--clock", "2026-01-01T12:00:00", "--saves",
-         "none", "--no-audio", "--audio-dump", data / "sound.wav", "--mods", mods, "--input", TESTS / f"{name}.pad"],
+         "none", "--dump-frames", ",".join(map(str, TITLE_SHOTS.get(name, ()))), "--dump-dir", data, "--no-audio", "--audio-dump", data / "sound.wav", "--mods", mods, "--input", TESTS / f"{name}.pad"],
         cwd=exe.parent, env=os.environ | {"KF4_READ_SETTINGS": "1", "KF4_DATA_DIR": str(data)}, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, errors="replace", timeout=300)
     (data / "log.txt").write_text(done.stdout)
@@ -76,6 +83,18 @@ def problems_with_sounds(heard):
     """The mod's music and its sound, in the output for as long as they should be"""
     seconds = {"music": (tone.seconds_heard(heard, 3000), 3.8, 4.8), "sound": (tone.seconds_heard(heard, 441), 0.4, 0.8)}
     return [f"the {what} was heard for {time:.2f} s" for what, (time, least, most) in seconds.items() if not least <= time <= most]
+
+
+def problems_with_title(done, data):
+    """The mod's picture and music at the title, which comes in time only without the logos, the opening movie and the ending's"""
+    found = [line for line in (r'title\.json: "skip" is a list',) if not re.search(line, done.stdout)]
+    for shot in TITLE_SHOTS["titled"]:
+        file = data / f"frame_{shot:06}.png"
+        red, green, _ = picture.mean_colour(file) if file.exists() else (0, 0, 0)
+        if not (red > 150 and green < 60):
+            found.append(f"the picture at {shot} has {red:.0f} of red and {green:.0f} of green")
+    seconds = tone.seconds_heard(data / "sound.wav", 3000)
+    return found + ([] if seconds > 5 else [f"the title's music was heard for {seconds:.2f} s"])
 
 
 def problems_of(done, wanted):
@@ -97,6 +116,7 @@ def main():
     parser.add_argument("--exe", type=Path, default=ROOT / "out" / "linux-clang" / "kf4")
     parser.add_argument("--disc", default=os.environ.get("KF4_DISC"))
     parser.add_argument("--keep", help="a folder for the logs (default: thrown away)")
+    parser.add_argument("--only", choices=list(RUNS), action="append", help="these runs alone, while working on one")
     args = parser.parse_args()
     if not args.disc:
         sys.exit("scripts_test: give --disc, or set KF4_DISC")
@@ -106,11 +126,13 @@ def main():
         return 77
     failed = False
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(2) as pool:
-        runs = {name: pool.submit(play, exe, args.disc, name, args.keep or folder) for name in RUNS}
+        runs = {name: pool.submit(play, exe, args.disc, name, args.keep or folder) for name in args.only or RUNS}
         for name, run in runs.items():
             found = problems_of(run.result(), RUNS[name].shown)
             if name == "sounds":
                 found += problems_with_sounds(Path(args.keep or folder) / name / "sound.wav")
+            if name == "titled":
+                found += problems_with_title(run.result(), Path(args.keep or folder) / name)
             failed |= bool(found)
             print(f"{'FAIL' if found else 'ok  '} {name}", *found, sep="\n     " if found else "")
     return 1 if failed else 0

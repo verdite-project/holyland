@@ -287,7 +287,23 @@ static const char *open_screen(const PortVerdotValue *args, int count, PortVerdo
     return NULL;
 }
 
+/* ("ending": the game's end and its movie, or "title") The main loop leaves the play at the end of the frame, as at the game's own end
+   (ScriptCmd_ExitMainLoop) */
+static const char *leave_game(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    GameStatusSplitBits *status = GAME_STATUS_SPLIT_BITS(&game_status);
+
+    (void)result;
+    if (!takes(args, count, "t") || (strcmp(args[0].text, "ending") != 0 && strcmp(args[0].text, "title") != 0)) {
+        return "leave_game takes \"ending\" or \"title\"";
+    }
+    status->bit9 = TRUE;
+    status->bit10 = strcmp(args[0].text, "ending") == 0;
+    status->bit11 = 0;
+    return NULL;
+}
+
 const PortVerdotFunction verdot_world_functions[] = {
+    {"leave_game", leave_game},
     {"warp", warp},
     {"enter", enter},
     {"map_title", map_title},

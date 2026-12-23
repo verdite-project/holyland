@@ -5739,19 +5739,20 @@ index 9158a8a2bd6b47784a7aaa33e7bd5e8787d6e157..a2f71653e166205babb740e9d138dab2
  /* the effect shown when item `kind` is used (files item_ms/...), item_effect_defs_by_kind[kind] (kinds 0x46 to 0x52 are used) */
  typedef struct {
 diff --git a/src/game/ui/title.c b/src/game/ui/title.c
-index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e61396303cff 100644
+index cd2dcc4df93e39118ed42306e12844f72b8cf19d..3b021652e03353e6bb3a2230c3180b83f7c8768a 100644
 --- a/src/game/ui/title.c
 +++ b/src/game/ui/title.c
-@@ -7,6 +7,8 @@
+@@ -7,6 +7,9 @@
  #include <eeregs.h>
  #include <libgraph.h>
  #include "ui/menu_screens.h"
 +#include "port/menu_pointer.h" /* PC: the mouse in the menus */
 +#include "port/disc_members.h" /* PC: the members the disc's archive has */
++#include "port/mod_title.h" /* PC: a mod's own title */
  
  #define LOGO_FRAMES         300  /* each logo stays this long */
  #define PRESS_START_FRAMES  3600 /* the PRESS START screen goes back to the logos after this long */
-@@ -18,6 +20,7 @@ int SoundDriver_PlayStreamFile(int, char *, int);
+@@ -18,6 +21,7 @@ int SoundDriver_PlayStreamFile(int, char *, int);
  s32 Sound_PlayMenu(s32);
  int SoundDriver_FlushCommands(void);
  void Texture_SendTexFlush(void);
@@ -5759,7 +5760,16 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
  
  typedef void (*TitleScreenInit)(void);
  
-@@ -103,6 +106,9 @@ int Title_Run(int screen) {
+@@ -97,12 +101,18 @@ static BootSprite game_over_sprite;                    /* 0x5FAF48 */
+ int Title_Run(int screen) {
+     int result;
+ 
++    if (screen == 0 && port_title_of_mod()->skips_logos) { /* PC: a mod's title comes at once */
++        screen = 1;
++    }
+     Title_Init();
+     current_screen_update = screen_updates[screen];
+     screen_inits[screen]();
      do {
          result = current_screen_update();
          Title_SwapBuffers();
@@ -5769,7 +5779,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
      } while (result == 0);
      Title_StopMusic();
      return result;
-@@ -128,7 +134,9 @@ int Title_Init(void) {
+@@ -128,7 +138,9 @@ int Title_Init(void) {
      Title_LoadTexture("title\\itimaie_00.tm2", TITLE_TEXTURE_PICTURE_LEFT);
      Title_LoadTexture("title\\itimaie_01.tm2", TITLE_TEXTURE_PICTURE_MIDDLE);
      Title_LoadTexture("title\\itimaie_02.tm2", TITLE_TEXTURE_PICTURE_RIGHT);
@@ -5780,7 +5790,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
      Texture_SendTexFlush();
      return 0;
  }
-@@ -209,30 +217,30 @@ int Title_DrawSprite(float scale, BootSprite *sprite, int blend) {
+@@ -209,30 +221,30 @@ int Title_DrawSprite(float scale, BootSprite *sprite, int blend) {
      *packet_cursor++ = 0x20000000;
      *packet_cursor++ = 0xEE;
      *packet_cursor++ = 0;
@@ -5822,7 +5832,25 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
      sprite->frame++;
      if (sprite->track->length < sprite->frame) {
          sprite->frame = 0;
-@@ -283,6 +291,9 @@ void Title_InitLogos(void) {
+@@ -263,6 +275,9 @@ void Title_SwapBuffers(void) {
+ 
+ /* Starts the title music stream, TITLE.ADS, unless it is already playing. */
+ void Title_PlayMusic(void) {
++    if (port_mod_title_music_begin()) { /* PC: a mod's in its place */
++        return;
++    }
+     if (SoundDriver_Remote(1, 0x3090, 0) == 0) {
+         SoundDriver_PlayStreamFile(0, "cdrom0:\\DATA\\TITLE.ADS;1", 0x10000);
+         do {
+@@ -273,6 +288,7 @@ void Title_PlayMusic(void) {
+ 
+ /* Stops the title music stream. */
+ void Title_StopMusic(void) {
++    port_mod_title_music_end(); /* PC */
+     SoundDriver_Remote(1, 0x3050, 0);
+     SoundDriver_Remote(1, 0x3030, 0);
+ }
+@@ -283,6 +299,9 @@ void Title_InitLogos(void) {
      Title_SetSprite(TITLE_TEXTURE_LOGO, -0x100, -0x20, 0x200, 0x40, &logo_sprite, &logo_track);
      Title_SetSprite(TITLE_TEXTURE_LOGO2, -0x100, -0x80, 0x200, 0x100, &logo2_sprite, &logo2_track);
      logo_phase = 0;
@@ -5832,7 +5860,38 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
  }
  
  /* One frame of the logo screen; after both logos, or on START, goes on to PRESS START. */
-@@ -394,6 +405,33 @@ int Title_InitMenu(void) {
+@@ -347,17 +366,25 @@ int Title_UpdatePressStart(void) {
+         if (screen_timer <= 0) {
+             current_screen_update = Title_UpdateLogos;
+             Title_StopMusic();
++            if (port_title_of_mod()->skips_logos) { /* PC: the title again */
++                current_screen_update = Title_UpdatePressStart;
++                Title_InitPressStart();
++                return 0;
++            }
+             Title_InitLogos();
+             return 0;
+         }
+     }
+-    Title_DrawSprite(brightness, &picture_left_sprite, 2);
+-    Title_DrawSprite(brightness, &picture_middle_sprite, 2);
+-    Title_DrawSprite(brightness, &picture_right_sprite, 2);
++    /* PC: a mod's picture is as bright as it is, the disc's a quarter of that (port/include/port/mod_title.h) */
++    Title_DrawSprite(brightness * port_title_picture_scale(), &picture_left_sprite, 2);
++    Title_DrawSprite(brightness * port_title_picture_scale(), &picture_middle_sprite, 2);
++    Title_DrawSprite(brightness * port_title_picture_scale(), &picture_right_sprite, 2);
+     Title_DrawSprite(brightness, &press_start_sprite, 0);
+     Title_DrawSprite(brightness, &copyright_sprite, 0);
+-    Title_DrawSprite(brightness, &title_logo_left_sprite, 2);
+-    Title_DrawSprite(brightness, &title_logo_right_sprite, 2);
++    if (!port_title_of_mod()->has_picture) { /* PC: a mod's picture has its own name */
++        Title_DrawSprite(brightness, &title_logo_left_sprite, 2);
++        Title_DrawSprite(brightness, &title_logo_right_sprite, 2);
++    }
+     if (press_start_fading_out == FALSE && (pad->pressed & PAD_START)) {
+         current_screen_update = Title_UpdateMenu;
+         Title_InitMenu();
+@@ -394,6 +421,33 @@ int Title_InitMenu(void) {
      return 0;
  }
  
@@ -5866,7 +5925,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
  /* One frame of the menu: moves the choice with the pad, and once one is confirmed
     fades the screen out and returns the choice plus one. Returns 0 until then. */
  int Title_UpdateMenu(void) {
-@@ -413,6 +451,9 @@ int Title_UpdateMenu(void) {
+@@ -413,6 +467,9 @@ int Title_UpdateMenu(void) {
      }
      stick_pressed = stick & ~menu_held_stick;
      menu_held_stick = stick;
@@ -5876,7 +5935,27 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
      if (menu_confirmed) {
          screen_timer--;
          if (screen_timer <= 0) {
-@@ -455,6 +496,9 @@ int Title_RunGameOver(void) {
+@@ -435,11 +492,14 @@ int Title_UpdateMenu(void) {
+         menu_choice_sprites[menu_choice].frame = 60;
+         menu_choice_tracks[menu_choice].length = 120;
+     }
+-    Title_DrawSprite(brightness, &picture_left_sprite, 2);
+-    Title_DrawSprite(brightness, &picture_middle_sprite, 2);
+-    Title_DrawSprite(brightness, &picture_right_sprite, 2);
+-    Title_DrawSprite(brightness, &title_logo_left_sprite, 2);
+-    Title_DrawSprite(brightness, &title_logo_right_sprite, 2);
++    /* PC: a mod's picture is as bright as it is, the disc's a quarter of that (port/include/port/mod_title.h) */
++    Title_DrawSprite(brightness * port_title_picture_scale(), &picture_left_sprite, 2);
++    Title_DrawSprite(brightness * port_title_picture_scale(), &picture_middle_sprite, 2);
++    Title_DrawSprite(brightness * port_title_picture_scale(), &picture_right_sprite, 2);
++    if (!port_title_of_mod()->has_picture) { /* PC: a mod's picture has its own name */
++        Title_DrawSprite(brightness, &title_logo_left_sprite, 2);
++        Title_DrawSprite(brightness, &title_logo_right_sprite, 2);
++    }
+     for (i = 0; i < 4; i++) {
+         Title_DrawSprite(brightness, &menu_choice_sprites[i], 0);
+     }
+@@ -455,6 +515,9 @@ int Title_RunGameOver(void) {
      do {
          result = Title_UpdateGameOver();
          Title_SwapBuffers();
@@ -5886,7 +5965,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
      } while (result == 0);
      return result;
  }
-@@ -466,7 +510,7 @@ int Title_InitGameOver(void) {
+@@ -466,7 +529,7 @@ int Title_InitGameOver(void) {
      sceGsSyncV(0);
      sceGsResetGraph(0, 1, 2, 1);
      sceGsSetDefDBuff(&title_dbuff, 0, 640, 224, 3, 0, 1);
@@ -5895,7 +5974,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..244e15c1be29deafd1b0e9c19ef3e613
      ((int (*)(void))Title_SwapBuffers)(); // match: called as if it returned a value, which keeps $2 busy
      texture_cursor = (TextureHeader *)map_file_area;
      Title_LoadTexture("title\\gameover_load.tm2", TITLE_TEXTURE_GAME_OVER_LOAD);
-@@ -510,6 +554,9 @@ int Title_UpdateGameOver(void) {
+@@ -510,6 +573,9 @@ int Title_UpdateGameOver(void) {
      }
      stick_pressed = stick & ~game_over_held_stick;
      game_over_held_stick = stick;

@@ -263,6 +263,7 @@
 #include "port/thread_name.h"
 #include "port/version.h"
 #include "port/map_export.h"
+#include "port/mod_title.h"
 #include "port/mods.h"
 #include "port/mod_api.h"
 #include "port/frame_profiler.h"
@@ -1331,6 +1332,7 @@ int main(int argc, char **argv) {
         port_mods_turn_all_on(port_options.mods);
     }
     port_mods_open(port_options.mods); /* replacement files and text, read in place of the disc's */
+    port_mod_title_open();
     if (check_maps) {
         exit(port_mods_map_problems() != 0);
     }

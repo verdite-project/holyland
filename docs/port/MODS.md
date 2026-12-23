@@ -108,6 +108,7 @@ mods/
       msg/m0010.tm2
     text.json           text in place of the game's own
     story.json          what happens and who says what (MOD_STORIES.md)
+    title.json          the title's picture and music (The title, below)
 ```
 
 **`files/`**: any member of `KF4.DAT`, at its path in the archive (the names are listed in the log, or by the
@@ -142,6 +143,25 @@ heap); the US file takes 0x29994. The log says when it does not, and the message
 
 Scripts, in GDScript: [MOD_SCRIPTS.md](MOD_SCRIPTS.md).
 What happens and who says what, without code: [MOD_STORIES.md](MOD_STORIES.md).
+
+## The title
+
+`title.json` says what is seen and heard before the game begins, and what of the game's own around it is left out:
+
+```json
+{"format": 1, "picture": "title.png", "music": "music/title.ogg", "loudness": 80, "skip": ["logos", "opening", "ending"]}
+```
+
+- `picture`: a PNG of any size, shown as 640 by 448 pixels. What is wider or taller than 4:3 is
+  cut off at the edges. It takes the place of the game's picture and name; Press Start, the menu and the copyright line, in the lower
+  half, stay.
+- `music`: an `.ogg` or `.wav`, over and over while the title is shown (as `play_music`, [MOD_SCRIPTS.md](MOD_SCRIPTS.md)); `loudness`
+  in percent.
+- `skip`: `logos` before the title, the `opening` movie after New Game, the `ending` movie.
+- Where several mods have one, the last mod's is used.
+
+`game.play_ending()`, or the step `the_end` in a story, ends the game: its ending, then the title. `game.return_to_title()`
+(`"ending": false`) goes to the title at once. Either way what was not saved is lost.
 
 ## How it works
 

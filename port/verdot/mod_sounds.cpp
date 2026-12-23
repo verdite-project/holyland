@@ -4,8 +4,7 @@
 
 #include <algorithm>
 #include <climits>
-#include <filesystem>
-#include <fstream>
+#include <cstdio>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,19 +15,20 @@
 
 extern "C" {
 #include "port/audio.h"
-#include "port/mods.h"
+#include "port/mod_title.h"
 }
-#include "scripts_project.hpp"
+#include "mod_files.hpp"
+#include "mod_title.hpp"
 
 namespace port::verdot {
 namespace {
 
-namespace fs = std::filesystem;
 using Args = std::span<const PortVerdotValue>;
 
 constexpr int kFullLevel = 0x80; // of the game's own music
 constexpr float kOptionFull = 127.0F;
 
+bool title_plays = false; // the title is shown, with a mod's music
 std::string last_problem; // what a function says stays good until the next call
 
 struct Mixer {
@@ -66,33 +66,6 @@ const char *problem_with(std::string_view file, std::string_view problem) {
     return last_problem.c_str();
 }
 
-// Nothing outside the mod's folder, whatever the path says
-bool is_path_within(std::string_view path) {
-    return !path.empty() && path.front() != '/' && path.find_first_of("\\:") == path.npos && path.find("..") == path.npos;
-}
-
-// "my-mod/sounds/bell.ogg", of a mod that is on; nothing when there is no such file
-std::optional<std::vector<std::byte>> bytes_of(std::string_view file) {
-    const std::size_t cut = file.find('/');
-    const std::string path(cut == std::string_view::npos ? "" : file.substr(cut + 1));
-    const PortMod *mod = port_mods_by_id(std::string(file.substr(0, cut)).c_str());
-    if (mod == nullptr || !mod->on || !is_path_within(path)) {
-        return std::nullopt;
-    }
-    const fs::path at = utf8_path(mod->folder) / utf8_path(path.c_str());
-    std::error_code error;
-    const std::uintmax_t size = fs::file_size(at, error);
-    if (error || size > ::verdot::kMostSoundBytes) {
-        return std::nullopt;
-    }
-    std::vector<std::byte> out(static_cast<std::size_t>(size));
-    std::ifstream in(at, std::ios::binary);
-    if (!in.read(reinterpret_cast<char *>(out.data()), static_cast<std::streamsize>(out.size()))) {
-        return std::nullopt;
-    }
-    return out;
-}
-
 std::optional<float> number(Args args, std::size_t at) {
     if (at >= args.size() || (args[at].type != PORT_VERDOT_INT && args[at].type != PORT_VERDOT_FLOAT)) {
         return std::nullopt;
@@ -119,7 +92,7 @@ const char *play_file(const PortVerdotValue *given, int count, PortVerdotValue *
     if (args.empty() || args[0].type != PORT_VERDOT_TEXT || !loudness) {
         return "it takes a file of a mod's and a loudness, 0 or more";
     }
-    std::optional<std::vector<std::byte>> file = bytes_of(args[0].text);
+    std::optional<std::vector<std::byte>> file = bytes_of_mod_file(args[0].text, ::verdot::kMostSoundBytes);
     if (!file) {
         return problem_with(args[0].text, "there is no such file of a mod that is on, or it is too large");
     }
@@ -179,7 +152,7 @@ const char *play_music_file(const PortVerdotValue *given, int count, PortVerdotV
     if (args.empty() || args[0].type != PORT_VERDOT_TEXT || !loudness || !fade_s) {
         return "it takes a file of a mod's, a loudness and the seconds to fade, 0 or more";
     }
-    std::optional<std::vector<std::byte>> file = bytes_of(args[0].text);
+    std::optional<std::vector<std::byte>> file = bytes_of_mod_file(args[0].text, ::verdot::kMostSoundBytes);
     if (!file) {
         return problem_with(args[0].text, "there is no such file of a mod that is on, or it is too large");
     }
@@ -232,6 +205,27 @@ void stop_mod_sounds() {
     if (made) {
         made->files.stop_all();
         port_audio_fade_music(kFullLevel, 0.0F);
+    }
+}
+
+extern "C" int port_mod_title_music_begin(void) {
+    const ModTitleMusic &wanted = mod_title_music();
+    if (wanted.file.empty() || title_plays) {
+        return title_plays ? 1 : 0;
+    }
+    std::string problem = "there is no such file, or it is too large";
+    auto file = bytes_of_mod_file(wanted.file, ::verdot::kMostSoundBytes);
+    title_plays = file && with_sounds([&](::verdot::FileSounds &files) { return files.play_music(std::move(*file), wanted.loudness, 0.0F, problem); });
+    if (!title_plays) {
+        std::fprintf(stderr, "[mods] title.json: %s: %s\n", wanted.file.c_str(), problem.c_str());
+    }
+    return title_plays ? 1 : 0;
+}
+
+extern "C" void port_mod_title_music_end(void) {
+    if (title_plays) {
+        title_plays = false;
+        with_sounds([](::verdot::FileSounds &files) { files.stop_music(0.0F); });
     }
 }
 

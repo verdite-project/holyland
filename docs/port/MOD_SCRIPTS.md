@@ -56,6 +56,7 @@ func on_enemy_used(talk: HolylandTalk) -> void:
   player's saves: what a mod sets there stays when it is turned off. A mod's own progress goes in `save`.
 - `game.warp(map, place, heading)` and `game.enter(map)` take the player to a map; `run_script` starts one of the map's own
   scripts; `open_trade`, `open_smith` and `open_save` open the game's menus.
+  `play_ending` ends the game as its own end does, `return_to_title` without the ending ([MODS.md](MODS.md), The title).
 - Places are metres, `y` up, as in Verdot's maps; headings are degrees, 0 to -Z.
 
 ## A film: the camera where a mod wants it
