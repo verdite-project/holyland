@@ -56,7 +56,8 @@
                   the disc's: 799 for all mods. A weapon casts one by its "magic" (the use button, a blow, then the magic
                   button while it swings, with a full gauge) or "second_magic" (the same at its third level; a bow's
                   shot): its name, as an item's, or a number. A "behaviour" is told each cast and each hit
-                  (port/verdot.h). The spells the player learns are rows 1 to 90: they may be changed, not added to.
+                  (port/verdot.h). A script or a story has the player learn one (game/mod_magic.h); "text" is what the
+                  menus say of it, else what they say of `like`. The game's own spells are rows 1 to 90.
    magic_changes  the game's own rows by number, as "changes" are for items; a "behaviour" too.
 
    effects         effects of the mod's own, named as items are: what a magic's "effect" may name. Each is a copy of the game's
@@ -121,6 +122,10 @@ int port_content_magic_limit(void);
 int port_content_magic_row(const char *name);
 /* "<mod>/<name>" of a mod's magic, NULL: not one */
 const char *port_content_magic_name(int row);
+/* The game's row that a mod's is like; -1: it is not a mod's */
+int port_content_magic_like(int row);
+/* The message that describes a mod's (content.json's "text"); 0: it gave none */
+int port_content_magic_text(int row);
 /* "<mod>/<path in its folder>" of the script that is its behaviour, NULL: none */
 const char *port_content_magic_behaviour(int row);
 

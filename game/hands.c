@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mod_magic.h"
 #include "common.h"
 #include "core/game.h"
 #include "effect/effect.h"
@@ -38,7 +39,6 @@ extern LevelRecord worn_item_level_records[ITEM_WORN_ROOM];
 extern PlayerItemDef weapon_defs[];
 extern FxTableEntry fx_table[];
 extern u8 spell_levels[6][5];
-extern MenuItem spell_entries[91];
 extern MenuItem shortcut_entries[241]; /* the items (Item_ShortcutEntry), then the spells */
 extern MenuItemList equip_weapon_list;
 extern MenuItemList equip_spell_list;
@@ -84,9 +84,10 @@ static int shield_owned(int shield) {
            (item_name_defs[ITEM_WORN_FIRST + shield].state & 1) && worn_item_level_records[shield].in_smith_rings == 0;
 }
 
-/* ui/menu_screens.c's SPELL_IS_SET: three spells to a slot of spell_levels, numbered from 1 */
+/* ui/menu_screens.c's SPELL_IS_SET: three spells to a slot of spell_levels, numbered from 1; or a mod's */
 static int spell_learned(int spell) {
-    return spell >= 1 && spell < SPELLS && spell_levels[(spell - 1) / 15][((spell - 1) / 3) % 5] == (spell - 1) % 3 + 1;
+    return ModMagic_IsLearned(spell) ||
+           (spell >= 1 && spell < SPELLS && spell_levels[(spell - 1) / 15][((spell - 1) / 3) % 5] == (spell - 1) % 3 + 1);
 }
 
 /* The Magic row's spells (fx_table's item_menu_magic 0: cast in play), the Shortcut row's the others */
@@ -95,7 +96,7 @@ static int battle_spell(int spell) {
 }
 
 static int menu_spell(int spell) {
-    return spell_learned(spell) && fx_table[spell].item_menu_magic == 1;
+    return spell < SPELLS && spell_learned(spell) && fx_table[spell].item_menu_magic == 1; /* (no mod's: a hotkey's number is in saves) */
 }
 
 /* the Shortcut row's items: owned, usable, not the ones it leaves out */
@@ -196,7 +197,7 @@ static int spell_kept(int spell) {
 
 
 static MenuItem *spell_entry(int spell) {
-    return &spell_entries[spell];
+    return ModMagic_Entry(spell);
 }
 
 static int spell_value(const MenuItem *item) {

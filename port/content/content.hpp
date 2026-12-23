@@ -67,6 +67,7 @@ public:
     Creatures &creatures() { return creatures_; }
     const Creatures &creatures() const { return creatures_; }
     // The mods' magic, likewise
+    Magics &magics() { return magics_; }
     const Magics &magics() const { return magics_; }
     // and their effects
     Effects &effects() { return effects_; }

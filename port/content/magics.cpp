@@ -31,7 +31,7 @@ void set_fields(const std::string &what, const std::string &mod, const cJSON *js
     const NamesOfMod own(names, mod);
     for (const cJSON *value = json->child; value != nullptr; value = value->next) {
         const std::string_view name = value->string;
-        if (name == "like" || name == "name" || name == "behaviour") {
+        if (name == "like" || name == "name" || name == "text" || name == "behaviour") {
             continue;
         }
         const auto fields = magic_fields();
@@ -121,7 +121,8 @@ void Magics::add(const std::string &mod, const cJSON *root, const Problem &probl
     }
 }
 
-bool Magics::build(Bytes &magic_prm, const Names &names, const WriteName &write_name, const Problem &problem) const {
+bool Magics::build(Bytes &magic_prm, const Names &names, const WriteName &write_name, const AddMessage &add_message,
+                   const Problem &problem) {
     if (empty()) {
         return true;
     }
@@ -136,15 +137,23 @@ bool Magics::build(Bytes &magic_prm, const Names &names, const WriteName &write_
         if (cJSON_IsString(name)) {
             write_name(name->valuestring, record(change.row), kNameRoom);
         }
+        if (get(change.json, "text") != nullptr) {
+            problem(change.mod + ": magic " + std::to_string(change.row) + ": \"text\" belongs in text.json's messages, " + std::to_string(900 + change.row));
+        }
         set_fields(change.mod + ": magic " + std::to_string(change.row), change.mod, change.json, names, record(change.row), problem);
     }
     for (std::size_t i = 0; i < magics_.size(); i++) {
-        const Magic &magic = magics_[i];
+        Magic &magic = magics_[i];
         const int row = row_of(i);
         std::memcpy(record(row), record(magic.like), kRecord);
         const cJSON *name = get(magic.json, "name");
         write_name(cJSON_IsString(name) ? name->valuestring : magic.name.c_str() + magic.mod.size() + 1, record(row), kNameRoom);
         set_fields(magic.name, magic.mod, magic.json, names, record(row), problem);
+        const cJSON *text = get(magic.json, "text");
+        magic.text = cJSON_IsString(text) ? add_message(text->valuestring) : 0;
+        if (text != nullptr && magic.text == 0) {
+            problem(magic.name + ": its text is left out: it is not a text, or the game has no room for more");
+        }
     }
     return true;
 }
@@ -157,6 +166,16 @@ int Magics::row(std::string_view name) const {
 const char *Magics::name(int row) const {
     const Magic *found = magic(row);
     return found != nullptr ? found->name.c_str() : nullptr;
+}
+
+int Magics::like(int row) const {
+    const Magic *found = magic(row);
+    return found != nullptr ? found->like : -1;
+}
+
+int Magics::text(int row) const {
+    const Magic *found = magic(row);
+    return found != nullptr ? found->text : 0;
 }
 
 const char *Magics::behaviour(int row) const {

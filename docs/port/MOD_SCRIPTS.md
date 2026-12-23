@@ -74,6 +74,13 @@ each like one of the game's with another colour, size, look or speed; all it set
 - A part is changed by the game's number of it. The fire ball (14) sets off 1, the ball; 17, its sparks; and 5, its burst.
 - `modding/examples/strange_lights` has a blue fire ball, a star that falls and bursts, and the souls of the slain.
 
+## Magic the player learns
+
+`player.teach("my-mod/ember")`, or the step `teach` in a story, has the player know a mod's magic. It is then in the game's own Magic page or
+at the left hand on the Equipment page, with its `name` and `text` from `content.json` and the picture, sounds and school of the spell it is
+like; the magic button casts it. It has one level. `player.forget` takes it away, `hold_magic` puts it in hand, `magic_level` says whether
+it is known. Saves keep it by name (`port/include/port/mod_save.h`). It cannot be on the shortcut button.
+
 ## How the player moves
 
 ```gdscript

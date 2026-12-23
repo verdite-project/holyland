@@ -60,7 +60,7 @@ A `creature` or `object` left out is the one the event is about.
 | `hud` | `shown` (true): the game's own HUD, gone or there again |
 | `give`, `take` | `item`, `count` (1) |
 | `gold`, `experience` | `by` |
-| `teach`, `cast` | `magic`: a spell of the game's learned; any magic cast for nothing |
+| `teach`, `cast` | `magic`: a spell of the game's, or a mod's, learned; any magic cast for nothing |
 | `raise` | `attribute` (`hp`, `mp`, `strength`, `magic`), `by` (1) |
 | `heal`; `hurt_player`; `spend_mp` | `hp`, `mp`; `by`; `by` |
 | `pace` | `percent` (100): how fast the player walks, 400 at most, until the next `pace` or a load |

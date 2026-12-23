@@ -61,6 +61,10 @@ public:
     void set_held(PortModHeld where, const std::string &item);
     void forget_held();
 
+    bool knows_magic(const std::string &name) const;
+    void learn_magic(const std::string &name);
+    void forget_magic(const std::string &name);
+
     std::vector<LyingItem> lying() const;
     void set_lying(const std::vector<LyingItem> &lying);
 

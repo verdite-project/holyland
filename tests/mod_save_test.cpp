@@ -1,5 +1,6 @@
 // What mods add to a save (port/include/port/mod_save.h): the section written and read, kept for mods that are not
 // there, read after the mods' maps changed numbers, and damaged in every way a file can be. The mod list is made up.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -64,6 +65,25 @@ int port_content_item_number(const char *name) {
     for (std::size_t i = 0; i < items.size(); i++) {
         if (items[i] == name)
             return PORT_CONTENT_DISC_ITEMS + (int)i;
+    }
+    return std::strchr(name, '/') == nullptr ? std::atoi(name) : -1;
+}
+
+static std::map<int, std::string> magics; // the mods', by row
+
+int port_content_magic_limit(void) {
+    return magics.empty() ? 256 : std::max(256, magics.rbegin()->first + 1);
+}
+
+const char *port_content_magic_name(int row) {
+    auto found = magics.find(row);
+    return found != magics.end() ? found->second.c_str() : nullptr;
+}
+
+int port_content_magic_row(const char *name) {
+    for (const auto &[row, own] : magics) {
+        if (own == name)
+            return row;
     }
     return std::strchr(name, '/') == nullptr ? std::atoi(name) : -1;
 }
@@ -287,6 +307,46 @@ static void items_by_name() {
     check("one the save has none of is as it begins", !port_mod_save_get_item(380, &state));
 }
 
+static std::vector<std::uint8_t> save_magic(const std::vector<int> &known, int in_hand) {
+    port_mod_save_begin();
+    for (const auto &[row, name] : magics)
+        port_mod_save_put_magic(row, std::find(known.begin(), known.end(), row) != known.end());
+    if (in_hand >= 0)
+        port_mod_save_put_held(PORT_MOD_HELD_SPELL, in_hand);
+    port_mod_save_done();
+    return section();
+}
+
+static void magic_by_name() {
+    port_mod_save_new_game();
+    items.clear();
+    magics = {{210, "cave/bolt"}, {211, "cave/ice"}, {212, "keep/light"}};
+    auto bytes = save_magic({210, 212}, 212);
+    port_mod_save_new_game();
+    check("a new game knows no magic", !port_mod_save_knows_magic(210) && port_mod_save_get_held(PORT_MOD_HELD_SPELL) == -1);
+    check("magic learned is read back", load(bytes) == PORT_MOD_SECTION_OK && port_mod_save_knows_magic(210) && !port_mod_save_knows_magic(211) &&
+                                            port_mod_save_knows_magic(212) && !port_mod_save_knows_magic(5));
+    check("and what is in hand", port_mod_save_get_held(PORT_MOD_HELD_SPELL) == 212 && port_mod_save_get_held(PORT_MOD_HELD_WEAPON) == -1);
+    check("its exact state is this game's", port_mod_section_same_numbers());
+    magics = {{210, "aaa/first"}, {256, "cave/bolt"}, {300, "keep/light"}};
+    check("under other rows", load(bytes) == PORT_MOD_SECTION_OK && !port_mod_save_knows_magic(210) && port_mod_save_knows_magic(256) &&
+                                  port_mod_save_get_held(PORT_MOD_HELD_SPELL) == 300);
+    check("the exact state is another game's", !port_mod_section_same_numbers());
+
+    magics = {{210, "keep/light"}};
+    mods["cave"].applied = 0;
+    check("magic of a mod that is not there", load(bytes) == PORT_MOD_SECTION_MISSING);
+    bytes = save_magic({}, -1);
+    mods["cave"].applied = 1;
+    magics = {{210, "cave/bolt"}, {212, "keep/light"}};
+    check("is back with it, and what was forgotten is not", load(bytes) == PORT_MOD_SECTION_OK && port_mod_save_knows_magic(210) &&
+                                                                !port_mod_save_knows_magic(212) && port_mod_save_get_held(PORT_MOD_HELD_SPELL) == -1);
+    port_mod_save_new_game();
+    auto none = ModSection::read(save_magic({}, -1));
+    check("nothing learned: nothing of the mods' in it", none && none->mods().empty() && !none->knows_magic("cave/bolt"));
+    magics.clear();
+}
+
 static void items_missing() {
     PortModLyingItem found{};
 
@@ -418,6 +478,7 @@ int main() {
     damaged();
     items_by_name();
     items_missing();
+    magic_by_name();
     odd_json();
     std::printf("%d of %d checks failed\n", failed, checked);
     return failed != 0;

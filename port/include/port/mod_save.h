@@ -23,7 +23,8 @@
            "place": { "map": "<mod>/<map>", "position": [x, y, z], "rotation": [x, y, z] },   in a mod's map
            "items": { "<mod>/<item>": { "count": 1, "shops": [0, 0, 3, 0, 0], "closed": true, "level": "<hex>" } },
                                      (PortModItemState; one that is as in a new game has no entry)
-           "held": { "weapon": "<mod>/<item>", "helm": ..., "shortcut": ... },
+           "held": { "weapon": "<mod>/<item>", "helm": ..., "shortcut": ..., "spell": "<mod>/<magic>" },
+           "magic": { "<mod>/<magic>": true },   what the player has learned of the mods'
            "lying": [ { "map": 5, "item": "<mod>/<item>", "record": "<hex>" },
                       { "map": "<mod>/<map>", "item": "135", "trigger": 200 } ],   (PortModLyingItem; a map or an item
                                      of the disc's is its number)
@@ -85,6 +86,7 @@ typedef enum {
     PORT_MOD_HELD_BRACELET,
     PORT_MOD_HELD_AMULET,
     PORT_MOD_HELD_SHORTCUT,
+    PORT_MOD_HELD_SPELL, /* a magic (its row of param/magic.prm), not an item */
     PORT_MOD_HELD_COUNT
 } PortModHeld;
 
@@ -108,6 +110,8 @@ void port_mod_save_put_map(int map, const PortModMapState *state);
 void port_mod_save_put_place(const PortModPlace *place);
 /* A mod's item; NULL: it is as in a new game */
 void port_mod_save_put_item(int item, const PortModItemState *state);
+/* A mod's magic, by its row; known: the player has learned it */
+void port_mod_save_put_magic(int row, int known);
 void port_mod_save_put_held(PortModHeld where, int item);
 void port_mod_save_put_lying(const PortModLyingItem *lying);
 void port_mod_save_done(void);
@@ -118,7 +122,8 @@ void port_mod_save_take(void);
 int port_mod_save_get_map(int map, PortModMapState *state);
 int port_mod_save_get_place(PortModPlace *place);
 int port_mod_save_get_item(int item, PortModItemState *state); /* 0: as in a new game */
-int port_mod_save_get_held(PortModHeld where);                 /* the item, -1: the image's */
+int port_mod_save_knows_magic(int row);
+int port_mod_save_get_held(PortModHeld where);                 /* the item (or the magic), -1: the image's */
 /* The one at `index` of those whose map and item are both there now; 0: no more */
 int port_mod_save_get_lying(int index, PortModLyingItem *lying);
 

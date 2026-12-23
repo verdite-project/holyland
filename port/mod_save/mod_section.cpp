@@ -100,7 +100,7 @@ bool any_set(std::span<const std::uint8_t> bytes) {
 }
 
 constexpr const char *kHeld[PORT_MOD_HELD_COUNT] = {"weapon", "shield", "helm", "armor", "gauntlet",
-                                                    "boot", "ring", "bracelet", "amulet", "shortcut"};
+                                                    "boot", "ring", "bracelet", "amulet", "shortcut", "spell"};
 
 bool get_vector(const cJSON *object, const char *name, float out[3]) {
     const cJSON *list = cJSON_GetObjectItemCaseSensitive(object, name);
@@ -294,6 +294,18 @@ void ModSection::forget_held() {
     cJSON_DeleteItemFromObjectCaseSensitive(root_.get(), "held");
 }
 
+bool ModSection::knows_magic(const std::string &name) const {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root_.get(), "magic"), name.c_str()));
+}
+
+void ModSection::learn_magic(const std::string &name) {
+    replace(object("magic"), name.c_str(), cJSON_CreateTrue());
+}
+
+void ModSection::forget_magic(const std::string &name) {
+    forget(root_.get(), "magic", name.c_str());
+}
+
 std::vector<LyingItem> ModSection::lying() const {
     std::vector<LyingItem> out;
     const cJSON *entry;
@@ -345,7 +357,7 @@ bool ModSection::has_things_of(const std::string &mod) const {
     if (cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root_.get(), "scripts"), mod.c_str()) != nullptr)
         return true;
     const std::string start = mod + "/";
-    for (const char *table : {"maps", "items"}) {
+    for (const char *table : {"maps", "items", "magic"}) {
         const cJSON *entry;
         cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(root_.get(), table)) {
             if (entry->string != nullptr && std::string_view(entry->string).starts_with(start))

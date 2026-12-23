@@ -46,6 +46,9 @@ RUNS = {
                        [r"test: Spell 39, launched true, mp 200", r"staff true", r"cast many_magics/spell_38, mp 162"]),
     "strange_lights": Run(2900, {"strange_lights": {}, "to_the_lights": {}}, [
         r"rod 1, Cold Fire", r"test: fire true", r"test: star true", r"test: the game's true", r"test: soul true"]),
+    "learned": Run(3800, {"learner": {}}, [
+        r"unlearned 0, held false", r"taught true true, level 1", r"held true, one for the menu false", r"cast learner/ember, mp",
+        r"forgotten true, held 0, one of the game's false"]),
     "sounds": Run(2400, {"sounds": {}}, []),
     "film": Run(2700, {"film": {}}, [r"test: filming true, moved 0\.00", r"test: filming false, walked true"]),
     "whole_game": Run(4600, {"whole_game": {}, "to_the_keeper": {}}, [

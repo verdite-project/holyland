@@ -187,18 +187,19 @@ index 776b6fcf38c121adb61b5bd7f71f66cf3e2e5f53..0fc207406cb0572d27c8b6336329bc88
 -
  #endif
 diff --git a/src/game/core/game.c b/src/game/core/game.c
-index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc7497b25396 100644
+index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..a803c0ce984d8f5b1e03078c6c32e7cb01510ec1 100644
 --- a/src/game/core/game.c
 +++ b/src/game/core/game.c
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  /* The game module: new-game state, event flags, the save image, the screen fade and GS screen effects. */
++#include "mod_magic.h"
  #include "core/file.h"
  #include "core/game.h"
 +#include "sound/sound.h"
  #include "input/pad.h"
  #include "map_object/map_object.h"
  #include "player/player.h"
-@@ -10,6 +11,17 @@
+@@ -10,6 +12,17 @@
  #include "libvu0.h"
  #include "ui/menu_screens.h"
  #include "ui/message.h"
@@ -216,7 +217,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  
  extern u8 game_options[0x10];             /* the options (Game_SetDefaultOptions sets their defaults) */
  extern u8 map_script_flags[0x2000];
-@@ -27,8 +39,8 @@ extern u8 map_object_marks[0x5000];
+@@ -27,8 +40,8 @@ extern u8 map_object_marks[0x5000];
  extern TriggerItemRecord trigger_items[TRIGGER_ITEM_RECORD_COUNT];
  extern u16 spell_experience[6][5];
  extern u8 spell_levels[6][5];
@@ -227,7 +228,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  extern DefinitionByteSet item_counts;
  extern DefinitionByteSet trade_stock_1;
  extern DefinitionByteSet trade_stock_2;
-@@ -36,7 +48,7 @@ extern DefinitionByteSet trade_stock_3;
+@@ -36,7 +49,7 @@ extern DefinitionByteSet trade_stock_3;
  extern DefinitionByteSet trade_stock_4;
  extern DefinitionByteSet trade_stock_5;
  extern u8 save_image[0x20000];          /* the save image */
@@ -236,7 +237,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  extern MapSlot map_slots[];
  extern const DefinitionByteSet initial_trade_stock_1;
  extern const DefinitionByteSet initial_trade_stock_2;
-@@ -44,8 +56,8 @@ extern const DefinitionByteSet initial_trade_stock_3;
+@@ -44,8 +57,8 @@ extern const DefinitionByteSet initial_trade_stock_3;
  extern const DefinitionByteSet initial_trade_stock_4;
  extern const DefinitionByteSet initial_trade_stock_5;
  extern PlayerState player_state;
@@ -247,7 +248,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  extern u8 key_item_slots[0x30];
  extern u16 forward_button, back_button, turn_right_button, turn_left_button, step_right_button, step_left_button, look_down_button;
  extern u16 look_up_button, attack_button, magic_button, action_button, menu_button, shortcut_button, pause_button;
-@@ -56,13 +68,10 @@ extern char current_play_time[8];
+@@ -56,13 +69,10 @@ extern char current_play_time[8];
  extern int fade_frames_left;                  /* frames of the fade left */
  extern int fade_frames;                  /* frames the fade takes */
  
@@ -263,7 +264,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  extern sceVu0FMATRIX identity_matrix;
  extern sceVu0FMATRIX world_view_matrix;
  extern sceVu0FMATRIX world_screen_matrix;
-@@ -82,11 +91,11 @@ static int wobble_grid_previous[8][11][2];     /* 0x467C00 the points of the fra
+@@ -82,11 +92,11 @@ static int wobble_grid_previous[8][11][2];     /* 0x467C00 the points of the fra
  static float wobble_grid_forces[8][11][2];   /* 0x467EC0 the force on each point */
  static int fade_color[3];            /* 0x468180 the fade colour */
  
@@ -279,7 +280,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  void Vu0_LoadMatrix(void *);
  void Vu0_ProjectToScreen(int *, void *);
  void Vector_MultiplyComponents(float *, float *, float *);
-@@ -125,6 +134,7 @@ void Game_SetDefaultOptions(void) {
+@@ -125,6 +135,7 @@ void Game_SetDefaultOptions(void) {
  void Game_ResetProgress(void) {
      int i;
  
@@ -287,20 +288,21 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      memset(map_script_flags, 0, sizeof(map_script_flags));
      memset(story_flags, 0, sizeof(story_flags));
      memset(entity_group_state, 0, sizeof(entity_group_state));
-@@ -159,10 +169,11 @@ void Game_ResetProgress(void) {
+@@ -159,10 +170,12 @@ void Game_ResetProgress(void) {
      trade_stock_3 = initial_trade_stock_3;
      trade_stock_4 = initial_trade_stock_4;
      trade_stock_5 = initial_trade_stock_5;
 +    Content_NewGame(); /* PC */
      memset(spell_experience, 0, sizeof(spell_experience));
      memset(spell_levels, 0, sizeof(spell_levels));
++    ModMagic_ForgetAll(); /* PC */
      Menu_ClearKeyItems();
 -    memset(sound_load_queue, 0, sizeof(sound_load_queue));
 +    memset(&sound_load_queue, 0, sizeof(sound_load_queue));
  }
  
  /* marks what the player has equipped as found and tidies the spell tables */
-@@ -213,6 +224,7 @@ void Game_NormalizeStartState(void) {
+@@ -213,6 +226,7 @@ void Game_NormalizeStartState(void) {
              item_counts.bytes[i] = 1;
          }
      }
@@ -308,7 +310,20 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      item_counts.bytes[0] = 1;
      item_counts.bytes[ITEM_WEAPON_FIRST] = 1;
      item_counts.bytes[ITEM_SHIELD_NONE] = 1;
-@@ -560,6 +572,7 @@ void Game_WriteSaveImage(void) {
+@@ -233,7 +247,11 @@ void Game_NormalizeStartState(void) {
+         }
+     }
+     // match: through an int; a bare byte compare is narrowed and gives bnez, not bgtz
+-    if (player_state.equipped_magic == 0 || (level = spell_levels[(player_state.equipped_magic - 1) / 15][(player_state.equipped_magic - 1) / 3 % 5]) <= 0) {
++    if (ModMagic_Is(player_state.equipped_magic)) { /* PC */
++        if (!ModMagic_IsLearned(player_state.equipped_magic)) {
++            player_state.equipped_magic = 0;
++        }
++    } else if (player_state.equipped_magic == 0 || (level = spell_levels[(player_state.equipped_magic - 1) / 15][(player_state.equipped_magic - 1) / 3 % 5]) <= 0) {
+         player_state.equipped_magic = 0;
+     }
+     for (i = 0; i < 6; i++) {
+@@ -560,6 +578,7 @@ void Game_WriteSaveImage(void) {
  
      save_cursor = save_image;
      MapObject_SaveAllFlags();
@@ -316,7 +331,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      memset(save_cursor, 0, sizeof(save_image));
      save_cursor += 8;
      *(int *)save_image = 0x15400;
-@@ -620,6 +633,11 @@ void Game_WriteSaveImage(void) {
+@@ -620,6 +639,11 @@ void Game_WriteSaveImage(void) {
      memcpy(save_cursor, &trade_stock_3, 0x17C); save_cursor += 0x17C;
      memcpy(save_cursor, &trade_stock_4, 0x17C); save_cursor += 0x17C;
      memcpy(save_cursor, &trade_stock_5, 0x17C); save_cursor += 0x17C;
@@ -328,7 +343,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      memcpy(save_cursor, &player_state, 0x10); save_cursor += 0x10;
      memcpy(save_cursor, (u8 *)&player_state + 0x10, 0x10); save_cursor += 0x10;
      memcpy(save_cursor, (u8 *)&player_state + 0x20, 4); save_cursor += 4;
-@@ -659,7 +677,7 @@ void Game_WriteSaveImage(void) {
+@@ -659,7 +683,7 @@ void Game_WriteSaveImage(void) {
      memcpy(save_cursor, &bit_byte, 1);
      save_cursor++;
  
@@ -337,7 +352,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      size = (u32)(used + 0x7F) / 128 * 128;
      table = save_cursor + (size - used);
      *(int *)(save_image + 4) = size; // match: the header word is stored straight into the buffer
-@@ -672,6 +690,7 @@ void Game_WriteSaveImage(void) {
+@@ -672,6 +696,7 @@ void Game_WriteSaveImage(void) {
          }
          *table++ = sum;
      }
@@ -345,7 +360,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  }
  
  /* reads the game back from the save image */
-@@ -753,6 +772,11 @@ void Game_ReadSaveImage(void) {
+@@ -753,6 +778,11 @@ void Game_ReadSaveImage(void) {
      memcpy((u8 *)&player_state + 0x2C, save_cursor, 4); save_cursor += 4;
      memcpy((u8 *)&player_state + 0x30, save_cursor, 0xC); save_cursor += 0xC;
      memcpy((u8 *)&player_state + 0x3C, save_cursor, 0x10); save_cursor += 0x10;
@@ -357,7 +372,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      memcpy((u8 *)&player_state + 0x4C, save_cursor, 4); save_cursor += 4;
      memcpy((u8 *)&player_state + 0x50, save_cursor, 4); save_cursor += 4;
      memcpy((u8 *)&player_state + 0x54, save_cursor, 4); save_cursor += 4;
-@@ -780,6 +804,7 @@ void Game_ReadSaveImage(void) {
+@@ -780,6 +810,7 @@ void Game_ReadSaveImage(void) {
              }
          }
      }
@@ -365,7 +380,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  }
  
  /* checks the save image: the magic word and a byte sum per 128-byte block */
-@@ -868,14 +893,17 @@ void Game_DrawFade(void) {
+@@ -868,14 +899,17 @@ void Game_DrawFade(void) {
          return;
      }
      if (alpha > 0) {
@@ -384,7 +399,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      }
  }
  
-@@ -931,7 +959,7 @@ void Game_DrawHazeLayers(void) {
+@@ -931,7 +965,7 @@ void Game_DrawHazeLayers(void) {
          return;
      }
      Packet_BeginGsRegisters();
@@ -393,7 +408,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      Packet_AddGsRegister(GS_REG_TEST_1, 0x51001);
      Packet_AddGsRegister(GS_REG_CLAMP_1, 5);
      Packet_EndGsRegisters();
-@@ -946,12 +974,12 @@ void Game_DrawHazeLayers(void) {
+@@ -946,12 +980,12 @@ void Game_DrawHazeLayers(void) {
          *cursor++ = 0;
          *cursor++ = 0;
          *cursor++ = 0x6C09C000;
@@ -409,7 +424,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
          *(u64 *)cursor = tex0_low | ((u64)texture_height_log2 << 30);
          cursor += 2;
          *cursor++ = 6;
-@@ -1010,14 +1038,14 @@ void Game_DrawHazeLayersShifted(void) {
+@@ -1010,14 +1044,14 @@ void Game_DrawHazeLayersShifted(void) {
          texture_base = 0;
      }
      Packet_BeginGsRegisters();
@@ -427,7 +442,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      sprite.prim = 0x156;
      sprite.rgba[0] = 0x80;
      sprite.rgba[1] = 0x80;
-@@ -1073,7 +1101,7 @@ void Game_DrawDepthTestSprite(void) {
+@@ -1073,7 +1107,7 @@ void Game_DrawDepthTestSprite(void) {
          printf(z_value_format, depth_test_sprite_z);
      }
      Packet_BeginGsRegisters();
@@ -436,7 +451,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      Packet_AddGsRegister(GS_REG_TEST_1, 0x51001);
      Packet_AddGsRegister(GS_REG_CLAMP_1, 5);
      Packet_EndGsRegisters();
-@@ -1087,12 +1115,12 @@ void Game_DrawDepthTestSprite(void) {
+@@ -1087,12 +1121,12 @@ void Game_DrawDepthTestSprite(void) {
      *cursor++ = 0;
      *cursor++ = 0;
      *cursor++ = 0x6C09C000;
@@ -452,7 +467,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      *(u64 *)cursor = tex0_low | ((u64)texture_height_log2 << 30);
      cursor += 2;
      *cursor++ = 6;
-@@ -1150,13 +1178,13 @@ void Game_BlendScreenOffsetDown(void) {
+@@ -1150,13 +1184,13 @@ void Game_BlendScreenOffsetDown(void) {
      }
      Packet_BeginGsRegisters();
      remaining = 9;
@@ -469,7 +484,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      sprite.unk08 = 0;
      sprite.tex0 = tex0_low | ((u64)texture_height_log2 << 30);
      sprite.rgba[0] = 0x80;
-@@ -1174,17 +1202,25 @@ void Game_BlendScreenOffsetDown(void) {
+@@ -1174,17 +1208,25 @@ void Game_BlendScreenOffsetDown(void) {
      sprite.corner[0].z = 0xFFFFFFFF;
      sprite.corner[0].texel_x = 0x400;
      sprite.corner[0].texel_y = 0x1c00;
@@ -504,7 +519,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      Packet_EndGsRegisters();
  }
  
-@@ -1202,14 +1238,14 @@ void Game_BlendScreenOffsetUpDown(void) {
+@@ -1202,14 +1244,14 @@ void Game_BlendScreenOffsetUpDown(void) {
      }
      Packet_BeginGsRegisters();
      remaining = 9;
@@ -522,7 +537,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      sprite.unk08 = 0;
      sprite.tex0 = tex0_low | ((u64)texture_height_log2 << 30);
      sprite.rgba[0] = 0x80;
-@@ -1228,14 +1264,18 @@ void Game_BlendScreenOffsetUpDown(void) {
+@@ -1228,14 +1270,18 @@ void Game_BlendScreenOffsetUpDown(void) {
      sprite.corner[0].texel_x = 0x400;
      sprite.corner[0].texel_y = 0x1c00;
  
@@ -549,7 +564,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
  
      sprite.corner[1].x = 0x7000;
      remaining = 9;
-@@ -1246,17 +1286,20 @@ void Game_BlendScreenOffsetUpDown(void) {
+@@ -1246,17 +1292,20 @@ void Game_BlendScreenOffsetUpDown(void) {
      sprite.corner[1].texel_y = 0x1c00;
      sprite.corner[0].texel_x = 0;
      sprite.corner[0].texel_y = 0;
@@ -579,7 +594,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      Packet_EndGsRegisters();
  }
  
-@@ -1289,12 +1332,12 @@ void Game_BlendPreviousFrame(int alpha) {
+@@ -1289,12 +1338,12 @@ void Game_BlendPreviousFrame(int alpha) {
      *cursor++ = 0;
      *cursor++ = 0;
      *cursor++ = 0x6C09C000;
@@ -595,7 +610,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      *(u64 *)cursor = tex0_low | ((u64)texture_height_log2 << 30);
      cursor += 2;
      *cursor++ = 6;
-@@ -1364,12 +1407,12 @@ void Game_BlendPreviousFrameZoomed(int alpha) {
+@@ -1364,12 +1413,12 @@ void Game_BlendPreviousFrameZoomed(int alpha) {
      *cursor++ = 0;
      *cursor++ = 0;
      *cursor++ = 0x6C09C000;
@@ -611,7 +626,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      *(u64 *)cursor = tex0_low | ((u64)texture_height_log2 << 30);
      cursor += 2;
      *cursor++ = 6;
-@@ -1415,7 +1458,7 @@ void Game_BlendPreviousFrameZoomed(int alpha) {
+@@ -1415,7 +1464,7 @@ void Game_BlendPreviousFrameZoomed(int alpha) {
  void Game_ShiftScreenByViewTurn(void) {
      float view_matrix[16];
      float scaled_vector[4];
@@ -620,7 +635,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      GsSpritePacket sprite_packet;
      GsSpritePacket *strip_packet;
      int texture_base;
-@@ -1427,14 +1470,14 @@ void Game_ShiftScreenByViewTurn(void) {
+@@ -1427,14 +1476,14 @@ void Game_ShiftScreenByViewTurn(void) {
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(GS_REG_ALPHA_1, 10);
      Packet_AddGsRegister(GS_REG_TEST_1, 0x30000);
@@ -638,7 +653,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      scaled_vector[3] = 1.0f;
      Vu0_ProjectToScreen(screen_xy, scaled_vector);
  
-@@ -1458,13 +1501,13 @@ void Game_ShiftScreenByViewTurn(void) {
+@@ -1458,13 +1507,13 @@ void Game_ShiftScreenByViewTurn(void) {
      } else if (offset_y < -0x80) {
          offset_y = -0x80;
      }
@@ -655,7 +670,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      sprite_packet.unk08 = 0;
      sprite_packet.rgba[0] = 0x80;
      sprite_packet.rgba[1] = 0x80;
-@@ -1509,6 +1552,7 @@ void Game_ShiftScreenByViewTurn(void) {
+@@ -1509,6 +1558,7 @@ void Game_ShiftScreenByViewTurn(void) {
  
      strip_packet = &sprite_packet;
      strip = 0x13;
@@ -663,7 +678,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      do {
          strip--;
          GsDraw_QueueTexturedSprite(strip_packet);
-@@ -1517,10 +1561,12 @@ void Game_ShiftScreenByViewTurn(void) {
+@@ -1517,10 +1567,12 @@ void Game_ShiftScreenByViewTurn(void) {
          sprite_packet.corner[0].texel_x += offset_x;
          sprite_packet.corner[1].texel_x += offset_x;
      } while (strip >= 0);
@@ -677,7 +692,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      Packet_EndGsRegisters();
  }
  
-@@ -1541,27 +1587,27 @@ void Game_ShiftScreenByFocusTurn(void) {
+@@ -1541,27 +1593,27 @@ void Game_ShiftScreenByFocusTurn(void) {
  
      texture_base = 0x1180;
      if (context1_buffer_half != 0) texture_base = 0;
@@ -710,7 +725,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      scratch_vector[3] = 1.0f;
      Vu0_ProjectToScreen(screen_position, scratch_vector);
  
-@@ -1578,12 +1624,12 @@ void Game_ShiftScreenByFocusTurn(void) {
+@@ -1578,12 +1630,12 @@ void Game_ShiftScreenByFocusTurn(void) {
  
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(GS_REG_TEST_1, 0x30000);
@@ -725,7 +740,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      sprite_packet.unk08 = 0;
      sprite_packet.rgba[0] = 0x80;
      sprite_packet.rgba[1] = 0x80;
-@@ -1632,7 +1678,7 @@ void Game_ShiftScreenByFocusTurn(void) {
+@@ -1632,7 +1684,7 @@ void Game_ShiftScreenByFocusTurn(void) {
  
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(GS_REG_SCANMSK, 0);
@@ -734,7 +749,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      Packet_EndGsRegisters();
  }
  
-@@ -1653,10 +1699,10 @@ void Game_ApplyBrightness(int brightness) {
+@@ -1653,10 +1705,10 @@ void Game_ApplyBrightness(int brightness) {
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(GS_REG_ALPHA_1, 10);
      Packet_AddGsRegister(GS_REG_TEST_1, 0x30000);
@@ -747,7 +762,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      texture_height_log2 = 9;
      sprite.tex0 = tex0_low | ((u64)texture_height_log2 << 30);
      sprite.prim = 0x116;
-@@ -1683,7 +1729,7 @@ void Game_ApplyBrightness(int brightness) {
+@@ -1683,7 +1735,7 @@ void Game_ApplyBrightness(int brightness) {
      } while (remaining >= 0);
  
      Packet_BeginGsRegisters();
@@ -756,7 +771,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      Packet_EndGsRegisters();
      GsDraw_QueueFlush();
      GsDraw_QueueTexFlush();
-@@ -1703,10 +1749,10 @@ void Game_TintScreen(int red, int green, int blue) {
+@@ -1703,10 +1755,10 @@ void Game_TintScreen(int red, int green, int blue) {
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(GS_REG_ALPHA_1, 10);
      Packet_AddGsRegister(GS_REG_TEST_1, 0x30000);
@@ -769,7 +784,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      sprite_packet.unk08 = 0;
      sprite_packet.prim = 0x116;
      sprite_packet.rgba[0] = red;
-@@ -1738,7 +1784,7 @@ void Game_TintScreen(int red, int green, int blue) {
+@@ -1738,7 +1790,7 @@ void Game_TintScreen(int red, int green, int blue) {
      } while (remaining >= 0);
  
      Packet_BeginGsRegisters();
@@ -778,7 +793,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      Packet_EndGsRegisters();
      GsDraw_QueueFlush();
      GsDraw_QueueTexFlush();
-@@ -1803,11 +1849,13 @@ void Game_DrawWobblingScreen(int red, int green, int blue, int alpha, float blen
+@@ -1803,11 +1855,13 @@ void Game_DrawWobblingScreen(int red, int green, int blue, int alpha, float blen
      Packet_AddGsRegister(GS_REG_TEXFLUSH, 0xFFFFFFFF);
      Packet_AddGsRegister(GS_REG_ALPHA_1, 0x44);
      Packet_AddGsRegister(GS_REG_TEST_1, 0x30000);
@@ -794,7 +809,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
      for (i = 0; i < 7; i++) {
          for (j = 0; j < 10; j++) {
              packet_start = cursor = Packet_Alloc(0x11);
-@@ -1818,11 +1866,11 @@ void Game_DrawWobblingScreen(int red, int green, int blue, int alpha, float blen
+@@ -1818,11 +1872,11 @@ void Game_DrawWobblingScreen(int red, int green, int blue, int alpha, float blen
              *cursor++ = 0;
              *cursor++ = 0;
              *cursor++ = 0;
@@ -808,7 +823,7 @@ index d4e2e54d6aa8e85e295a7f7cd6ad2dc89aa8bb46..62c683536696c327d1aad2db1fdcdc74
              cursor += 2;
              for (k = 0; k < 2; k++) {
                  for (corner_col = 0; corner_col < 2; corner_col++) {
-@@ -1854,6 +1902,8 @@ void Game_DrawWobblingScreen(int red, int green, int blue, int alpha, float blen
+@@ -1854,6 +1908,8 @@ void Game_DrawWobblingScreen(int red, int green, int blue, int alpha, float blen
              Packet_AppendToChain(packet_start, cursor);
          }
      }

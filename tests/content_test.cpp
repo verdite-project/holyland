@@ -313,18 +313,18 @@ static void magic() {
     Game game;
     Content content;
     check(content.add("m", R"({"format": 1, "items": {"staff": {"like": 160, "magic": "bolt", "second_magic": 7}},
-        "magic": {"bolt": {"like": 1, "name": "Blood Bolt", "attack": [0, 0, 0, 0, 0, 0, 0, 0, 120], "mp_cost": 4,
+        "magic": {"bolt": {"like": 1, "name": "Blood Bolt", "text": "It bites.", "attack": [0, 0, 0, 0, 0, 0, 0, 0, 120], "mp_cost": 4,
                            "behaviour": "scripts/bolt.gd"},
                   "ice": {"like": 2}, "Bad": {"like": 1}, "far": {"like": 256}, "odd": {"like": 1, "wings": 2},
                   "sly": {"like": 1, "behaviour": "../out.gd"}},
-        "magic_changes": {"1": {"mp_cost": 3, "behaviour": "scripts/one.gd"}, "300": {"mp_cost": 1}}})",
+        "magic_changes": {"1": {"mp_cost": 3, "text": "No.", "behaviour": "scripts/one.gd"}, "300": {"mp_cost": 1}}})",
                       game.tools),
           "a mod with magic is taken");
     std::uint8_t *like = const_cast<std::uint8_t *>(game.row(ParamTable::weapon, 160));
     std::fill_n(like + 0x4A, 4, std::uint8_t{0}); // (as most weapons: no frames to ask for a first magic in)
     content.build(game.tables, game.tools);
     const std::span<const int> free = Magics::free_rows();
-    const Magics &magics = content.magics();
+    Magics &magics = content.magics();
     check(magics.row("m/bolt") == free[0] && magics.row("m/ice") == free[1] && magics.row("m/odd") == free[2] &&
               magics.row("m/sly") == -1 && magics.row("12") == 12 && magics.row("m/none") == -1 && magics.row("256") == -1,
           "the magic has free rows, by name; the game's by number");
@@ -333,7 +333,7 @@ static void magic() {
     check(get16(staff + 0x44) == get16(staff + 0x78) && get16(staff + 0x4A) == 1 && get16(staff + 0x4C) == get16(staff + 0x7A),
           "  as it strikes, as its like has no frames for one");
 
-    check(magics.build(prm, content, game.tools.write_name, game.tools.problem), "magic.prm is made");
+    check(magics.build(prm, content, game.tools.write_name, game.tools.add_message, game.tools.problem), "magic.prm is made");
     check(prm.size() == before.size(), "  no longer than the disc's");
     const std::uint8_t *bolt = prm.data() + static_cast<std::size_t>(free[0]) * kRecord;
     const std::uint8_t *one = prm.data() + kRecord;
@@ -361,8 +361,12 @@ static void magic() {
     check(game.told("m/Bad") && game.told("m/far") && game.told("wings") && game.told("\"300\"") && game.told("m/sly"),
           "a bad name, a like not the game's, a field there is not, a row there is not and a script out of the mod are told");
 
+    check(game.texts.size() == 1 && game.texts[0] == "It bites." && magics.text(free[0]) == 7999 && magics.text(free[1]) == 0 &&
+              magics.text(1) == 0 && magics.like(free[0]) == 1 && magics.like(free[1]) == 2 && magics.like(1) == -1 && game.told("text.json"),
+          "  its text and what it is like");
+
     Bytes short_file(100);
-    check(!magics.build(short_file, content, game.tools.write_name, game.tools.problem) && short_file.size() == 100,
+    check(!magics.build(short_file, content, game.tools.write_name, game.tools.add_message, game.tools.problem) && short_file.size() == 100,
           "a magic.prm not the disc's is left as it is");
 
     // more than the disc leaves unused go after its rows
@@ -373,7 +377,7 @@ static void magic() {
     Game crowded;
     Content full;
     full.add("n", many + "}}", crowded.tools);
-    const Magics &all = full.magics();
+    Magics &all = full.magics();
     check(all.row("n/s1030") == free[30] && all.row("n/s1031") == 256 && all.row("n/s1798") == 1023 && all.limit() == 1024 &&
               magics.limit() == 256,
           "magic past the disc's unused rows goes after its rows");
@@ -381,7 +385,7 @@ static void magic() {
     check(std::string(all.name(256)) == "n/s1031" && all.name(1024) == nullptr && all.name(-1) == nullptr && all.name(255) == nullptr,
           "  by name, none past the last");
     prm = before;
-    check(all.build(prm, full, crowded.tools.write_name, crowded.tools.problem) && prm.size() == 1024 * kRecord, "the longer magic.prm is made");
+    check(all.build(prm, full, crowded.tools.write_name, crowded.tools.add_message, crowded.tools.problem) && prm.size() == 1024 * kRecord, "the longer magic.prm is made");
     check(get16(prm.data() + 256 * kRecord + 0xFC) == 31 && get16(prm.data() + 1023 * kRecord + 0xFC) == 798 &&
               std::equal(prm.begin() + 255 * kRecord, prm.begin() + 256 * kRecord, before.begin() + 255 * kRecord),
           "  each row its own, the disc's last as it was");
@@ -477,7 +481,7 @@ static void effects() {
         check(game.told(told), told);
     }
     Bytes magic_prm(Magics::kRows * std::size_t{0x110});
-    check(content.magics().build(magic_prm, content, game.tools.write_name, game.tools.problem), "magic with effects is made");
+    check(content.magics().build(magic_prm, content, game.tools.write_name, game.tools.add_message, game.tools.problem), "magic with effects is made");
     const auto effect_of = [&](const char *name) { return get16(magic_prm.data() + static_cast<std::size_t>(content.magics().row(name)) * 0x110 + 0x100); };
     check(effect_of("m/bolt") == 1025 && effect_of("m/old") == 40 && effect_of("m/none") == 0, "  its effect by name or number");
 

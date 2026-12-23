@@ -83,16 +83,24 @@ std::string item_text(int item) {
     return name != nullptr ? name : std::to_string(item);
 }
 
-// every mods' item and its number, as one number (FNV-1a); "" there are none
+// every mods' item and magic and its number, as one number (FNV-1a); "" there are none
 std::string item_numbers_now() {
     std::uint64_t hash = 0xCBF29CE484222325u;
-    char text[20];
-    if (port_content_item_limit() <= PORT_CONTENT_DISC_ITEMS)
-        return "";
-    for (int item = PORT_CONTENT_DISC_ITEMS; item < port_content_item_limit(); item++) {
-        for (const char c : item_text(item) + "\n")
+    bool any = false;
+    const auto add = [&](const std::string &line) {
+        any = true;
+        for (const char c : line)
             hash = (hash ^ (std::uint8_t)c) * 0x100000001B3u;
+    };
+    for (int item = PORT_CONTENT_DISC_ITEMS; item < port_content_item_limit(); item++)
+        add(item_text(item) + "\n");
+    for (int row = 0; row < port_content_magic_limit(); row++) {
+        if (const char *name = port_content_magic_name(row); name != nullptr)
+            add("magic " + std::to_string(row) + " " + name + "\n");
     }
+    if (!any)
+        return "";
+    char text[20];
     std::snprintf(text, sizeof(text), "%016llx", (unsigned long long)hash);
     return text;
 }
@@ -164,8 +172,21 @@ void port_mod_save_put_item(int item, const PortModItemState *state) {
         note_mod_of(name);
 }
 
+void port_mod_save_put_magic(int row, int known) {
+    const char *name = port_content_magic_name(row);
+    if (name == nullptr)
+        return;
+    if (known) {
+        saves().writing.learn_magic(name);
+        note_mod_of(name);
+    } else {
+        saves().writing.forget_magic(name);
+    }
+}
+
 void port_mod_save_put_held(PortModHeld where, int item) {
-    saves().writing.set_held(where, item_text(item));
+    const char *magic = where == PORT_MOD_HELD_SPELL ? port_content_magic_name(item) : nullptr;
+    saves().writing.set_held(where, magic != nullptr ? magic : item_text(item));
 }
 
 void port_mod_save_put_lying(const PortModLyingItem *lying) {
@@ -233,8 +254,15 @@ int port_mod_save_get_item(int item, PortModItemState *state) {
     return found.has_value();
 }
 
+int port_mod_save_knows_magic(int row) {
+    const char *name = port_content_magic_name(row);
+    return name != nullptr && saves().kept.section.knows_magic(name);
+}
+
 int port_mod_save_get_held(PortModHeld where) {
     const std::string name = saves().kept.section.held(where);
+    if (where == PORT_MOD_HELD_SPELL)
+        return name.empty() ? -1 : port_content_magic_row(name.c_str());
     return name.empty() ? -1 : port_content_item_number(name.c_str());
 }
 

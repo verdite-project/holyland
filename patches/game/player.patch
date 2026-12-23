@@ -1088,10 +1088,14 @@ index 5fed52f43a02121c69e6429e409a764a4d7d3b37..b544f3cf2cda9422234a3f3b0d7854d3
  /* item_name_defs[ITEM_COUNT]: param/item_nam.prm, 0x40 bytes per item, starting with its name. worn_name_defs is
     the run of them from ITEM_WORN_FIRST on (the items Attack_WearWornItem reads). */
 diff --git a/src/game/player/player_collision.c b/src/game/player/player_collision.c
-index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a50062107b8adae6 100644
+index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f51b5bef915d8011270ca0bc05b3d3c1e62b8972 100644
 --- a/src/game/player/player_collision.c
 +++ b/src/game/player/player_collision.c
-@@ -4,6 +4,7 @@
+@@ -1,9 +1,11 @@
+ #include "map/map.h"
++#include "mod_magic.h"
+ #include "collision/collision.h"
+ #include "player/player.h"
  #include "entity/entity.h"
  #include "effect/effect.h"
  #include "math/vu0.h"
@@ -1099,7 +1103,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
  
  /* moves the player out of the body just hit: to `push` from it, but by no more than 50 a frame */
  #define PUSH_PLAYER_OUT()                                                                          \
-@@ -26,7 +27,6 @@ void Collision_DropOnTriangleWithin(void *, void *, void *, void *, f32);
+@@ -26,7 +28,6 @@ void Collision_DropOnTriangleWithin(void *, void *, void *, void *, f32);
  u32 Collision_GetFloorMaterial(int, u32, u32);
  u32 Collision_GetSurfaceEffect(u32, u32, int);
  void Map_MakeCurrent(int);
@@ -1107,7 +1111,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
  void Collision_CylinderCylinder(void *, f32, f32, void *, f32, f32);
  void Collision_PushOutOfObjects(f32 *, s32, f32, f32);
  s32 Collision_StandOnObjects(f32 *, s32, f32, f32);
-@@ -77,7 +77,7 @@ int Player_CollideWithMap(void) {
+@@ -77,7 +78,7 @@ int Player_CollideWithMap(void) {
      if (step_bit) {
          if (player_state.step_remainder <= player_state.step_per_frame) {
              player_state.position.y -= player_state.step_remainder;
@@ -1116,7 +1120,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
              player_state.step_per_frame = 0.0f;
              player_state.step_remainder = 0.0f;
          } else {
-@@ -120,12 +120,12 @@ int Player_CollideWithMap(void) {
+@@ -120,12 +121,12 @@ int Player_CollideWithMap(void) {
                  ((void (*)(void *))Collision_TransformMeshPoints)(model); // match: called as if it returned nothing
                  if (player_state.ground_effect_active == 0) {
                      strips_left = mesh->hazard_strip_count;
@@ -1131,7 +1135,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                                            &player_state.position);
                              if (COLLISION_RESULT->hit != 0 && player_state.position.y - 230.0f <= COLLISION_RESULT->point[1]
                                  && COLLISION_RESULT->point[1] <= player_state.position.y) {
-@@ -143,13 +143,13 @@ int Player_CollideWithMap(void) {
+@@ -143,13 +144,13 @@ int Player_CollideWithMap(void) {
                      }
                  }
                  strips_left = mesh->wall_strip_count;
@@ -1148,7 +1152,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                          if (COLLISION_RESULT->hit != 0) {
                              COLLISION_SCRATCH->push.x = COLLISION_SCRATCH->wall_point.x - COLLISION_RESULT->point[0];
                              COLLISION_SCRATCH->push.y = 0.0f;
-@@ -165,22 +165,22 @@ int Player_CollideWithMap(void) {
+@@ -165,22 +166,22 @@ int Player_CollideWithMap(void) {
                  }
                  if (map == 0) {
                      strips_left = mesh->water_strip_count;
@@ -1176,7 +1180,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                                  }
                              }
                              strip_point++;
-@@ -196,12 +196,12 @@ int Player_CollideWithMap(void) {
+@@ -196,12 +197,12 @@ int Player_CollideWithMap(void) {
                      continue;
                  }
                  strips_left = mesh->floor_strip_count;
@@ -1191,7 +1195,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                                        &COLLISION_SCRATCH->point, reach);
                          if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < floor_height) {
                              found = TRUE;
-@@ -226,7 +226,7 @@ int Player_CollideWithMap(void) {
+@@ -226,7 +227,7 @@ int Player_CollideWithMap(void) {
              if (drop < 16.666666f) {
                  player_state.position.y = floor_height;
              } else {
@@ -1200,7 +1204,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                  player_state.step_per_frame = 16.666666f;
                  player_state.position.y -= 16.666666f;
                  player_state.step_remainder = drop - 16.666666f + 5.0f;
-@@ -239,15 +239,15 @@ int Player_CollideWithMap(void) {
+@@ -239,15 +240,15 @@ int Player_CollideWithMap(void) {
          }
      }
      if (((s32)(player_state.status_bits >> 33) & 1) || found) {
@@ -1219,7 +1223,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
      }
      if (player_state.ground_effect_active == 0) {
          player_state.ground_effect_frames = 0;
-@@ -295,16 +295,16 @@ void Player_PushOutOfWalls(void) {
+@@ -295,16 +296,16 @@ void Player_PushOutOfWalls(void) {
                      || record->highest[2] + 100.0f < player_state.position.z) {
                      continue;
                  }
@@ -1241,7 +1245,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                          if (COLLISION_RESULT->hit != 0) {
                              COLLISION_SCRATCH->push.x = COLLISION_SCRATCH->point.x - COLLISION_RESULT->point[0];
                              COLLISION_SCRATCH->push.y = 0.0f;
-@@ -360,15 +360,15 @@ void Player_FindFloorMaterial(void) {
+@@ -360,15 +361,15 @@ void Player_FindFloorMaterial(void) {
                      || record->highest[2] + 100.0f < player_state.position.z) {
                      continue;
                  }
@@ -1261,7 +1265,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                                        &COLLISION_SCRATCH->point, 10.0f);
                          if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < lowest) {
                              lowest = COLLISION_RESULT->point[1];
-@@ -459,7 +459,7 @@ void Player_CollideWithEntities(int climb) {
+@@ -459,7 +460,7 @@ void Player_CollideWithEntities(int climb) {
                  }
                  player_state.position.y = top;
                  stepped = TRUE;
@@ -1270,7 +1274,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
              }
          }
          player_state.position.y -= 1.0f;
-@@ -470,10 +470,10 @@ void Player_CollideWithEntities(int climb) {
+@@ -470,10 +471,10 @@ void Player_CollideWithEntities(int climb) {
                  player_state.position.y = old_position[1] - step;
                  player_state.step_remainder = rise - step + 5.0f;
                  player_state.step_per_frame = step;
@@ -1283,7 +1287,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
          }
      }
      for (entity = active_entities_head; entity != NULL; entity = entity->next) {
-@@ -504,7 +504,7 @@ void Player_CollideWithEntities(int climb) {
+@@ -504,7 +505,7 @@ void Player_CollideWithEntities(int climb) {
                  if (entity->spawn_info->type_id == 0x9B && i != 3) {
                      continue;
                  }
@@ -1292,7 +1296,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                  Vector_Copy(position, point);
                  if (!(body->unk00.flags & ENTITY_BODY_ROUND)) {
                      radius = body->radius * ENTITY_MODEL(entity)->scale_x;
-@@ -563,10 +563,10 @@ void Player_CollideWithMapObjects(s32 climb) {
+@@ -563,10 +564,10 @@ void Player_CollideWithMapObjects(s32 climb) {
                  player_state.position.y = old_position[1] - step;
                  player_state.step_remainder = rise - step + 5.0f;
                  player_state.step_per_frame = step;
@@ -1305,6 +1309,31 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
          } else {
              Vector_Copy(&player_state, old_position);
          }
+@@ -620,7 +621,7 @@ int Player_KnowsAnyMagic(void) {
+             }
+         }
+     }
+-    return 0;
++    return ModMagic_FirstLearned(0) != 0 || ModMagic_FirstLearned(1) != 0; /* PC */
+ }
+ 
+ /* Whether the player has learned a magic whose first level launches a shot (fx_table unk102 0: the magics
+@@ -638,7 +639,7 @@ int Player_KnowsShotMagic(void) {
+             }
+         }
+     }
+-    return 0;
++    return ModMagic_FirstLearned(0) != 0; /* PC */
+ }
+ 
+ /* Whether the player has learned a magic whose first level is used from the item menu (fx_table unk102 1, the
+@@ -661,5 +662,5 @@ int Player_KnowsItemMenuMagic(void) {
+             }
+         }
+     }
+-    return 0;
++    return ModMagic_FirstLearned(1) != 0; /* PC */
+ }
 diff --git a/src/game/player/player_items.c b/src/game/player/player_items.c
 index de8c2b9e63010c554f3b2b4087ebff2d25334ada..97e385c030edc95a3411e23233080ff0edff5bcf 100644
 --- a/src/game/player/player_items.c
@@ -1476,10 +1505,15 @@ index 96836aaddc6a6e0c72785357643b2c0d1c2851c3..5891f8d9a776cd0b4b6885acea7595a7
 -asm(".globl player_status_bits\nplayer_status_bits = player_previous + 0x1C8\n");  /* unk1C8 status bits */
 -asm(".globl player_previous_fade_level\nplayer_previous_fade_level = player_previous + 0x2A4\n");  /* fade_area: the map record byte 0x4C under the player, the frame before */
 diff --git a/src/game/player/player_status.c b/src/game/player/player_status.c
-index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1ff57c1156 100644
+index bf8c6b33fb9766311b354add70cb34a9460d0813..a3f3e449275fd78a4d8f57d233311637f622aa1d 100644
 --- a/src/game/player/player_status.c
 +++ b/src/game/player/player_status.c
-@@ -5,6 +5,9 @@
+@@ -1,10 +1,14 @@
+ #include "player/player.h"
++#include "mod_magic.h"
+ #include "core/game.h"
+ #include "effect/effect.h"
+ #include "map/map.h"
  #include "gfx/gs.h"
  #include "ui/message.h"
  #include "gfx/screen.h"
@@ -1489,7 +1523,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
  
  /* one of the nine values: the item's base plus what it gained, scaled by LevelRecord.level in percent */
  #define ADD_SCALED(n) totals[n] += (def->base_values[n] + record->gained_values[n]) * record->level / 100
-@@ -21,18 +24,17 @@ int ModelMotion_BlendInto(ModelInstance *model, u8 index, u16 speed);
+@@ -21,18 +25,17 @@ int ModelMotion_BlendInto(ModelInstance *model, u8 index, u16 speed);
  void Packet_BeginGsRegisters(void);
  void Packet_AddGsRegister(int, s64);
  void Packet_EndGsRegisters(void);
@@ -1512,7 +1546,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
  extern LevelRecord worn_item_level_records[];
  extern LevelRecordDef worn_defs[];
  extern const PlayerLevelStep player_level_steps[];
-@@ -106,7 +108,7 @@ void Player_AddItemBonuses(int index) {
+@@ -106,7 +109,7 @@ void Player_AddItemBonuses(int index) {
      int i;
      u16 *rates;
  
@@ -1521,7 +1555,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
          kinds = worn_defs[ITEM_WORN_INDEX(index)].bonus_kinds;
          amounts = worn_defs[ITEM_WORN_INDEX(index)].bonus_amounts;
      } else {
-@@ -150,7 +152,7 @@ void Player_AddItemBonuses(int index) {
+@@ -150,7 +153,7 @@ void Player_AddItemBonuses(int index) {
              break;
          }
      }
@@ -1530,7 +1564,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
          rates = worn_defs[ITEM_WORN_INDEX(index)].worn_ailment_defence;
          player_state.ailment_defence[0] += rates[0];
          player_state.ailment_defence[1] += rates[1];
-@@ -175,11 +177,12 @@ void Player_TakeDamage(int damage)
+@@ -175,11 +178,12 @@ void Player_TakeDamage(int damage)
  
      if (Player_LoseHp(damage) != 0) {
          Player_FlashDamage();
@@ -1544,7 +1578,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
      }
  }
  
-@@ -193,6 +196,9 @@ void Player_TakeDamageNoRumble(int value) {
+@@ -193,6 +197,9 @@ void Player_TakeDamageNoRumble(int value) {
     (GameStatus.player_control clear or bit 0 of unk30 set). */
  int Player_LoseHp(int amount) {
      if (amount > 0 && game_status.player_control != 0 && !(game_status.update_hold_flags & 1)) {
@@ -1554,7 +1588,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
          if (amount < player_state.hp_now) {
              player_state.hp_now -= amount;
          } else {
-@@ -250,10 +256,16 @@ void Player_TiltViewFromHit(int damage) {
+@@ -250,10 +257,16 @@ void Player_TiltViewFromHit(int damage) {
      PlayerState *player;
      int frames;
  
@@ -1572,7 +1606,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
              if (player->view_tilt_frames < frames) {
                  float angle = player->view_tilt_pitch;
  
-@@ -265,7 +277,7 @@ void Player_TiltViewFromHit(int damage) {
+@@ -265,7 +278,7 @@ void Player_TiltViewFromHit(int damage) {
      }
  }
  
@@ -1581,7 +1615,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
  
  /* Stops the last footstep sound (footstep_voice), if one plays. */
  void Player_StopFootstepSound(void) {
-@@ -277,7 +289,7 @@ void Player_StopFootstepSound(void) {
+@@ -277,7 +290,7 @@ void Player_StopFootstepSound(void) {
  
  /* Kills the player: HP and the drawn bar to 0, and the dying starts. */
  void Player_Kill(void) {
@@ -1590,7 +1624,17 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          Player_UpdateDying();
-@@ -368,9 +380,9 @@ void Player_UpdateScreenFade(void) {
+@@ -321,6 +334,9 @@ void Player_PickChargingMagic(void) {
+             }
+         }
+     }
++    if (ModMagic_FirstLearned(1) != 0) { /* PC */
++        player_state.charging_magic = ModMagic_FirstLearned(1);
++    }
+ }
+ 
+ /* Adds the item's nine values (base plus what was gained), scaled by its level in percent, to the totals. */
+@@ -368,9 +384,9 @@ void Player_UpdateScreenFade(void) {
  
      slot = &map_slots[current_map_slot];
      player = &player_state;
@@ -1602,7 +1646,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
          player->screen_fade_step = -0x30;
      }
      step = player->screen_fade_step;
-@@ -401,7 +413,7 @@ void Player_DrawScreenFade(void) {
+@@ -401,7 +417,7 @@ void Player_DrawScreenFade(void) {
      if (player_state.screen_fade != 0.0f) {
          Packet_BeginGsRegisters();
          Packet_AddGsRegister(GS_REG_TEST_1, 0x30000);
@@ -1611,7 +1655,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
          Packet_EndGsRegisters();
          if (player_state.screen_fade > 0.0f) {
              GsDraw_FillScreen(0xFF, 0xFF, 0xFF, (int)player_state.screen_fade, 0x48);
-@@ -409,7 +421,7 @@ void Player_DrawScreenFade(void) {
+@@ -409,7 +425,7 @@ void Player_DrawScreenFade(void) {
              GsDraw_FillScreen(0, 0, 0, (int)-player_state.screen_fade, 0x44);
          }
          Packet_BeginGsRegisters();
@@ -1620,7 +1664,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
          Packet_EndGsRegisters();
      }
  }
-@@ -432,7 +444,13 @@ void Player_AddExperience(int amount) {
+@@ -432,7 +448,13 @@ void Player_AddExperience(int amount) {
              player_state.mp_base += player_level_steps[level].mp_gain;
              player_state.power_base += player_level_steps[level].power_gain;
              player_state.magic_base += player_level_steps[level].magic_gain;
@@ -1635,7 +1679,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
          }
      }
  }
-@@ -468,7 +486,15 @@ void Player_CountMagicUse(int effect_id) {
+@@ -468,7 +490,15 @@ void Player_CountMagicUse(int effect_id) {
          if ((clamped_uses >= 50 && spell_levels[row][column] < 2)
              || (clamped_uses >= 150 && spell_levels[row][column] < 3)) {
              spell_levels[row][column]++;
@@ -1652,7 +1696,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
              if (player_state.equipped_magic == effect_id) {
                  player_state.equipped_magic = effect_id + 1;
              } else if (player_state.shortcut_type == 2 && player_state.shortcut == effect_id) {
-@@ -479,7 +505,13 @@ void Player_CountMagicUse(int effect_id) {
+@@ -479,7 +509,13 @@ void Player_CountMagicUse(int effect_id) {
      player_state.magic_use_count = (player_state.magic_use_count + 1) % 100;
      if (player_state.magic_use_count == 0 && player_state.magic_base < 999) {
          player_state.magic_base++;
@@ -1667,7 +1711,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
      }
  }
  
-@@ -499,7 +531,15 @@ void Player_CountWeaponUse(int weapon) {
+@@ -499,7 +535,15 @@ void Player_CountWeaponUse(int weapon) {
          if ((u16)new_uses == 0xB4 || (u16)new_uses == 0x1E0) {
              if (record->level_index < 2) {
                  record->level_index++;
@@ -1684,7 +1728,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
              }
          }
      }
-@@ -509,7 +549,13 @@ void Player_CountWeaponUse(int weapon) {
+@@ -509,7 +553,13 @@ void Player_CountWeaponUse(int weapon) {
      if (count == 0) {
          if (player->power_base < 0x3E7) {
              player->power_base++;

@@ -10,6 +10,7 @@
 #include "player/player.h"
 #include "port/mod_save.h"
 #include "content.h"
+#include "mod_magic.h"
 #include "mod_save.h"
 
 #define MAPS 0x80
@@ -94,6 +95,8 @@ static int lying_count;
 
 static int held(PortModHeld where) {
     switch (where) {
+    case PORT_MOD_HELD_SPELL:
+        return player_state.equipped_magic;
     case PORT_MOD_HELD_WEAPON:
         return ITEM_WEAPON_FIRST + player_state.weapon;
     case PORT_MOD_HELD_SHORTCUT:
@@ -105,6 +108,9 @@ static int held(PortModHeld where) {
 
 static void hold(PortModHeld where, int item) {
     switch (where) {
+    case PORT_MOD_HELD_SPELL:
+        player_state.equipped_magic = item;
+        break;
     case PORT_MOD_HELD_WEAPON:
         player_state.weapon = ITEM_WEAPON_INDEX(item);
         break;
@@ -120,7 +126,7 @@ static void hold(PortModHeld where, int item) {
 
 static int empty_of(PortModHeld where) {
     return where == PORT_MOD_HELD_WEAPON     ? ITEM_WEAPON_FIRST
-           : where == PORT_MOD_HELD_SHORTCUT ? 0
+           : where == PORT_MOD_HELD_SHORTCUT || where == PORT_MOD_HELD_SPELL ? 0
                                              : ITEM_WORN_FIRST + empty_worn[where - PORT_MOD_HELD_SHIELD];
 }
 
@@ -129,14 +135,18 @@ static int may_hold(PortModHeld where, int item) {
                : where == PORT_MOD_HELD_SHORTCUT ? ITEM_KIND_CARRIED
                                                  : ITEM_KIND_SHIELD + (where - PORT_MOD_HELD_SHIELD);
 
-    return Item_Kind(item) == kind;
+    return where == PORT_MOD_HELD_SPELL ? ModMagic_IsLearned(item) : item >= ITEM_COUNT && Item_Kind(item) == kind;
+}
+
+static int is_mods(PortModHeld where, int item) {
+    return where == PORT_MOD_HELD_SPELL ? ModMagic_Is(item) : item >= ITEM_COUNT;
 }
 
 static void put_held_items(void) {
     int where;
 
     for (where = 0; where < PORT_MOD_HELD_COUNT; where++) {
-        held_items[where] = held((PortModHeld)where) >= ITEM_COUNT ? held((PortModHeld)where) : 0;
+        held_items[where] = is_mods((PortModHeld)where, held((PortModHeld)where)) ? held((PortModHeld)where) : 0;
         if (held_items[where] != 0) {
             port_mod_save_put_held((PortModHeld)where, held_items[where]);
             hold((PortModHeld)where, empty_of((PortModHeld)where));
@@ -193,6 +203,27 @@ static void put_items(void) {
     }
 }
 
+static void put_magic(void) {
+    s32 row;
+
+    for (row = GAME_SPELLS; row < ModMagic_Limit(); row++) {
+        if (ModMagic_Is(row)) {
+            port_mod_save_put_magic(row, ModMagic_IsLearned(row));
+        }
+    }
+}
+
+static void take_magic(void) {
+    s32 row;
+
+    ModMagic_ForgetAll();
+    for (row = GAME_SPELLS; row < ModMagic_Limit(); row++) {
+        if (port_mod_save_knows_magic(row)) {
+            ModMagic_Learn(row);
+        }
+    }
+}
+
 static void lay(const PortModLyingItem *lying, int row) {
     if (lying->trigger >= 0) {
         trigger_items[row].map_tag = lying->map;
@@ -236,7 +267,7 @@ static void take_items(void) {
     }
     for (i = 0; i < PORT_MOD_HELD_COUNT; i++) {
         item = port_mod_save_get_held((PortModHeld)i);
-        if (item >= ITEM_COUNT && may_hold((PortModHeld)i, item)) {
+        if (may_hold((PortModHeld)i, item)) {
             hold((PortModHeld)i, item);
         }
     }
@@ -283,6 +314,7 @@ void ModSave_BeforeWrite(void) {
 
     port_mod_save_begin();
     put_items();
+    put_magic();
     put_held_items();
     put_lying_items();
     if (port_mod_save_is_mods_map(slot->tag)) {
@@ -339,6 +371,7 @@ void ModSave_AfterRead(void) {
             set_rows(map, &rows);
         }
     }
+    take_magic(); /* (before what is in hand) */
     take_items();
     if (port_mod_save_get_place(&place)) {
         saved_map_tag = place.map;

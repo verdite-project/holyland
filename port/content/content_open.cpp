@@ -92,13 +92,13 @@ void build_creatures(const ContentGame &game, Content &content) {
 }
 
 // param/magic.prm with the mods' magic, when they have any
-void build_magic(const ContentGame &game, const Content &content) {
-    const Magics &magics = content.magics();
+void build_magic(const ContentGame &game, Content &content) {
+    Magics &magics = content.magics();
     if (magics.empty()) {
         return;
     }
     Bytes magic_prm = read_member(game, "param/magic.prm");
-    if (!magics.build(magic_prm, content, game.write_name, tell)) {
+    if (!magics.build(magic_prm, content, game.write_name, game.add_message, tell)) {
         return;
     }
     if (!game.replace_member("param/magic.prm", magic_prm.data(), static_cast<std::uint32_t>(magic_prm.size()))) {
@@ -209,6 +209,14 @@ int port_content_magic_row(const char *name) {
 
 const char *port_content_magic_name(int row) {
     return open().content.magics().name(row);
+}
+
+int port_content_magic_like(int row) {
+    return open().content.magics().like(row);
+}
+
+int port_content_magic_text(int row) {
+    return open().content.magics().text(row);
 }
 
 const char *port_content_magic_behaviour(int row) {

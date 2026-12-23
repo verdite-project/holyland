@@ -9,6 +9,7 @@
 #include "item/item.h"
 #include "player/player.h"
 #include "port/own_text.h"
+#include "mod_magic.h"
 #include "verdot_player.h"
 #include "verdot_values.h"
 
@@ -264,24 +265,37 @@ static u8 *spell_of(int row) {
 
 /* (magic) the level the player has its spell at, 0 not learned */
 static const char *magic_level(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    const u8 *spell = spell_of(named_magic(args, count));
+    int row = named_magic(args, count);
+    const u8 *spell = spell_of(row);
 
-    put_int(result, spell != NULL ? *spell : 0);
+    put_int(result, spell != NULL ? *spell : ModMagic_IsLearned(row));
     return NULL;
 }
 
-/* (magic) learns its spell and those before it in its school, as the game keeps them in order; false: not one that is learned */
+/* (magic) learns its spell and those before it in its school, as the game keeps them in order, or a mod's magic; false: an item's */
 static const char *teach_magic(const PortVerdotValue *args, int count, PortVerdotValue *result) {
-    u8 *spell = spell_of(named_magic(args, count));
+    int row = named_magic(args, count);
+    u8 *spell = spell_of(row);
     u8 *school;
 
-    put_bool(result, spell != NULL);
+    put_bool(result, spell != NULL || ModMagic_Learn(row));
     if (spell == NULL) {
         return NULL;
     }
     school = &spell_levels[0][0] + (spell - &spell_levels[0][0]) / SPELLS_A_SCHOOL * SPELLS_A_SCHOOL;
     for (; school <= spell; school++) {
         *school = *school == 0 ? 1 : *school;
+    }
+    return NULL;
+}
+
+/* (magic) a mod's, known no more; it leaves the hand too. False for one of the game's, which are never forgotten */
+static const char *forget_magic(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    int row = named_magic(args, count);
+
+    put_bool(result, ModMagic_Forget(row));
+    if (result->number && player_state.equipped_magic == row) {
+        Hands_HoldSpell(0);
     }
     return NULL;
 }
@@ -301,6 +315,9 @@ static const char *hold_magic(const PortVerdotValue *args, int count, PortVerdot
     put_bool(result, 0);
     if (spell != NULL && *spell > 0) {
         row = (row - 1) / SPELL_LEVELS * SPELL_LEVELS + *spell;
+        put_bool(result, Hands_HoldSpell(row));
+        Sound_LoadMgBank(player_state.equipped_magic);
+    } else if (ModMagic_IsLearned(row)) {
         put_bool(result, Hands_HoldSpell(row));
         Sound_LoadMgBank(player_state.equipped_magic);
     } else if (count == 1 && args[0].type == PORT_VERDOT_TEXT && args[0].text[0] == 0) {
@@ -358,6 +375,7 @@ const PortVerdotFunction verdot_player_functions[] = {
     {"magic_name", magic_name},
     {"magic_level", magic_level},
     {"teach_magic", teach_magic},
+    {"forget_magic", forget_magic},
     {"magic_in_hand", magic_in_hand},
     {"hold_magic", hold_magic},
     {"cast_magic", cast_magic},
