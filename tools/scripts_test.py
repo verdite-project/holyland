@@ -18,6 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
+import tone
+
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests" / "scripts"
 
@@ -38,6 +40,7 @@ RUNS = {
                       r"hammer 0, sword 0, gold 300", r"hammer 0, sword 1, gold 50"]),
     "many_magics": Run(2500, {"many_magics": {}},
                        [r"test: Spell 39, launched true, mp 200", r"staff true", r"cast many_magics/spell_38, mp 162"]),
+    "sounds": Run(2400, {"sounds": {}}, []),
     "asks": Run(3700, {"asks": {}}, [
         r"test: map 99", r"entering true, no map 900 true", r"player hit for 2 by an enemy false", r"test: map 2,",
         r"weapon true", r"held true 1", r"using true", r"about to use 6, used up true", r"used 6, have 2, hp 150",
@@ -54,15 +57,24 @@ def play(exe, disc, name, keep):
     for mod in run.mods:
         source = TESTS / mod if (TESTS / mod).is_dir() else ROOT / "modding" / "examples" / mod
         shutil.copytree(source, mods / mod, dirs_exist_ok=True)
+    if name == "sounds":
+        tone.write_wav(mods / "sounds/music/hum.wav", hz=3000, seconds=0.2)
+        shutil.copy(ROOT / "third_party/verdot/sound/tests/tone.ogg", mods / "sounds/bell.ogg")
     (data / "settings.json").write_text(json.dumps({"mod_list": {
         mod: {"on": True, "settings": settings} for mod, settings in run.mods.items()}}))
     done = subprocess.run(
         [exe, "--disc", disc, "--fast", "--headless", "--frames", str(run.frames), "--clock", "2026-01-01T12:00:00", "--saves",
-         "none", "--no-audio", "--mods", mods, "--input", TESTS / f"{name}.pad"],
+         "none", "--no-audio", "--audio-dump", data / "sound.wav", "--mods", mods, "--input", TESTS / f"{name}.pad"],
         cwd=exe.parent, env=os.environ | {"KF4_READ_SETTINGS": "1", "KF4_DATA_DIR": str(data)}, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, errors="replace", timeout=300)
     (data / "log.txt").write_text(done.stdout)
     return done
+
+
+def problems_with_sounds(heard):
+    """The mod's music and its sound, in the output for as long as they should be"""
+    seconds = {"music": (tone.seconds_heard(heard, 3000), 3.8, 4.8), "sound": (tone.seconds_heard(heard, 441), 0.4, 0.8)}
+    return [f"the {what} was heard for {time:.2f} s" for what, (time, least, most) in seconds.items() if not least <= time <= most]
 
 
 def problems_of(done, wanted):
@@ -96,6 +108,8 @@ def main():
         runs = {name: pool.submit(play, exe, args.disc, name, args.keep or folder) for name in RUNS}
         for name, run in runs.items():
             found = problems_of(run.result(), RUNS[name].shown)
+            if name == "sounds":
+                found += problems_with_sounds(Path(args.keep or folder) / name / "sound.wav")
             failed |= bool(found)
             print(f"{'FAIL' if found else 'ok  '} {name}", *found, sep="\n     " if found else "")
     return 1 if failed else 0

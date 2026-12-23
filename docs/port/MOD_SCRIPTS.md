@@ -58,6 +58,16 @@ func on_enemy_used(talk: HolylandTalk) -> void:
   scripts; `open_trade`, `open_smith` and `open_save` open the game's menus.
 - Places are metres, `y` up, as in Verdot's maps; headings are degrees, 0 to -Z.
 
+## Sounds and music of a mod's own
+
+- `game.play_file("my-mod/sounds/bell.ogg")` plays a file of the mod's, by the mod and its place in the mod's folder: `.ogg` (Vorbis) or
+  `.wav` (PCM of 8, 16 or 24 bits), one or two channels, any rate, up to 64 MB, 32 at once. `game.play_file_at(place, file, reach)` plays
+  it from a place, louder the nearer the player is. Both give a `HolylandSound`, which can be moved, made quieter and stopped.
+- `game.play_music("my-mod/music/hall.ogg", loudness, fade)` plays one over and over in place of the game's music, also in other maps,
+  until `game.stop_music()` or a load. An `.ogg` with the comments `LOOPSTART` and `LOOPLENGTH`, in samples, has a beginning that is not
+  repeated. With a number it is the disc's music, as before.
+- The options' volumes are for these too. Without code, a story does the same: [MOD_STORIES.md](MOD_STORIES.md).
+
 ## When one goes wrong
 
 The game waits while a script runs. One that runs for 2 seconds is stopped, and one with 5 errors is off until the next start; the log
@@ -68,6 +78,9 @@ has every error, with its line. A mod's code can do what any program can: turn o
 `port/include/port/verdot.h` is the interface. `port/verdot/` runs Godot; `game/verdot_*.c` have the functions scripts call, a table a
 file (`port_verdot_function_tables`), and `game/verdot_game.c` tells and asks what happens, from one line in each place of the game's
 code it happens in. A new function is a row in a table and a function in the api; a new event is a number in `verdot.h`.
+
+`third_party/verdot/sound/file_sounds.hpp` decodes and mixes the mods' own sounds, on the thread the sound is made on; `port/verdot/mod_sounds.cpp`
+finds the files, `port/audio/output.c` adds them, and `port/audio/modmidi.c` fades the game's music.
 
 - `verdot_pages_test`: the lines and pages of a talk.
 - `tools/scripts_test.py --disc ISO`: the mods of `tests/scripts` and the example in the game itself. Not among the ctest tests, as it

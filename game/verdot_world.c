@@ -25,11 +25,14 @@
 #define MAPS_WITH_FLAGS (0x2000 / MAP_FLAGS)
 #define TRADE_TABLES 5          /* ui/trade.c's trade_stock_tables */
 #define NO_HEADING (-1000.0f)
+#define MUSIC_OPTION 1 /* the options' volumes, 0 to 127 */
+#define SOUNDS_OPTION 2
 
 extern PlayerState player_state;
 extern GameStatus game_status;
 extern MapSlot map_slots[2];
 extern int current_map_slot;
+extern u8 game_options[0x10];
 extern ScreenFade screen_fade;
 extern SoundLoadQueue sound_load_queue;
 extern u8 story_flags[STORY_FLAGS];
@@ -125,6 +128,7 @@ static const char *map_title(const PortVerdotValue *args, int count, PortVerdotV
 void VerdotWorld_Frame(void) {
     const MapSlot *slot = &map_slots[current_map_slot & 1];
 
+    port_verdot_set_volumes(game_options[SOUNDS_OPTION], game_options[MUSIC_OPTION]);
     if (warping.heading != NO_HEADING && slot->loaded && slot->tag == warping.map) {
         player_state.rotation.y = warping.heading;
         warping.heading = NO_HEADING;

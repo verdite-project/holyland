@@ -28,6 +28,12 @@
 static uint32_t tick_add; /* Init's interval << 7: the clock's advance per ATick, in us * 128 */
 static int reported_bad_time;
 
+/* The level under the volumes the sequences set (modmidi_fade_level), in 1/LEVEL_ONE of 0x80 */
+#define LEVEL_ONE 256
+#define LEVEL_FULL (0x80 * LEVEL_ONE)
+static int level = LEVEL_FULL, level_wanted = LEVEL_FULL, level_step = LEVEL_FULL;
+static int level_sent = 0x80; /* what the channels were last given it as: a state has it, the rest is this run's */
+
 static uint32_t rd32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
@@ -96,6 +102,7 @@ static void read_delta(MidiEnv *e) {
 static uint8_t scaled_volume(MidiEnv *e, int ch) {
     uint32_t v = (uint32_t)(e->cc7[ch] * e->ch_vol[ch] * e->master_vol) >> 14;
 
+    v = (v >= 0x80 ? 0x7F : v) * (uint32_t)level_sent >> 7;
     return v >= 0x80 ? 0x7F : (uint8_t)v;
 }
 
@@ -155,6 +162,40 @@ static void stop_notes(MidiEnv *e, CslBuffGrp *out) {
 static void resend_volume(MidiEnv *e, CslBuffGrp *out, int ch) {
     if (e->status & MIDI_ST_INPLAY) {
         send_message(e, out, (uint32_t)ch | 0x7B0u | (uint32_t)scaled_volume(e, ch) << 16, 3);
+    }
+}
+
+void modmidi_fade_level(int to, int ticks) {
+    level_wanted = to < 0 ? 0 : to > 0x80 ? LEVEL_FULL : to * LEVEL_ONE;
+    level_step = ticks < 1 ? LEVEL_FULL : LEVEL_FULL / ticks + 1;
+}
+
+void modmidi_state(PortStateIo *io) {
+    PORT_STATE(io, level_sent);
+}
+
+/* Once a tick, before the sequences go on: the level toward what is wanted, and to every channel that plays */
+static void tick_level(CslCtx *ctx) {
+    CslBuffGrp *group = &ctx->buffGrp[0];
+    int i, ch;
+
+    if (level < level_wanted) {
+        level = level_wanted - level < level_step ? level_wanted : level + level_step;
+    } else {
+        level = level - level_wanted < level_step ? level_wanted : level - level_step;
+    }
+    if (level / LEVEL_ONE == level_sent) {
+        return;
+    }
+    level_sent = level / LEVEL_ONE;
+    for (i = 1; i < group->buffNum; i += 2) {
+        MidiEnv *e = group->buffCtx[i].buff;
+
+        for (ch = 0; ch < 16; ch++) {
+            if (e->used_ch & (1u << ch)) {
+                resend_volume(e, &ctx->buffGrp[1], ch);
+            }
+        }
     }
 }
 
@@ -577,6 +618,7 @@ int sceMidi_ATick(CslCtx *ctx) {
     CslBuffGrp *group = &ctx->buffGrp[0];
     int i;
 
+    tick_level(ctx);
     for (i = 1; i < group->buffNum; i += 2) {
         MidiEnv *e = group->buffCtx[i].buff;
 

@@ -64,7 +64,9 @@ A `creature` or `object` left out is the one the event is about.
 | `mark`; `add` | `name`, `to` (1); `name`, `by` (1): a number of the story's own, kept in the save. `{name}` in a text shows it |
 | `flag`; `value`; `map_flag` | the game's own story: `flag`, `to` (1); `value`, `to`; `flag`, `to`, `map` (the one the player is in) |
 | `warp` | `map`, `position` (its start), `heading` (0). The steps after it are done there |
-| `sound`; `music` | `sound`, `bank` (`common`, `map`, `menu`), `volume` (100); `music` |
+| `sound`; `music` | the disc's own: `sound`, `bank` (`common`, `map`, `menu`), `volume` (100); `music` |
+| `play` | `file` (`"sounds/bell.ogg"`, in the mod's folder), `loudness` (100, percent), `position`, `reach` (2000): a sound of the mod's own, from a place or everywhere |
+| `play_music` | `file`, `loudness`, `fade` (2, seconds): the mod's own music in place of the game's, until the next `play_music`, over maps and saves; without a file, back to what `music` says |
 | `quest` | `quest`, `stage`: brings one of `quests` to a stage, once, and says so |
 | `journal` | shows what there is to do, and what is done |
 | `wait` | `seconds` of play |
@@ -93,7 +95,7 @@ Each may also say `"not": true`.
 | `setting` | `setting`, one of `mod.json`'s, `value` (1) |
 | `chance` | `percent` |
 
-## Steps with names, shops, quests and people
+## Steps with names, shops, quests, music and people
 
 - `steps`: `{"trade": [...]}`, done by `{"do": "run", "steps": "trade"}`, also from within themselves.
 - `shops`: `{"smithy": {"text", "sells", "buys", "pays_with"}}`. `sells` and `buys` are lists of `{"item", "price", "stock", "if"}`;
@@ -101,6 +103,8 @@ Each may also say `"not": true`.
 - `quests`: `{"hammer": {"title", "stages"}}`, `stages` a list of `{"stage", "text", "ends"}`. The journal shows the texts of the stages a
   quest has come to; `"ends": true` puts it among those done. To open the journal with a key, give the mod one in `mod.json` and an
   event `key_pressed` that does `journal`.
+- `music`: a list of `map`, `if`, `file`, `loudness` (100) and `fade` (2): the first whose conditions hold is heard over and over, in place of
+  the game's music, which comes back where none does. `[{"map": 200, "file": "music/hall.ogg"}]` is music for a mod's map.
 - `people`: a list of `{"creature", "map", "if", "does", "path", "reach", "fights", "safe"}` for the mod's kinds with `"thinks": true` in
   `content.json`. `does` is `stand`, `walk` (along `path`, a list of places), `wander` (within `reach`, 400) or `follow`; `fights` is
   `never`, `when_hurt` or `when_near`; `safe`: nothing hurts it. Of those for one creature, the first whose conditions hold counts.

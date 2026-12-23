@@ -11,6 +11,8 @@
 
 #include <stdint.h>
 
+#include "port/savestate.h"
+
 typedef struct {
     int sema;
     void *buff;
@@ -39,6 +41,11 @@ typedef struct {
 } CslMidiStream;
 
 /* ---- modmidi ---------------------------------------------------------------------------------- */
+/* Not the IRX's: a level under all the sequences' volumes, 0 to 0x80 (0x80: as they are), reached over `ticks`; and what a save state
+   has of it. The game's sequences are its music, and nothing else is */
+void modmidi_fade_level(int to, int ticks);
+void modmidi_state(PortStateIo *io);
+
 typedef uint32_t (*MidiChMsgCallBack)(uint32_t msg, void *priv);
 
 /* Loop table entry (the sequence's NRPN loops) */

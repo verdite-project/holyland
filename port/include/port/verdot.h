@@ -136,6 +136,8 @@ void port_verdot_load_json(const char *json);
 /* (before port_verdot_start; --verdot-watch, which Verdot's Play Here gives) once a second, look for mods' scripts
    changed on disk, and when there are, copy and reload them all */
 void port_verdot_watch_scripts(void);
+/* (each frame) the options' volumes for the mods' own sounds and music, 0 to 127 */
+void port_verdot_set_volumes(int sounds, int music);
 /* At exit */
 void port_verdot_stop(void);
 

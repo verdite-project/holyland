@@ -34,6 +34,7 @@ extern "C" {
 #include "port/settings.h"
 }
 #include "mod_choices.hpp"
+#include "mod_sounds.hpp"
 #include "scripts_project.hpp"
 
 namespace fs = std::filesystem;
@@ -294,9 +295,11 @@ const PortVerdotFunction *function_named(const std::string &name) {
             return &f;
         }
     }
-    for (const PortVerdotFunction &f : port::verdot::kChoiceFunctions) {
-        if (name == f.name) {
-            return &f;
+    for (const auto &functions : {port::verdot::kChoiceFunctions, port::verdot::kSoundFunctions}) {
+        for (const PortVerdotFunction &f : functions) {
+            if (name == f.name) {
+                return &f;
+            }
         }
     }
     for (const PortVerdotFunction *const *table = port_verdot_function_tables; *table != nullptr; table++) {
@@ -743,6 +746,7 @@ void port_verdot_load_json(const char *json) {
     if (godot.instance == nullptr || in_scripts) {
         return;
     }
+    port::verdot::stop_mod_sounds();
     std::string text = json != nullptr ? json : "";
     on_godot_fiber([&text] { call_loop_only("load_json", {from_text(text)}); });
     loaded_pending = true;

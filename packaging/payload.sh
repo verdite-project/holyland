@@ -48,7 +48,7 @@ VERDOT_SCRIPTS=godot/addons/verdot/holyland
     exit 1
 }
 copy_tracked "$ROOT/third_party/verdot" "$SRC/third_party/verdot" "$VERDOT_SCRIPTS/api" "$VERDOT_SCRIPTS/content" \
-    ":(glob)$(dirname "$VERDOT_SCRIPTS")/story/*.gd"
+    ":(glob)$(dirname "$VERDOT_SCRIPTS")/story/*.gd" sound
 
 if [ -n "${VERDOT_SYSTEM:-}" ]; then
     echo "==> libverdot for $VERDOT_SYSTEM"
