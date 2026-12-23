@@ -1,0 +1,3 @@
+{"id":"talk","name":"Talk","version":"1","game":"holyland","script":"scripts/main.gd",
+ "settings":[{"key":"many","label":"Many","type":"number","min":0,"max":9,"default":3}],
+ "keys":[{"key":"wave","label":"Wave","default":"key:B"}]}

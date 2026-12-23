@@ -197,10 +197,15 @@ index 0594b38176e84720f45364fd6332ff2ec1cbb15c..9470c904a1c3df7420174345cc4f00a8
 +GameDefinition *const weapon_name_defs = item_name_defs + 150;
 +GameDefinition *const worn_name_defs = item_name_defs + 220;
 diff --git a/src/game/item/map_item.c b/src/game/item/map_item.c
-index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40adba576490 100644
+index 2ee95737a736c28f019ae010355d1f3e29f4f7df..8d92f02d9406c2eb61d3556454e3d917ba9462b4 100644
 --- a/src/game/item/map_item.c
 +++ b/src/game/item/map_item.c
-@@ -8,6 +8,10 @@
+@@ -1,3 +1,4 @@
++#include "verdot_game.h" /* PC: mods' scripts */
+ #include "model/model.h"
+ #include "player/player.h"
+ #include "core/game.h"
+@@ -8,6 +9,10 @@
  #include "ui/message.h"
  #include "input/pad.h"
  #include "map_object/map_object.h"
@@ -211,7 +216,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  
  void MapItem_ClearMap(int);
  s32 MapItem_Drop(s32, s32, s32, f32 *, f32, f32 *, f32 *, f32 *, u32);
-@@ -32,7 +36,7 @@ ItemNode *MapItem_Unlink(ItemNode *);
+@@ -32,7 +37,7 @@ ItemNode *MapItem_Unlink(ItemNode *);
  void Vector_Add(void *, void *, void *);
  int MapItem_GetFixedIndex(int, int);
  void Vector_Copy(void *, void *);
@@ -220,7 +225,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  int Collision_FindFloorBelow(f32, void *);
  float Angle_Wrap(float);
  int MapItem_UniqueNotCarried(int);
-@@ -47,6 +51,7 @@ void ModelMatrix_Build(ModelInstance *, Vector4 *, Vector4 *, f32 *);
+@@ -47,6 +52,7 @@ void ModelMatrix_Build(ModelInstance *, Vector4 *, Vector4 *, f32 *);
  void ModelMatrix_BuildPartLocal(ModelInstance *, ModelPart *, ModelPart *);
  void ModelTexture_SendForModel(void *);
  void Model_DrawPosedDepthByPart(ModelInstance *);
@@ -228,7 +233,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  void GsDraw_ClearDepth(void);
  void sceVu0CopyMatrix(void *, void *);
  void sceVu0RotMatrixX(float *, float *, float);
-@@ -63,9 +68,9 @@ void Vector_Subtract(void *, void *, void *);
+@@ -63,9 +69,9 @@ void Vector_Subtract(void *, void *, void *);
  int Angle_EaseToward(float, float *, int);
  int Player_CannotCarryItem(int);
  void Player_AddItem(int);
@@ -240,7 +245,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  extern s32 item_drop_counter;
  extern ItemNode *lying_items;            /* the items lying in the maps, a list */
  extern ItemNode *pickup_item;            /* the one being picked up */
-@@ -82,7 +87,7 @@ extern int current_map_slot;
+@@ -82,7 +88,7 @@ extern int current_map_slot;
  extern u8 map_item_pickup_counts[0x80][0x40];
  extern const Vector4Arg enemy_drop_scale;
  extern MapLoadState map_load_state;
@@ -249,7 +254,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  extern MapDrawState map_draw_state;
  extern f32 identity_matrix[16];
  extern GameStatus game_status;
-@@ -91,8 +96,9 @@ extern EventRunner view_ray_status;
+@@ -91,8 +97,9 @@ extern EventRunner view_ray_status;
  extern f32 pickup_view_pitch;
  extern int pickup_move_frames;
  extern int pickup_frames_left;
@@ -261,7 +266,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  extern u8 item_counts[];
  extern u8 trade_stock_1[];
  extern u8 trade_stock_2[];
-@@ -109,9 +115,12 @@ static ItemNode object_items[2][32];          /* 0x5807C0 the items the player m
+@@ -109,9 +116,12 @@ static ItemNode object_items[2][32];          /* 0x5807C0 the items the player m
  static ModelInstance fixed_item_models[2][64];     /* 0x5816C0 the models of the fixed items */
  static ModelInstance dropped_item_models[2][16];     /* 0x58F6C0 the models of the dropped items */
  static ModelInstance object_item_models[2][32];     /* 0x592EC0 the models of the pickup items */
@@ -277,7 +282,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  static s8 fixed_item_by_id[2][0x100];             /* 0x5B5EC0 the node of each item slot, -1 for none */
  static f32 pickup_start_position[4];                   /* 0x5B60C0 where the item being picked up is */
  static f32 pickup_start_rotation[4];                   /* 0x5B60D0 its rotation */
-@@ -133,7 +142,7 @@ void MapItem_Init(void) {
+@@ -133,7 +143,7 @@ void MapItem_Init(void) {
      MapItem_ClearMap(0);
      MapItem_ClearMap(1);
      def = (LevelDef *)item_name_defs;
@@ -286,7 +291,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
          if (def->state == 0) {
              def->state = 1;
          }
-@@ -156,7 +165,6 @@ void MapItem_InitMap(int map) {
+@@ -156,7 +166,6 @@ void MapItem_InitMap(int map) {
      MapHeader *header;
      MapItemDef *def;
      ItemNode *node;
@@ -294,7 +299,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      ItemModelSource *source;
      DroppedItemRecord *record;
      s32 count;
-@@ -177,8 +185,7 @@ void MapItem_InitMap(int map) {
+@@ -177,8 +186,7 @@ void MapItem_InitMap(int map) {
      node = fixed_items[map];
      for (i = 0; i < count; i++, def++, node++) {
          fixed_item_by_id[map][def->slot_id] = i;
@@ -304,7 +309,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
          if (source != NULL) {
              ITEM_NODE_BITS(node)->map = map;
              node->def = def;
-@@ -192,7 +199,7 @@ void MapItem_InitMap(int map) {
+@@ -192,7 +200,7 @@ void MapItem_InitMap(int map) {
              Model_SetTextureBase((char *)node->model, 0x3B40, 0x3EC0);
              Model_SetVertexColour(node->model, 0xFF, 0xFF, 0xFF, -1);
              node->model->draw = (void (*)(ModelInstance *))MapItem_PrepareDraw;
@@ -313,7 +318,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
              node->model->texture_slot = 2;
              TextureTable_SetBasePointers(source->texture, 0x3B40, 0x3EC0);
          }
-@@ -313,7 +320,8 @@ int MapItem_PlaceFixed(int map, int index) {
+@@ -313,7 +321,8 @@ int MapItem_PlaceFixed(int map, int index) {
      Vector_Copy(&node->model->position, &node->def->position);
      Vector_Copy(&node->model->rotation, &node->def->rotation);
      Vector_Copy(&node->model->scale_x, &node->def->scale);
@@ -323,7 +328,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  }
  
  /* Puts the fixed item with this id of a map in place (MapItem_PlaceFixed). */
-@@ -337,7 +345,7 @@ s32 MapItem_DropFromEnemy(Entity *entity) {
+@@ -337,7 +346,7 @@ s32 MapItem_DropFromEnemy(Entity *entity) {
      memset(rotation, 0, sizeof(rotation));
      rotation[3] = 1.0f;
      scale = enemy_drop_scale;
@@ -332,7 +337,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
          // match: the low 16 bits of the 64-bit field, copied before the test
          item = value = *(u16 *)&entity->spawn_info->spawn_flags;
          if (value == 0xFFFF) {
-@@ -405,7 +413,7 @@ s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f3
+@@ -405,7 +414,7 @@ s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f3
      if (!MapItem_UniqueNotDropped(item)) {
          return FALSE;
      }
@@ -341,7 +346,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      if (source == NULL) {
          return FALSE;
      }
-@@ -452,7 +460,7 @@ s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f3
+@@ -452,7 +461,7 @@ s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f3
      Model_SetTextureBase((char *)node->model, 0x3B40, 0x3EC0);
      Model_SetVertexColour(node->model, 0xFF, 0xFF, 0xFF, -1);
      node->model->texture_slot = 2;
@@ -350,7 +355,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      TextureTable_SetBasePointers(source->texture, 0x3B40, 0x3EC0);
      if (order == 0xFFFFFFFF) {
          order = item_drop_counter++;
-@@ -470,7 +478,7 @@ s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f3
+@@ -470,7 +479,7 @@ s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f3
      node->record->priority = priority;
      node->record->used = TRUE;
      node->record->order = order;
@@ -359,7 +364,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      return TRUE;
  }
  
-@@ -505,14 +513,14 @@ ItemNode *MapItem_PutOutForObject(int map, int item, void *position, void *rotat
+@@ -505,14 +514,14 @@ ItemNode *MapItem_PutOutForObject(int map, int item, void *position, void *rotat
      if (i >= 32) {
          return NULL;
      }
@@ -376,7 +381,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      node->model = model;
      Vector_Copy(&model->position, position);
      Vector_Copy(&node->model->rotation, rotation);
-@@ -523,18 +531,18 @@ ItemNode *MapItem_PutOutForObject(int map, int item, void *position, void *rotat
+@@ -523,18 +532,18 @@ ItemNode *MapItem_PutOutForObject(int map, int item, void *position, void *rotat
      Model_SetTextureBase((char *)node->model, 0x3B40, 0x3EC0);
      Model_SetVertexColour(node->model, 0xFF, 0xFF, 0xFF, -1);
      node->model->texture_slot = 2;
@@ -399,7 +404,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
              return node;
          }
      }
-@@ -601,11 +609,13 @@ void MapItem_DrawAll(int with_picked) {
+@@ -601,11 +610,13 @@ void MapItem_DrawAll(int with_picked) {
          for (i = 0; i < count; i++, part++) {
              ModelMatrix_BuildPartLocal(node->model, part, part);
          }
@@ -415,7 +420,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      }
  }
  
-@@ -654,11 +664,13 @@ void MapItem_DrawPicked(int hidden) {
+@@ -654,11 +665,13 @@ void MapItem_DrawPicked(int hidden) {
          sceVu0RotMatrixY((f32 *)part, (f32 *)part, wrap_angle(turn[1]));
          sceVu0TransMatrix((f32 *)part, (f32 *)part, offset);
      }
@@ -431,7 +436,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      GsDraw_QueueFlush();
  }
  
-@@ -690,7 +702,7 @@ int MapItem_IsPickable(ItemNode *node) {
+@@ -690,7 +703,7 @@ int MapItem_IsPickable(ItemNode *node) {
      if ((head != node) && (node->prev == 0) && (node->next == 0)) {
          return 0;
      }
@@ -440,7 +445,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      result = 1;
      if (object != 0) {
          result = MAP_OBJECT_DEF_KIND(object->definition) != 4;
-@@ -748,7 +760,7 @@ void MapItem_PickupAim(void) {
+@@ -748,7 +761,7 @@ void MapItem_PickupAim(void) {
      pickup_target_position[3] = 0.0f;
      pickup_view_pitch = atan2f(view_ray_status.view_origin[1] - pickup_target_position[1], 150.0f);
      Vector_Subtract(delta, pickup_target_position, pickup_start_position);
@@ -449,7 +454,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      if (distance < 75.0f) {
          Vector_Scale(pickup_velocity, delta, 1.0f / distance);
          Vector_Scale(pickup_velocity, pickup_velocity, 5.0f);
-@@ -797,7 +809,13 @@ void MapItem_PickupHold(void) {
+@@ -797,7 +810,13 @@ void MapItem_PickupHold(void) {
              pickup_step++;
              return;
          }
@@ -464,7 +469,11 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      } else if (!(pad_pressed[0] & PAD_CIRCLE) || pickup_no_put_back != 0) {
          return;
      }
-@@ -819,7 +837,7 @@ void MapItem_PickupTake(void) {
+@@ -816,10 +835,11 @@ void MapItem_PickupTake(void) {
+         return;
+     }
+     Player_AddItem((s16)node->item);
++    Verdot_ItemPickedUp((s16)node->item); /* PC: mods' scripts */
      if (node->def != NULL && node->def->required_flag != 0) {
          map_item_pickup_counts[map_slots[node->flags & 1].tag][node->index]++;
      } else if (node->map_object != 0) {
@@ -473,7 +482,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      } else if (node->record != NULL) {
          memset(node->record, 0, sizeof(DroppedItemRecord));
      }
-@@ -845,7 +863,7 @@ void MapItem_PickupPutBack(void) {
+@@ -845,7 +865,7 @@ void MapItem_PickupPutBack(void) {
      }
      Vector_Copy(&pickup_item->model->position, pickup_start_position);
      Vector_Copy(&pickup_item->model->rotation, pickup_start_rotation);
@@ -482,7 +491,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      if (object != NULL && (object->state_flags & MAP_OBJECT_IN_USE) && object->definition->kind == 3) {
          MapItem_Unlink(pickup_item);
      }
-@@ -863,6 +881,7 @@ void MapItem_ClearMap(int map) {
+@@ -863,6 +883,7 @@ void MapItem_ClearMap(int map) {
      map_item_defs[map] = NULL;
      map_item_model_kinds[map] = NULL;
      memset(item_model_sources[map], 0, sizeof(item_model_sources[0]));
@@ -490,7 +499,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
      memset(fixed_items[map], 0, sizeof(fixed_items[0]));
      memset(dropped_items[map], 0, sizeof(dropped_items[0]));
      memset(object_items[map], 0, sizeof(object_items[0]));
-@@ -888,22 +907,24 @@ void *MapItem_FindModelSource(int slot, int key) {
+@@ -888,22 +909,24 @@ void *MapItem_FindModelSource(int slot, int key) {
              return NULL;
          }
          if (value == key) {
@@ -520,7 +529,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
  }
  
  /* Takes an item off the list of items lying about, frees its object and drop record links, and returns
-@@ -947,7 +968,7 @@ int MapItem_GetFixedIndex(int slot, int object_id) {
+@@ -947,7 +970,7 @@ int MapItem_GetFixedIndex(int slot, int object_id) {
  /* Returns FALSE when the player carries the item and it is one of a kind (equipment, or ItemCommonDef.flags
     bit 1). */
  int MapItem_UniqueNotCarried(int item) {
@@ -529,7 +538,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
          return 0;
      }
      return 1;
-@@ -955,19 +976,19 @@ int MapItem_UniqueNotCarried(int item) {
+@@ -955,19 +978,19 @@ int MapItem_UniqueNotCarried(int item) {
  
  /* Returns FALSE when one of the five tables after item_counts holds the item and it is one of a kind. */
  int MapItem_UniqueNotInTradeStock(int item) {
@@ -554,7 +563,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..875c3ebe2c9a74aa02568c33c62a40ad
          return FALSE;
      }
      return TRUE;
-@@ -983,9 +1004,9 @@ int MapItem_UniqueNotDropped(int item) {
+@@ -983,9 +1006,9 @@ int MapItem_UniqueNotDropped(int item) {
  
      common = item_common_defs + item;
      for (i = 0; i < 0x80; i++) {

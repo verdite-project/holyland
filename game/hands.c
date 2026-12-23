@@ -220,6 +220,18 @@ static void spell_put_in_hand(int spell) {
     charge_weapon_magic(player_state.weapon);
 }
 
+void Hands_HoldWeapon(int weapon) {
+    weapon_put_in_hand(weapon);
+}
+
+int Hands_HoldSpell(int spell) {
+    if (!spell_kept(spell)) {
+        return 0;
+    }
+    spell_put_in_hand(spell);
+    return 1;
+}
+
 static int hotkey_held(void) {
     if (player_state.shortcut_type == HOTKEY_SPELL) {
         return HOTKEY_VALUE(HOTKEY_SPELL, player_state.shortcut);

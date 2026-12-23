@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""The mods' scripts in the game itself (docs/port/MODS.md), headless: the mods of tests/scripts and the example with a script,
+played by the .pads beside them, and what they have to log.
+
+    tools/scripts_test.py [--exe out/linux-clang/kf4] [--disc ISO] [--keep DIR]
+
+The disc comes from --disc or KF4_DISC. Exits 77 (skipped) when libverdot is not beside the program. Under a minute.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parent.parent
+TESTS = ROOT / "tests" / "scripts"
+
+
+class Run(NamedTuple):
+    frames: int  # vblanks to play
+    mods: dict   # those that are on, with their settings
+    shown: list  # what the log has to show, in order
+
+
+# by the name of the .pad
+RUNS = {
+    "talk": Run(2700, {"talk": {}}, [r"test: loaded", r"ok: heading", r"ok: no such script", r"ok: the third choice", r"test: said"]),
+    "errand": Run(3300, {"errand": {"wanted": 1}, "to_the_old_man": {}},
+                  [r"took the errand, gold 0", r"test: paid 300"]),
+    "asks": Run(3700, {"asks": {}}, [
+        r"test: map 99", r"entering true, no map 900 true", r"player hit for 2 by an enemy false", r"test: map 2,",
+        r"weapon true", r"held true 1", r"using true", r"about to use 6, used up true", r"used 6, have 2, hp 150",
+        r"68 objects, 2 signs, open false", r"appeared kind 0", r"hurting by_weapon true magic ''", r"hit for 1$",
+        r"hit for 90", r"killed 9", r"casting 1 for 5 of 90", r"cast 1, mp 83", r"warping true", r"map 0, heading 0",
+        r"appeared kind 107", r"used a person 107 who talks true", r"they were told 1", r"used a person 107 who talks true"]),
+}
+
+
+def play(exe, disc, name, keep):
+    run, data = RUNS[name], Path(keep) / name
+    mods = data / "mods"
+    mods.mkdir(parents=True, exist_ok=True)
+    for mod in run.mods:
+        source = TESTS / mod if (TESTS / mod).is_dir() else ROOT / "modding" / "examples" / mod
+        shutil.copytree(source, mods / mod, dirs_exist_ok=True)
+    (data / "settings.json").write_text(json.dumps({"mod_list": {
+        mod: {"on": True, "settings": settings} for mod, settings in run.mods.items()}}))
+    done = subprocess.run(
+        [exe, "--disc", disc, "--fast", "--headless", "--frames", str(run.frames), "--clock", "2026-01-01T12:00:00", "--saves",
+         "none", "--no-audio", "--mods", mods, "--input", TESTS / f"{name}.pad"],
+        cwd=exe.parent, env=os.environ | {"KF4_READ_SETTINGS": "1", "KF4_DATA_DIR": str(data)}, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, errors="replace", timeout=300)
+    (data / "log.txt").write_text(done.stdout)
+    return done
+
+
+def problems_of(done, wanted):
+    lines = [line for line in done.stdout.splitlines() if line.startswith("[verdot]")]
+    found = [f"it ended with {done.returncode}"] if done.returncode else []
+    found += [line for line in lines if "FAILED" in line or re.search(r"\.gd:\d+", line)]
+    at = 0
+    for line in wanted:
+        after = next((i for i in range(at, len(lines)) if re.search(line, lines[i])), None)
+        if after is None:
+            found.append(f"no line has {line}" + (", or not in its turn" if any(re.search(line, x) for x in lines) else ""))
+        else:
+            at = after + 1
+    return found
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--exe", type=Path, default=ROOT / "out" / "linux-clang" / "kf4")
+    parser.add_argument("--disc", default=os.environ.get("KF4_DISC"))
+    parser.add_argument("--keep", help="a folder for the logs (default: thrown away)")
+    args = parser.parse_args()
+    if not args.disc:
+        sys.exit("scripts_test: give --disc, or set KF4_DISC")
+    exe = args.exe.resolve()
+    if not any(exe.parent.rglob("*verdot*.so")) and not any(exe.parent.rglob("*verdot*.dll")):
+        print("scripts_test: no libverdot beside the program")
+        return 77
+    failed = False
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(2) as pool:
+        runs = {name: pool.submit(play, exe, args.disc, name, args.keep or folder) for name in RUNS}
+        for name, run in runs.items():
+            found = problems_of(run.result(), RUNS[name].shown)
+            failed |= bool(found)
+            print(f"{'FAIL' if found else 'ok  '} {name}", *found, sep="\n     " if found else "")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

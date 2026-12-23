@@ -33,6 +33,7 @@ extern "C" {
 #include "port/player_ui.h"
 #include "port/settings.h"
 }
+#include "mod_choices.hpp"
 #include "scripts_project.hpp"
 
 namespace fs = std::filesystem;
@@ -89,7 +90,7 @@ Godot godot;
 PortFiber *godot_fiber, *caller;
 std::function<void()> job;
 bool in_scripts;       // on the Godot fiber now: an event the scripts cause is not told to them
-bool loaded_pending;   // LOADED is told at the next frame, when the game is whole again
+bool loaded_pending;   // LOADED is told once the player is in play, when the game is whole again: before the map and the frame are
 bool watching;         // --verdot-watch
 std::vector<port::verdot::ModFolder> script_mods;
 fs::path run_folder, api_folder;
@@ -221,7 +222,7 @@ PortVerdotValue text_value(const char *text) {
     return value;
 }
 
-// ---- What the scripts may ask: the program's own, then the game's (port_verdot_game_functions) ----------------
+// ---- What the scripts may ask: the program's own, then the game's (port_verdot_function_tables) ----------------
 const char *ask_log(const PortVerdotValue *args, int count, PortVerdotValue *) {
     if (count != 1 || args[0].type != PORT_VERDOT_TEXT) {
         return "log takes a text";
@@ -293,9 +294,16 @@ const PortVerdotFunction *function_named(const std::string &name) {
             return &f;
         }
     }
-    for (const PortVerdotFunction *f = port_verdot_game_functions; f->name != nullptr; f++) {
-        if (name == f->name) {
-            return f;
+    for (const PortVerdotFunction &f : port::verdot::kChoiceFunctions) {
+        if (name == f.name) {
+            return &f;
+        }
+    }
+    for (const PortVerdotFunction *const *table = port_verdot_function_tables; *table != nullptr; table++) {
+        for (const PortVerdotFunction *f = *table; f->name != nullptr; f++) {
+            if (name == f->name) {
+                return f;
+            }
         }
     }
     return nullptr;
@@ -587,6 +595,38 @@ void look_for_changes() {
     on_godot_fiber([] { call_loop_only("reload", {}); });
 }
 
+// (the Godot fiber) scripts_main.gd's event(); its answer when that is a whole number, else `otherwise`
+int64_t tell_event(PortVerdotEvent event, const int64_t *args, int count, int64_t otherwise) {
+    std::vector<Variant> values = {from_int(event)};
+    for (int i = 0; i < count; i++) {
+        values.push_back(from_int(args[i]));
+    }
+    Variant result = call_loop("event", values);
+    std::string text;
+    PortVerdotValue answer = value_of(&result, text);
+    godot.destroy_variant(&result);
+    for (Variant &v : values) {
+        godot.destroy_variant(&v);
+    }
+    return answer.type == PORT_VERDOT_INT ? answer.number : otherwise;
+}
+
+// (the Godot fiber) the mods' keys pressed since the last frame
+void tell_key_presses() {
+    port::verdot::take_key_presses(script_mods, [](const std::string &mod, const std::string &key) {
+        call_loop_only("key_pressed", {from_text(mod), from_text(key)});
+    });
+}
+
+// (the Godot fiber) a frame of Godot's own: its deferred calls
+void step_godot() {
+    Variant instance, ignored;
+    GDExtensionCallError error{};
+    godot.from_type(GDEXTENSION_VARIANT_TYPE_OBJECT)(&instance, static_cast<void *>(&godot.instance));
+    godot.call(&instance, name_of("iteration"), nullptr, 0, &ignored, &error);
+    godot.destroy_variant(&ignored);
+}
+
 } // namespace
 
 extern "C" {
@@ -655,30 +695,31 @@ int port_verdot_start(void) {
 }
 
 void port_verdot_event(PortVerdotEvent event, const int64_t *args, int count) {
+    port_verdot_ask(event, args, count, 0);
+}
+
+int64_t port_verdot_ask(PortVerdotEvent event, const int64_t *args, int count, int64_t otherwise) {
     if (godot.instance == nullptr || in_scripts || event < 0 || event >= PORT_VERDOT_EVENT_COUNT || count > kEventArgs) {
-        return;
+        return otherwise;
     }
     if (event == PORT_VERDOT_FRAME) {
         look_for_changes();
     }
-    on_godot_fiber([event, args, count] {
-        if (event == PORT_VERDOT_FRAME && loaded_pending) {
+    int64_t answer = otherwise;
+    on_godot_fiber([event, args, count, &answer] {
+        if (loaded_pending && (event == PORT_VERDOT_FRAME || event == PORT_VERDOT_MAP_ENTERED)) { // (the first told in play)
             loaded_pending = false;
-            call_loop_only("event", {from_int(PORT_VERDOT_LOADED)});
+            tell_event(PORT_VERDOT_LOADED, nullptr, 0, 0);
         }
-        std::vector<Variant> values = {from_int(event)};
-        for (int i = 0; i < count; i++) {
-            values.push_back(from_int(args[i]));
-        }
-        call_loop_only("event", std::move(values));
         if (event == PORT_VERDOT_FRAME) {
-            Variant instance, ignored;
-            GDExtensionCallError error{};
-            godot.from_type(GDEXTENSION_VARIANT_TYPE_OBJECT)(&instance, static_cast<void *>(&godot.instance));
-            godot.call(&instance, name_of("iteration"), nullptr, 0, &ignored, &error);
-            godot.destroy_variant(&ignored);
+            tell_key_presses();
+        }
+        answer = tell_event(event, args, count, answer);
+        if (event == PORT_VERDOT_FRAME) {
+            step_godot();
         }
     });
+    return answer;
 }
 
 char *port_verdot_save_json(void) {

@@ -1,0 +1,74 @@
+# Mods' scripts
+
+A mod's scripts are GDScript, run by Godot's own engine (`libverdot`, beside the program), which is loaded only when a mod
+that is on has a script. [Verdot](https://github.com/verdite-project/verdot) makes them; any text editor does too. Each extends one of
+the classes in `verdot/addons/verdot/holyland/api`, whose comments say what each function does:
+
+| Given to | Where | Extends |
+| --- | --- | --- |
+| the whole mod | `script` in `mod.json` | `HolylandModBehavior` |
+| an item | its `behaviour` | `HolylandItemBehavior`, or `HolylandWeaponBehavior`, `HolylandWornBehavior` |
+| one of the player's magics | its `behaviour` | `HolylandMagicBehavior` |
+| a kind of creature | its `behaviour` | `HolylandCreatureBehavior` |
+| an object of a map | its `behaviour` | `HolylandObjectBehavior` |
+
+`game`, `player` and `save` are there in all of them; `save` is the mod's own dictionary, kept in the player's saves.
+[`modding/examples/errand`](../../modding/examples/errand) is a whole mod in one script: the old man of the Village Ruins asks for
+monsters to be killed, counts them and pays.
+
+## Told, and asked
+
+Most functions a script has are told what happened: `on_enemy_killed`, `on_item_picked_up`, `on_map_entered`. Some are asked first, and
+what they change is what the game does:
+
+| Function | What it may change |
+| --- | --- |
+| `on_enemy_hurting`, `on_player_hurting`, a creature's `on_hurting` | `hit.damage`; 0 is no blow |
+| `on_magic_casting`, a magic's `on_casting` | `cast.cost`, the MP; `cast.refused` |
+| `on_item_using`, an item's `on_using` | `use.used_up`; `use.refused` |
+| `on_enemy_used`, a creature's `on_used` | `talk.game_talks`: whether the game's own words are said |
+| `on_object_used`, an object's `game_uses` | whether the game does what the object does: a door may stay shut |
+
+Every mod that is on is asked, in the mods' order, each given what the one before it left. An answer has to be there when the function
+returns: what it does after an `await` comes too late. What a script does itself (`enemy.hurt`, `player.use`) does not ask or tell the
+script that is running.
+
+## Talking
+
+```gdscript
+func on_enemy_used(talk: HolylandTalk) -> void:
+	talk.game_talks = false
+	if await game.choose("Will you go on?", ["Yes", "No"]) == 0:
+		await game.say("Then go.")
+```
+
+- The words are in the game's message box, broken into lines and pages there; `\n` is a new line. The world holds still meanwhile, and
+  so do `on_frame` and `game.wait`.
+- `choose` gives the choice's place from 0, or -1 when it was closed with Circle or the game was loaded. Up to four choices are seen
+  at once, the others by going down.
+- `show_text("count", "3 left", Vector2(0.5, 0.05))` keeps a line on the picture during play, "" takes it away. They are gone when a
+  game is begun or loaded: show them again in `on_loaded`.
+- The letters are those of the game's font.
+
+## The game's story and places
+
+- `story_flag`, `story_value` and `map_flag` are the game's own (what has been done, which door was opened), and are kept in the
+  player's saves: what a mod sets there stays when it is turned off. A mod's own progress goes in `save`.
+- `game.warp(map, place, heading)` and `game.enter(map)` take the player to a map; `run_script` starts one of the map's own
+  scripts; `open_trade`, `open_smith` and `open_save` open the game's menus.
+- Places are metres, `y` up, as in Verdot's maps; headings are degrees, 0 to -Z.
+
+## When one goes wrong
+
+The game waits while a script runs. One that runs for 2 seconds is stopped, and one with 5 errors is off until the next start; the log
+has every error, with its line. A mod's code can do what any program can: turn on only mods from people you trust.
+
+## How it works
+
+`port/include/port/verdot.h` is the interface. `port/verdot/` runs Godot; `game/verdot_*.c` have the functions scripts call, a table a
+file (`port_verdot_function_tables`), and `game/verdot_game.c` tells and asks what happens, from one line in each place of the game's
+code it happens in. A new function is a row in a table and a function in the api; a new event is a number in `verdot.h`.
+
+- `verdot_pages_test`: the lines and pages of a talk.
+- `tools/scripts_test.py --disc ISO`: the mods of `tests/scripts` and the example in the game itself. Not among the ctest tests, as it
+  needs the disc.

@@ -139,6 +139,8 @@ anything else the font lacks is drawn as `?` (the log counts them).
 The rebuilt `font.txc` must fit the game's room for it, 0x5FC00 bytes (from 0x1A0400 to the end of the 2 MB menu
 heap); the US file takes 0x29994. The log says when it does not, and the messages are then left out.
 
+Scripts, in GDScript: [MOD_SCRIPTS.md](MOD_SCRIPTS.md).
+
 ## How it works
 
 `port/platform/mods.c` reads the mods after `port_disc_open`. `files/` entries go straight to

@@ -49,23 +49,43 @@ typedef enum {
     PORT_VERDOT_MAP_ENTERED,  /* (map) */
     PORT_VERDOT_ITEM_USED,    /* the player used a carried item: (item) */
     PORT_VERDOT_WEAPON_HIT,   /* the player's weapon hurt an enemy: (item, enemy, damage, killed) */
-    PORT_VERDOT_PLAYER_HIT,   /* the player was hurt: (damage); each worn item's behaviour and the mods' */
-    PORT_VERDOT_CREATURE_APPEARED, /* one of a kind with a behaviour came into play: (kind, enemy) */
+    PORT_VERDOT_PLAYER_HIT,   /* the player was hurt: (damage, the enemy who did it, -1: none known); each worn item's
+                                 behaviour and the mods' */
+    PORT_VERDOT_CREATURE_APPEARED, /* an enemy or one of the game's people came into play: (kind, enemy) */
     PORT_VERDOT_CREATURE_GONE,     /* and left it, dead and cleared or its map left: (enemy) */
     PORT_VERDOT_ENEMY_HURT,        /* an enemy lost HP to anything: (enemy, damage, killed, by the player's weapon) */
     PORT_VERDOT_MAGIC_CAST,        /* the player cast magic, a spell or a weapon's: (its row of param/magic.prm) */
     PORT_VERDOT_MAGIC_HIT,         /* the player's magic hurt an enemy: (row, enemy, damage, killed); before ENEMY_HURT */
-    PORT_VERDOT_OBJECT_USED,       /* the player used a map object with a behaviour (the use button at it): (object) */
+    PORT_VERDOT_OBJECT_USED,       /* the player uses a map object (the use button at it): (object); asked: whether the
+                                      game does what it does with it too, 1 or 0 */
     PORT_VERDOT_OBJECT_SIGNALLED,  /* the game signalled it (a switch, a trigger, a map script): (object, signal) */
     PORT_VERDOT_OBJECT_STRUCK,     /* the player's weapon or magic struck it: (object, the magic's row, -1: the weapon) */
     PORT_VERDOT_CREATURE_THINK,    /* one of a kind whose script thinks is free to act, this frame: (enemy)
                                       (game/verdot_creature.h) */
+    /* Asked before the game does it (port_verdot_ask): the answer is what it does */
+    PORT_VERDOT_ENEMY_HURTING,     /* the player's weapon or magic is about to hurt an enemy: (enemy, damage, by the
+                                      weapon, the magic's row or -1); the damage */
+    PORT_VERDOT_PLAYER_HURTING,    /* the player is about to be hurt: (damage, the enemy or -1); the damage */
+    PORT_VERDOT_MAGIC_CASTING,     /* the player is about to cast: (row, MP it takes); the MP, below 0: not cast */
+    PORT_VERDOT_ITEM_USING,        /* the player is about to use a carried item: (item, 1 when the game uses it up);
+                                      a PortVerdotUse */
+    PORT_VERDOT_ENEMY_USED,        /* the player uses an enemy or one of the game's people: (enemy, 1 when it has words
+                                      of the game's); whether it says them, 1 or 0 */
+    PORT_VERDOT_ITEM_PICKED_UP,    /* the player picked up an item lying about or in a chest: (item) */
+    PORT_VERDOT_TALK_ANSWERED,     /* a mod's talk was closed (game/verdot_talk.h): (the choice from 0, -1 none) */
+    PORT_VERDOT_CREATURE_DIED,     /* an enemy has no HP left and no blow was told that took them, as one of a script's or
+                                      the game's: (enemy), before CREATURE_GONE */
     PORT_VERDOT_EVENT_COUNT
 } PortVerdotEvent;
 
 /* Tells the scripts; nothing when none run. args as the event's line above says (enemy: port_verdot_enemy_handle's;
    object: its map * PORT_MODS_OBJECT_ROWS + its row, port/mods.h). */
 void port_verdot_event(PortVerdotEvent event, const int64_t *args, int count);
+
+typedef enum { PORT_VERDOT_USE_KEPT, PORT_VERDOT_USE_USED_UP, PORT_VERDOT_USE_REFUSED } PortVerdotUse;
+
+/* The same for one the scripts may answer: the last mod's answer, `otherwise` when no scripts run or none changes it */
+int64_t port_verdot_ask(PortVerdotEvent event, const int64_t *args, int count, int64_t otherwise);
 
 /* ---- The game's side: what the scripts may ask of it --------------------------------------------------------- */
 
@@ -93,8 +113,9 @@ typedef struct {
     const char *(*call)(const PortVerdotValue *args, int count, PortVerdotValue *result);
 } PortVerdotFunction;
 
-/* The game's functions for scripts (game/verdot_game.c): a table ending in {NULL, NULL} */
-extern const PortVerdotFunction port_verdot_game_functions[];
+/* The game's functions for scripts, a table for each part of it (game/verdot_*.c); a table ends in {NULL, NULL}, and the
+   list of tables in NULL */
+extern const PortVerdotFunction *const port_verdot_function_tables[];
 
 /* ---- The program's side --------------------------------------------------------------------------------------- */
 

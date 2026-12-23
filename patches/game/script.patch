@@ -1,5 +1,5 @@
 diff --git a/src/game/script/script.c b/src/game/script/script.c
-index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592eb5fa4058 100644
+index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..a346da5ff0347ff574ef087dc7a7a308e1c85393 100644
 --- a/src/game/script/script.c
 +++ b/src/game/script/script.c
 @@ -15,8 +15,9 @@
@@ -117,16 +117,35 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      return FALSE;
  }
  
-@@ -216,7 +252,7 @@ static int Script_FindFreeCommand(ScriptThread *thread) {
+@@ -216,7 +252,26 @@ static int Script_FindFreeCommand(ScriptThread *thread) {
          script_error_flags[SCRIPT_ERROR_NO_FREE_COMMAND] = 1;
          return 0;
      }
 -    // match: no return here (never reached: the loop only ends with i == 16)
 +    return 0; /* never reached: the loop only ends with i == 16 */
++}
++
++/* PC: whether the map has the script `script_id`: Script_Start does not give back the thread it took when there is none */
++int Script_IsInMap(int script_id) {
++    u32 *cursor = script_top;
++
++    if (cursor == NULL) {
++        return FALSE;
++    }
++    for (;;) {
++        if (*cursor >> 16 == SCRIPT_WORD_LABEL) {
++            int label = *cursor & 0xFFFF;
++
++            if (label == script_id || label == SCRIPT_LABEL_END) {
++                return label == script_id && label != SCRIPT_LABEL_END;
++            }
++        }
++        cursor = Script_SkipWord(cursor);
++    }
  }
  
  /* Steps over one word of a script and its operands; returns where the next word is. */
-@@ -259,6 +295,7 @@ int Script_UpdateAll(void) {
+@@ -259,6 +314,7 @@ int Script_UpdateAll(void) {
      char unused[0x30]; // match: retail reserves 0x30 bytes it never uses
  
      command_count = 0;
@@ -134,7 +153,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      for (i = 0; i < 24; i++) {
          thread = &threads[i];
          if (thread->script_id != 0) {
-@@ -270,6 +307,7 @@ int Script_UpdateAll(void) {
+@@ -270,6 +326,7 @@ int Script_UpdateAll(void) {
              }
          }
      }
@@ -142,7 +161,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      return command_count;
  }
  
-@@ -398,8 +436,8 @@ static int Script_Advance(ScriptThread *thread) {
+@@ -398,8 +455,8 @@ static int Script_Advance(ScriptThread *thread) {
              cursor = Script_EvalSet(thread, cursor);
              break;
          case SCRIPT_WORD_HALT:
@@ -153,7 +172,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
              running = no_wait;
              started = TRUE;
              thread->commands[Script_FindFreeCommand(thread)].active = 4;
-@@ -667,14 +705,168 @@ static void Script_ReadArg(ScriptThread *thread, u32 *source, ScriptArg *result)
+@@ -667,14 +724,168 @@ static void Script_ReadArg(ScriptThread *thread, u32 *source, ScriptArg *result)
      }
  }
  
@@ -323,7 +342,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      switch (type) {
      case 0:
          result->value = *(s8 *)source;
-@@ -765,10 +957,12 @@ static void Script_ReadLocalVar(ScriptArg *result, ScriptThread *thread, u32 cod
+@@ -765,10 +976,12 @@ static void Script_ReadLocalVar(ScriptArg *result, ScriptThread *thread, u32 cod
  /* Writes a game variable: the low byte of `code` picks the block in script_game_var_blocks, the byte above it the
     value's type. */
  static void Script_WriteGameVar(ScriptArg *source, u32 code, int offset) {
@@ -337,7 +356,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      type = code >> 8;
      switch (type) {
      case 0:
-@@ -784,6 +978,11 @@ static void Script_WriteGameVar(ScriptArg *source, u32 code, int offset) {
+@@ -784,6 +997,11 @@ static void Script_WriteGameVar(ScriptArg *source, u32 code, int offset) {
      case SCRIPT_TYPE_FLOAT:
          *(s32 *)dest = source->value;
          break;
@@ -349,7 +368,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      }
  }
  
-@@ -919,6 +1118,7 @@ int Script_StoreResult(ScriptArg *target, int value) {
+@@ -919,6 +1137,7 @@ int Script_StoreResult(ScriptArg *target, int value) {
      default:
          script_error_flags[SCRIPT_ERROR_BAD_INT_TARGET] = 1;
      }
@@ -357,7 +376,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
  }
  
  /* The float form of Script_StoreResult: writes the bits of `value` to the variable `target` names. */
-@@ -1060,10 +1260,10 @@ void ScriptCmd_WaitForever19(void) {
+@@ -1060,10 +1279,10 @@ void ScriptCmd_WaitForever19(void) {
  void ScriptCmd_WaitForever20(void) {
  }
  
@@ -371,10 +390,10 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
  }
  
 diff --git a/src/game/script/script.h b/src/game/script/script.h
-index 8e01e7fb35a0a30bb234e4915cf2f4392274d672..3599107f126bcb0aae8d717e2596780f4b2c1c3c 100644
+index 8e01e7fb35a0a30bb234e4915cf2f4392274d672..44cfd7c1acd2b22fddba2f31bfec348909f886fb 100644
 --- a/src/game/script/script.h
 +++ b/src/game/script/script.h
-@@ -526,13 +526,15 @@ typedef struct {
+@@ -526,13 +526,16 @@ typedef struct {
  } ScriptSetFlagsCommand;
  
  /* Gets the interpreter ready for a map's script (the address as a word). */
@@ -384,6 +403,7 @@ index 8e01e7fb35a0a30bb234e4915cf2f4392274d672..3599107f126bcb0aae8d717e2596780f
  int Script_Start(int script_id, int argument);
  /* TRUE if a thread is running the script. */
  int Script_IsRunning(int script_id);
++int Script_IsInMap(int script_id); /* PC */
  /* Runs the script threads for a frame. */
  int Script_UpdateAll(void);
 +/* PC: the id of a script the game set off in play that is still running (0: none), for quick saves. */

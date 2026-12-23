@@ -17,11 +17,16 @@
 #include "port/verdot.h"
 #include "verdot_creature.h"
 #include "verdot_game.h"
+#include "verdot_player.h"
+#include "verdot_talk.h"
+#include "verdot_text.h"
+#include "verdot_values.h"
+#include "verdot_world.h"
 
 #define POOL_SLOTS 2
 #define POOL_ENTITIES 0x80
 #define ENTITIES (POOL_SLOTS * POOL_ENTITIES)
-#define METRES 0.01f /* a game unit (map_space.gd's METRES); the game's y and z point the other way */
+#define MOST_DAMAGE 0x7FFF /* a script may answer */
 
 extern Entity entity_pool[POOL_SLOTS][POOL_ENTITIES]; /* entity/entity_pools.c */
 extern int current_map_slot;
@@ -118,36 +123,14 @@ static MapObject *object_of(int64_t number) {
     return NULL;
 }
 
-/* An object's number, told only when it has a behaviour: -1 when not */
-static int64_t told_object(const MapObject *object) {
+/* The number of an object with a behaviour: -1 of any other */
+static int64_t scripted_object(const MapObject *object) {
     int64_t number = object != NULL ? object_number(object) : -1;
 
     return number >= 0 && port_mods_object_behaviour((int)number) != NULL ? number : -1;
 }
 
 /* ---- The functions ----------------------------------------------------------------------------------------------- */
-static void put_int(PortVerdotValue *result, int64_t number) {
-    result->type = PORT_VERDOT_INT;
-    result->number = number;
-}
-
-static void put_float(PortVerdotValue *result, double real) {
-    result->type = PORT_VERDOT_FLOAT;
-    result->real = real;
-}
-
-static void put_bool(PortVerdotValue *result, int yes) {
-    result->type = PORT_VERDOT_BOOL;
-    result->number = yes != 0;
-}
-
-static void put_place(PortVerdotValue *result, f32 x, f32 y, f32 z) {
-    result->type = PORT_VERDOT_VECTOR3;
-    result->vector[0] = x * METRES;
-    result->vector[1] = -y * METRES;
-    result->vector[2] = -z * METRES;
-}
-
 static int takes_ints(const PortVerdotValue *args, int count, int wanted) {
     int i;
 
@@ -160,10 +143,6 @@ static int takes_ints(const PortVerdotValue *args, int count, int wanted) {
         }
     }
     return 1;
-}
-
-static int clamp_int(int64_t value, int low, int high) {
-    return value < low ? low : value > high ? high : (int)value;
 }
 
 static const char *player_hp(const PortVerdotValue *args, int count, PortVerdotValue *result) {
@@ -260,11 +239,6 @@ static const char *player_weapon(const PortVerdotValue *args, int count, PortVer
     result->type = PORT_VERDOT_TEXT;
     result->text = Item_IsWeapon(item) && item_counts[item] != 0 ? (name != NULL ? name : number) : "";
     return count == 0 ? NULL : "player_weapon takes nothing";
-}
-
-/* An item named by a script: its number, -1 none */
-static int named_item(const PortVerdotValue *name) {
-    return name->type == PORT_VERDOT_TEXT ? port_content_item_number(name->text) : -1;
 }
 
 static const char *give(const PortVerdotValue *args, int count, PortVerdotValue *result) {
@@ -455,9 +429,7 @@ static const char *enemy_order(const PortVerdotValue *args, int count, PortVerdo
     } else if (kOrders[i].takes == 3 && count == 3 && args[2].type == PORT_VERDOT_TEXT && strcmp(args[2].text, "player") == 0) {
         order.to_player = 1;
     } else if (kOrders[i].takes >= 2 && count == 3 && args[2].type == PORT_VERDOT_VECTOR3) {
-        order.place[0] = args[2].vector[0] / METRES;
-        order.place[1] = -args[2].vector[1] / METRES;
-        order.place[2] = -args[2].vector[2] / METRES;
+        game_place(&args[2], order.place);
     } else if (kOrders[i].takes != 0 || count != 2) {
         return kOrders[i].takes == 1 ? "that order takes a number" : "that order takes a place (Vector3) or \"player\"";
     }
@@ -484,7 +456,7 @@ static const char *enemy_player_distance(const PortVerdotValue *args, int count,
     const Entity *enemy = enemy_asked(args, count, 1, &problem);
 
     if (enemy != NULL) {
-        put_float(result, enemy->distance_to_player * METRES);
+        put_float(result, enemy->distance_to_player * VERDOT_METRES);
     }
     return problem;
 }
@@ -500,7 +472,81 @@ static const char *enemy_sees_player(const PortVerdotValue *args, int count, Por
     return problem;
 }
 
-const PortVerdotFunction port_verdot_game_functions[] = {
+/* "my-mod/bone_lord", or the kind's number for one of the game's own: (enemy) */
+static const char *enemy_kind_name(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    static char number[16];
+    const char *problem, *name;
+    const Entity *enemy = enemy_asked(args, count, 1, &problem);
+
+    if (enemy != NULL) {
+        name = port_content_creature_name(enemy->spawn_info->type_id);
+        snprintf(number, sizeof(number), "%d", enemy->spawn_info->type_id);
+        put_text(result, name != NULL ? name : number);
+    }
+    return problem;
+}
+
+/* Its row in its map's list of them (Entity_InitFromMapSpawns), which Verdot's map shows: (enemy) */
+static const char *enemy_number(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    const char *problem;
+    const Entity *enemy = enemy_asked(args, count, 1, &problem);
+
+    if (enemy != NULL) {
+        put_int(result, place_of(enemy) % POOL_ENTITIES);
+    }
+    return problem;
+}
+
+/* The handles of all alive in play, joined by commas */
+static const char *enemies(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    static char handles[ENTITIES * 11 + 1]; /* (32 bits each) */
+    int place;
+    size_t at = 0;
+
+    (void)args;
+    count_lives();
+    handles[0] = 0;
+    for (place = 0; place < ENTITIES; place++) {
+        const Entity *enemy = &entity_pool[0][0] + place;
+
+        if (present[place] && enemy->hit_points > 0) {
+            at += (size_t)snprintf(handles + at, sizeof(handles) - at, "%s%u", at > 0 ? "," : "", (unsigned)lives[place] << 16 | (unsigned)place);
+        }
+    }
+    put_text(result, handles);
+    return count == 0 ? NULL : "enemies takes nothing";
+}
+
+/* How many objects the map the player is in has, those hidden or used up too */
+static const char *object_count(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    (void)args;
+    put_int(result, map_slots[current_map_slot & 1].loaded ? map_object_counts[current_map_slot & 1] : 0);
+    return count == 0 ? NULL : "object_count takes nothing";
+}
+
+/* MapObjectDefinition.kind: (object) */
+static const char *object_kind(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    const char *problem;
+    const MapObject *object = object_asked(args, count, 1, &problem);
+
+    if (object != NULL) {
+        put_int(result, object->definition->kind);
+    }
+    return problem;
+}
+
+/* Whether a door, chest or lid is open: (object) */
+static const char *object_open(const PortVerdotValue *args, int count, PortVerdotValue *result) {
+    const char *problem;
+    MapObject *object = object_asked(args, count, 1, &problem);
+
+    if (object != NULL) {
+        put_bool(result, MAP_OBJECT_BITS(object)->bit17);
+    }
+    return problem;
+}
+
+static const PortVerdotFunction game_functions[] = {
     {"player_hp", player_hp},
     {"player_max_hp", player_max_hp},
     {"player_mp", player_mp},
@@ -519,7 +565,10 @@ const PortVerdotFunction port_verdot_game_functions[] = {
     {"enemy_set_hp", enemy_set_hp},
     {"enemy_max_hp", enemy_max_hp},
     {"enemy_kind", enemy_kind},
+    {"enemy_kind_name", enemy_kind_name},
     {"enemy_position", enemy_position},
+    {"enemy_number", enemy_number},
+    {"enemies", enemies},
     {"enemy_order", enemy_order},
     {"enemy_busy", enemy_busy},
     {"enemy_player_distance", enemy_player_distance},
@@ -527,28 +576,19 @@ const PortVerdotFunction port_verdot_game_functions[] = {
     {"object_here", object_here},
     {"object_position", object_position},
     {"object_signal", object_signal},
+    {"object_open", object_open},
+    {"object_count", object_count},
+    {"object_kind", object_kind},
     {NULL, NULL},
 };
 
-/* ---- Creatures of kinds with behaviours: told when they come into play and leave it ------------------------------ */
+const PortVerdotFunction *const port_verdot_function_tables[] = {
+    game_functions, verdot_player_functions, verdot_world_functions, verdot_talk_functions, verdot_text_functions, NULL,
+};
+
+/* ---- Enemies and the game's people: told when they come into play and leave it ----------------------------------- */
 static u16 told_life[ENTITIES]; /* the life of each place last told as having come, 0: none told */
-
-static int has_behaviour(const Entity *entity) {
-    return entity->spawn_info != NULL && port_content_creature_behaviour(entity->spawn_info->type_id) != NULL;
-}
-
-static int any_behaviours(void) {
-    static int any = -1; /* (the mods' content does not change once the game starts) */
-    int kind;
-
-    for (kind = 0; any < 0 && kind < port_content_creature_limit(); kind++) {
-        if (port_content_creature_behaviour(kind) != NULL) {
-            any = 1;
-        }
-    }
-    any = any < 0 ? 0 : any;
-    return any;
-}
+static u16 told_dead[ENTITIES]; /* the life whose death Verdot_EnemyHurt told */
 
 static void tell_creatures(void) {
     int place;
@@ -556,11 +596,14 @@ static void tell_creatures(void) {
     count_lives();
     for (place = 0; place < ENTITIES; place++) {
         const Entity *entity = &entity_pool[0][0] + place;
-        int now = present[place] && entity->hit_points > 0 && has_behaviour(entity);
+        int now = present[place] && entity->hit_points > 0 && entity->spawn_info != NULL;
 
         if (told_life[place] != 0 && (!now || told_life[place] != lives[place])) {
             int64_t gone = ((int64_t)told_life[place] << 16) | place;
 
+            if (present[place] && told_life[place] == lives[place] && entity->hit_points == 0 && told_dead[place] != lives[place]) {
+                port_verdot_event(PORT_VERDOT_CREATURE_DIED, &gone, 1);
+            }
             told_life[place] = 0;
             port_verdot_event(PORT_VERDOT_CREATURE_GONE, &gone, 1);
         }
@@ -584,7 +627,8 @@ void Verdot_Poll(void) {
     int64_t map_now;
 
     last_vblank = vblank;
-    if (Quick_WhyNotInPlay() != NULL) {
+    VerdotWorld_Frame();
+    if (VerdotTalk_Frame() || Quick_WhyNotInPlay() != NULL) {
         return;
     }
     map_now = map_slots[current_map_slot & 1].tag;
@@ -592,9 +636,7 @@ void Verdot_Poll(void) {
         last_map = (int)map_now;
         port_verdot_event(PORT_VERDOT_MAP_ENTERED, &map_now, 1);
     }
-    if (any_behaviours()) {
-        tell_creatures();
-    }
+    tell_creatures();
     frames = frames > 30 ? 30 : frames; /* (after a pause or a load, a frame's worth, not the time away) */
     port_verdot_event(PORT_VERDOT_FRAME, &frames, 1);
 }
@@ -609,6 +651,9 @@ void Verdot_EnemyHurt(Entity *enemy, int damage, int by_weapon, int magic) {
     int64_t handle = Verdot_EnemyHandle(enemy);
     int64_t hurt[4];
 
+    if (handle >= 0 && enemy->hit_points == 0) {
+        told_dead[handle & 0xFFFF] = (u16)(handle >> 16);
+    }
     hurt[0] = handle;
     hurt[1] = damage;
     hurt[2] = enemy->hit_points == 0;
@@ -634,23 +679,29 @@ void Verdot_EnemyHurt(Entity *enemy, int damage, int by_weapon, int magic) {
     port_verdot_event(PORT_VERDOT_ENEMY_HURT, hurt, 4);
 }
 
-void Verdot_UsePressed(void) {
+int Verdot_UsePressed(void) {
+    const Entity *enemy = view_ray_status.facing_entity;
     const void *current = view_ray_status.current;
-    int64_t number;
+    int64_t used[2];
 
+    if (enemy != NULL) {
+        int talks = enemy->spawn_info->talk_script_id != 0;
+
+        used[0] = Verdot_EnemyHandle(view_ray_status.facing_entity);
+        used[1] = talks;
+        return used[0] < 0 || port_verdot_ask(PORT_VERDOT_ENEMY_USED, used, 2, talks) != 0 || !talks;
+    }
     if (current < (const void *)map_slot_objects || current >= (const void *)(map_slot_objects + 2)) {
-        return; /* (not a map object: an event, an entity) */
+        return 1; /* (nothing, or an item to pick up) */
     }
-    number = told_object((const MapObject *)current);
-    if (number >= 0) {
-        port_verdot_event(PORT_VERDOT_OBJECT_USED, &number, 1);
-    }
+    used[0] = object_number((const MapObject *)current);
+    return used[0] < 0 || port_verdot_ask(PORT_VERDOT_OBJECT_USED, used, 1, 1) != 0;
 }
 
 void Verdot_ObjectSignalled(MapObject *object, int signal) {
     int64_t args[2];
 
-    args[0] = told_object(object);
+    args[0] = scripted_object(object);
     args[1] = signal;
     if (args[0] >= 0) {
         port_verdot_event(PORT_VERDOT_OBJECT_SIGNALLED, args, 2);
@@ -660,7 +711,7 @@ void Verdot_ObjectSignalled(MapObject *object, int signal) {
 void Verdot_ObjectStruck(MapObject *object, int magic) {
     int64_t args[2];
 
-    args[0] = told_object(object);
+    args[0] = scripted_object(object);
     args[1] = magic;
     if (args[0] >= 0) {
         port_verdot_event(PORT_VERDOT_OBJECT_STRUCK, args, 2);
@@ -673,8 +724,60 @@ void Verdot_MagicCast(int magic) {
     port_verdot_event(PORT_VERDOT_MAGIC_CAST, &arg, 1);
 }
 
-void Verdot_PlayerHit(int damage) {
-    int64_t arg = damage;
+/* Who the blow being dealt to the player is from: set by Verdot_PlayerHurting, for the Verdot_PlayerHit after it */
+static int64_t player_attacker = -1;
 
-    port_verdot_event(PORT_VERDOT_PLAYER_HIT, &arg, 1);
+int Verdot_PlayerHurting(int damage, const void *attacker) {
+    int64_t args[2];
+
+    player_attacker = attacker != NULL ? Verdot_EnemyHandle((Entity *)attacker) : -1;
+    args[0] = damage;
+    args[1] = player_attacker;
+    return damage <= 0 ? damage : clamp_int(port_verdot_ask(PORT_VERDOT_PLAYER_HURTING, args, 2, damage), 0, MOST_DAMAGE);
+}
+
+void Verdot_PlayerHit(int damage) {
+    int64_t args[2];
+
+    args[0] = damage;
+    args[1] = player_attacker;
+    player_attacker = -1;
+    port_verdot_event(PORT_VERDOT_PLAYER_HIT, args, 2);
+}
+
+int Verdot_EnemyHurting(Entity *enemy, int damage, int by_weapon, int magic) {
+    int64_t args[4];
+
+    if (damage <= 0 || (!by_weapon && magic < 0)) {
+        return damage;
+    }
+    args[0] = Verdot_EnemyHandle(enemy);
+    args[1] = damage;
+    args[2] = by_weapon != 0;
+    args[3] = magic;
+    return clamp_int(port_verdot_ask(PORT_VERDOT_ENEMY_HURTING, args, 4, damage), 0, MOST_DAMAGE);
+}
+
+int Verdot_MagicCasting(int magic, int cost) {
+    int64_t args[2];
+
+    args[0] = magic;
+    args[1] = cost;
+    return clamp_int(port_verdot_ask(PORT_VERDOT_MAGIC_CASTING, args, 2, cost), -1, MOST_DAMAGE);
+}
+
+PortVerdotUse Verdot_ItemUsing(int item, int used_up) {
+    PortVerdotUse otherwise = used_up ? PORT_VERDOT_USE_USED_UP : PORT_VERDOT_USE_KEPT;
+    int64_t args[2];
+
+    args[0] = item;
+    args[1] = used_up;
+    return (PortVerdotUse)clamp_int(port_verdot_ask(PORT_VERDOT_ITEM_USING, args, 2, otherwise), PORT_VERDOT_USE_KEPT,
+                                    PORT_VERDOT_USE_REFUSED);
+}
+
+void Verdot_ItemPickedUp(int item) {
+    int64_t arg = item;
+
+    port_verdot_event(PORT_VERDOT_ITEM_PICKED_UP, &arg, 1);
 }

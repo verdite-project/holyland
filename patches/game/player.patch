@@ -1,5 +1,5 @@
 diff --git a/src/game/player/attack.c b/src/game/player/attack.c
-index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..f8da6ad38b603284eb9611de57bcc20cf68e03ac 100644
+index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..0b0dcab337c90f865fab9e717f0157cfae186b56 100644
 --- a/src/game/player/attack.c
 +++ b/src/game/player/attack.c
 @@ -6,6 +6,14 @@
@@ -426,7 +426,18 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..f8da6ad38b603284eb9611de57bcc20c
          percent += 20;
      }
      Attack_GetEffectiveStrengths(&attack, request, extra); // match: attack is filled here and never read; the terms below use request->unk50
-@@ -913,7 +837,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
+@@ -787,6 +711,10 @@ void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+     if (damage <= blocked) { // match: blocked is request->unk72, which is known to be 0 here
+         damage = 1;
+     }
++    damage = Verdot_PlayerHurting(damage, owner); /* PC: mods' scripts */
++    if (damage == 0) {
++        return;
++    }
+     Player_TakeDamage(damage);
+     Attack_RollPlayerAilments(&request->unk62);
+     if (request->mp_damage != 0) {
+@@ -913,7 +841,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
      }
  
      // match: the range test (not one of the entities) is always true for the player
@@ -435,7 +446,15 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..f8da6ad38b603284eb9611de57bcc20c
          entity->flags |= ENTITY_FLAG_HIT_BY_PLAYER;
      }
      if (extra->is_magic_shot == 1) {
-@@ -1035,6 +959,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
+@@ -1001,6 +929,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
+         }
+     }
+ 
++    damage = Verdot_EnemyHurting(entity, damage, by_weapon, by_magic ? extra->magic_id : -1); /* PC: mods' scripts */
+     if (damage > 0) {
+         if (by_weapon) {
+             Player_CountWeaponUse(extra->weapon_index);
+@@ -1035,6 +964,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
      }
      entity->last_hit_damage = damage;
      entity->hit_cooldown_frames = 15;
@@ -443,7 +462,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..f8da6ad38b603284eb9611de57bcc20c
  
      percent = damage * 100.0f / entity->params->hit_points;
      ENTITY_FLAG_HIT_BITS(entity)->hit_strength = percent < 33.3334f ? 1 : 2;
-@@ -1115,6 +1040,9 @@ void Attack_HitMapObject(Unk1B1470Request *request, Unk1B1470Extra *extra, MapOb
+@@ -1115,6 +1045,9 @@ void Attack_HitMapObject(Unk1B1470Request *request, Unk1B1470Extra *extra, MapOb
      s32 by_weapon;
      s32 damage;
  
@@ -453,7 +472,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..f8da6ad38b603284eb9611de57bcc20c
      if (object->source->def_index == 0x201) {
          if (!IS_PLAYER(request->owner)) {
              return;
-@@ -1210,12 +1138,12 @@ void Attack_HitMapObject(Unk1B1470Request *request, Unk1B1470Extra *extra, MapOb
+@@ -1210,12 +1143,12 @@ void Attack_HitMapObject(Unk1B1470Request *request, Unk1B1470Extra *extra, MapOb
  }
  
  /* An attack struck the map: the player's weapon wears and bounces off. */
@@ -468,7 +487,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..f8da6ad38b603284eb9611de57bcc20c
              }
          }
      }
-@@ -1252,7 +1180,7 @@ void Attack_GetEffectiveStrengths(EntityParamsUnk240PartUnk00 *out, Unk1B1470Req
+@@ -1252,7 +1185,7 @@ void Attack_GetEffectiveStrengths(EntityParamsUnk240PartUnk00 *out, Unk1B1470Req
              STORE_ROUNDED_UP(out->unk00[7], request->unk50.unk00[7] + (f32)extra->player_magic * request->unk50.unk00[7] / 50.0f + extra->worn_magic_bonus[4] / 50.0f);
              STORE_ROUNDED_UP(out->unk00[8], request->unk50.unk00[8] + (f32)extra->player_magic * request->unk50.unk00[8] / 50.0f + extra->worn_magic_bonus[5] / 50.0f);
          }
@@ -477,7 +496,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..f8da6ad38b603284eb9611de57bcc20c
          if (extra->is_magic_shot == 0) {
              *out = request->unk50;
          } else {
-@@ -1459,6 +1387,7 @@ int Attack_LaunchMagicEffect(u16 effect_id, void *shot, void *from, void *angles
+@@ -1459,6 +1392,7 @@ int Attack_LaunchMagicEffect(u16 effect_id, void *shot, void *from, void *angles
      if (entry->item_menu_magic != 0) {
          return 0;
      }
@@ -811,7 +830,7 @@ index 2dd7e3a28c7dcd32e01114557118f2cce488dc67..910c81f35bad67f25a81194ad372a199
  int Script_IsRunning(int);
  int MapItem_StartPickup(ItemNode *);
 diff --git a/src/game/player/magic_ladder.c b/src/game/player/magic_ladder.c
-index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c3b7c7e12 100644
+index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..be906e8ef69cba63621707e89b46375f30a52833 100644
 --- a/src/game/player/magic_ladder.c
 +++ b/src/game/player/magic_ladder.c
 @@ -3,10 +3,10 @@
@@ -838,7 +857,25 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c
  };
  extern u16 forward_button;
  extern u16 back_button;
-@@ -93,6 +94,7 @@ int Player_CastMagic(int magic_id) {
+@@ -63,6 +64,7 @@ int Player_CastMagic(int magic_id) {
+     FxTableEntry *entry;
+     FxTableStats *stats;
+     PlayerShot *shot;
++    int mp_cost; /* PC */
+ 
+     if (magic_id == 0) {
+         return FALSE;
+@@ -86,13 +88,15 @@ int Player_CastMagic(int magic_id) {
+     if (player_state.magic_gauge < 5000) {
+         return FALSE;
+     }
+-    if (player_state.mp_now < entry->mp_cost) {
++    mp_cost = Verdot_MagicCasting(magic_id, entry->mp_cost); /* PC: mods' scripts may ask another, or none */
++    if (mp_cost < 0 || player_state.mp_now < mp_cost) {
+         return FALSE;
+     }
+-    player_state.mp_now -= entry->mp_cost;
++    player_state.mp_now -= mp_cost;
      player_state.magic_gauge_delay = entry->gauge_refill_delay;
      player_state.charging_magic = magic_id;
      player_state.magic_gauge = 0;
@@ -846,7 +883,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c
      if ((u32)(magic_id - 7) < 3) {
          channeled_magic_warmup_frames = 30;
          channeled_magic_active = 1;
-@@ -429,8 +431,8 @@ void Ladder_Start(ObjectReference *object, int from_far_end) {
+@@ -429,8 +433,8 @@ void Ladder_Start(ObjectReference *object, int from_far_end) {
      if ((s32)(player_state.status_bits >> 34) & 1) {
          return;
      }
@@ -857,7 +894,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c
      Vector_Subtract(&ladder_span, &ladder_top_point, &ladder_bottom_point);
      PLAYER_STATUS_BITS(&player_state)->bit36 = TRUE;
      PLAYER_STATUS_BITS(&player_state)->bit34 = FALSE;
-@@ -470,7 +472,7 @@ void Ladder_Start(ObjectReference *object, int from_far_end) {
+@@ -470,7 +474,7 @@ void Ladder_Start(ObjectReference *object, int from_far_end) {
  /* Clears ladder approach state when the player is knocked off during a climb. */
  void Ladder_CancelApproach(void) {
      ladder_state_index = 0;
@@ -866,7 +903,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c
  }
  
  /* Dispatches pad input to the ladder state handler when the player is on a ladder. */
-@@ -501,13 +503,13 @@ void Ladder_WalkToFoot(void) {
+@@ -501,13 +505,13 @@ void Ladder_WalkToFoot(void) {
  /* Waits on a rung; up/down input starts climbing or leaves the ladder. */
  void Ladder_WaitOnRung(u16 buttons) {
      if (!(ladder_object->flags & 0x10000)) {
@@ -883,7 +920,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c
      }
      if (forward_button & buttons) {
          ladder_current_rung++;
-@@ -527,7 +529,7 @@ void Ladder_WaitOnRung(u16 buttons) {
+@@ -527,7 +531,7 @@ void Ladder_WaitOnRung(u16 buttons) {
              return;
          }
      }
@@ -892,7 +929,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c
  }
  
  /* Moves the player one rung up along a sine ease and plays a step sound. */
-@@ -537,13 +539,13 @@ void Ladder_ClimbRungUp(u16 buttons) {
+@@ -537,13 +541,13 @@ void Ladder_ClimbRungUp(u16 buttons) {
      f32 fraction;
  
      if (!(ladder_object->flags & 0x10000)) {
@@ -909,7 +946,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c
      }
      ladder_rung_anim_frame++;
      angle = 1.9198622f;
-@@ -567,13 +569,13 @@ void Ladder_ClimbRungDown(u16 buttons) {
+@@ -567,13 +571,13 @@ void Ladder_ClimbRungDown(u16 buttons) {
      f32 fraction;
  
      if (!(ladder_object->flags & 0x10000)) {
@@ -926,7 +963,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..834b6372a7997147a903e7c9508e2f7c
      }
      ladder_rung_anim_frame--;
      angle = 1.6580628f;
-@@ -607,4 +609,5 @@ int Ladder_PlayStepSound(void) {
+@@ -607,4 +611,5 @@ int Ladder_PlayStepSound(void) {
              break;
          }
      }
@@ -1226,7 +1263,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
              Vector_Copy(&player_state, old_position);
          }
 diff --git a/src/game/player/player_items.c b/src/game/player/player_items.c
-index de8c2b9e63010c554f3b2b4087ebff2d25334ada..37b21f30eaf1ab8db1f1758618d52c21af021d07 100644
+index de8c2b9e63010c554f3b2b4087ebff2d25334ada..97e385c030edc95a3411e23233080ff0edff5bcf 100644
 --- a/src/game/player/player_items.c
 +++ b/src/game/player/player_items.c
 @@ -6,6 +6,8 @@
@@ -1286,7 +1323,26 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..37b21f30eaf1ab8db1f1758618d52c21
          item_counts[index]--;
      }
  }
-@@ -168,7 +173,7 @@ void Player_UseItem(void) {
+@@ -98,6 +103,7 @@ void Player_UseItem(void) {
+     MapObject *object;
+     MapObject *stood_on;
+     u16 timed;
++    PortVerdotUse use; /* PC: what mods' scripts say of it */
+ 
+     if (game_status.item_use_cooldown > 0) {
+         game_status.item_use_cooldown--;
+@@ -106,6 +112,10 @@ void Player_UseItem(void) {
+         game_status.bit6 = FALSE;
+         game_status.item_use_cooldown = 1;
+         if (item_counts[item] != 0) {
++            use = Verdot_ItemUsing(item, def->use_mode != 1); /* PC */
++            if (use == PORT_VERDOT_USE_REFUSED) {
++                return;
++            }
+             entity = view_ray_status.facing_entity;
+             if (entity != NULL && entity->spawn_info->item_script_id != 0 && entity->group_id == current_map_slot) {
+                 if (entity->spawn_info->talk_script_id != 0 && Script_IsRunning(entity->spawn_info->talk_script_id) != 0) {
+@@ -168,7 +178,7 @@ void Player_UseItem(void) {
                  }
                  break;
              case 2:
@@ -1295,7 +1351,16 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..37b21f30eaf1ab8db1f1758618d52c21
                  if (stood_on == NULL || stood_on->definition->kind != MAP_OBJECT_KIND_SYMBOL_OF_PASSAGE || !MapChange_StartPassage(item)) {
                      Message_ShowNotice(0, 0, 0, 1, 0x2D, MSG_NOTHING_HAPPENED);
                      return;
-@@ -199,6 +204,7 @@ void Player_UseItem(void) {
+@@ -188,7 +198,7 @@ void Player_UseItem(void) {
+                 return;
+             }
+             Player_ApplyPoisonWater(item);
+-            switch (def->use_mode) {
++            switch (use == PORT_VERDOT_USE_KEPT ? 1 : def->use_mode == 1 ? 0 : def->use_mode) { /* PC: def->use_mode */
+             case 0:
+                 item_counts[item]--;
+                 break;
+@@ -199,6 +209,7 @@ void Player_UseItem(void) {
                  item_counts[def->item]++;
                  break;
              }
@@ -1303,7 +1368,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..37b21f30eaf1ab8db1f1758618d52c21
          }
      }
  }
-@@ -217,7 +223,11 @@ void Player_ApplyItem(int kind) {
+@@ -217,7 +228,11 @@ void Player_ApplyItem(int kind) {
          break;
      case ITEM_WISE_MANS_FRUIT:
          if (player_state.magic_base < 999) {
@@ -1316,7 +1381,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..37b21f30eaf1ab8db1f1758618d52c21
              player_state.magic_base++;
          } else {
              Message_ShowNotice(0, 0, 0, 1, 0x2D, MSG_NOTHING_HAPPENED);
-@@ -225,8 +235,12 @@ void Player_ApplyItem(int kind) {
+@@ -225,8 +240,12 @@ void Player_ApplyItem(int kind) {
          break;
      case ITEM_FOOLS_FRUIT:
          if (player_state.power_base < 999) {
@@ -1330,7 +1395,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..37b21f30eaf1ab8db1f1758618d52c21
          } else {
              Message_ShowNotice(0, 0, 0, 1, 0x2D, MSG_NOTHING_HAPPENED);
          }
-@@ -284,6 +298,9 @@ void Player_ApplyPoisonWater(int kind) {
+@@ -284,6 +303,9 @@ void Player_ApplyPoisonWater(int kind) {
      }
  }
  
@@ -1340,7 +1405,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..37b21f30eaf1ab8db1f1758618d52c21
  /* Learns the next magic of a spell row: the first of its five slots at level 0 goes to 1. FALSE if all are learned. */
  int Player_LearnSpellInRow(int row) {
      int i;
-@@ -291,6 +308,7 @@ int Player_LearnSpellInRow(int row) {
+@@ -291,6 +313,7 @@ int Player_LearnSpellInRow(int row) {
      for (i = 0; i < 5; i++) {
          if (spell_levels[row][i] == 0) {
              spell_levels[row][i] = 1;
@@ -1592,7 +1657,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..5babe4c2fc8685081bcb29105ce13e1f
      }
  }
 diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
-index 0bb4b0efa70e9591ff4b71939f79236f831481a0..43107bc6b174526f3384616bc1e930eed4ab4bd3 100644
+index 0bb4b0efa70e9591ff4b71939f79236f831481a0..1fce9fcdd4c8c059d2d2c332b5d4ddd3f72b8fba 100644
 --- a/src/game/player/player_update.c
 +++ b/src/game/player/player_update.c
 @@ -1,4 +1,5 @@
@@ -1704,8 +1769,8 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..43107bc6b174526f3384616bc1e930ee
          if (game_status.bit6 || player_state.death_timer != 0) {
              game_status.bit1 = FALSE;
          }
-+        if (game_status.bit1) {
-+            Verdot_UsePressed(); /* PC: a map object's script */
++        if (game_status.bit1 && !Verdot_UsePressed()) { /* PC: mods' scripts, which may keep it from the game */
++            game_status.bit1 = FALSE;
 +        }
      }
  
@@ -1886,7 +1951,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..43107bc6b174526f3384616bc1e930ee
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          if (player_state.death_timer == 0) {
-@@ -1575,7 +1656,7 @@ void Player_TakeFallDamage(float speed) {
+@@ -1575,10 +1656,11 @@ void Player_TakeFallDamage(float speed) {
      if (player_state.stepped_on_entity != 0) {
          amount = amount * 60 / 100;
      } else if ((player_state.status_bits >> 38 & 1) == 1) {
@@ -1895,7 +1960,11 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..43107bc6b174526f3384616bc1e930ee
              amount = amount * 80 / 100;
          }
      }
-@@ -1608,7 +1689,7 @@ void Player_StopWalking(void) {
++    amount = Verdot_PlayerHurting(amount, NULL); /* PC: mods' scripts */
+     if (amount > 0) {
+         Player_TakeDamage(amount);
+         if (player_state.equipment[EQUIP_BOOT] != ITEM_WORN_INDEX(ITEM_ABSORPTION_BOOTS)) {
+@@ -1608,7 +1690,7 @@ void Player_StopWalking(void) {
      player_state.look_speed = 0.0f;
      player_state.turn_speed = 0.0f;
      player_state.stride_phase = 0;
@@ -1904,7 +1973,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..43107bc6b174526f3384616bc1e930ee
  }
  
  /* The breath bar under water (status bit 39, which Player_CollideWithMap sets while the water surface, strip
-@@ -1623,7 +1704,7 @@ void Player_UpdateBreath(void) {
+@@ -1623,7 +1705,7 @@ void Player_UpdateBreath(void) {
      int filled;
  
      player = &player_state;
@@ -1913,7 +1982,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..43107bc6b174526f3384616bc1e930ee
      is_set = (player->status_bits >> 39) & 1;
      if (is_set != was_set) {
          if (is_set != 0) {
-@@ -1962,7 +2043,7 @@ void Player_RecomputeStats(void) {
+@@ -1962,7 +2044,7 @@ void Player_RecomputeStats(void) {
      player_state.magic = player_state.magic_base;
      Player_SumWornBonuses();
      player_state.max_weight = player_state.power * 3 + 80;
