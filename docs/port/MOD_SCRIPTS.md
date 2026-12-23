@@ -77,6 +77,38 @@ func on_key_pressed(key: String) -> void:
   over a low wall to where the map has no floor.
 - `modding/examples/light_feet` has a leap and a dash without code. `game/verdot_move.c` has it.
 
+## A mod's own HUD and pages
+
+```gdscript
+func on_loaded() -> void:
+	game.show_hud(false)                                                     # the game's own is gone
+	show_picture("frame", "ui/frame.png", Vector2(0.0, 1.0), 0.1)            # at the bottom left, a tenth of the screen high
+
+func on_frame(_seconds: float) -> void:
+	show_picture("hp", "ui/hp.png", Vector2(0.0, 1.0), 0.1, float(player.hp) / player.max_hp) # so much of it, from the left
+```
+
+A menu of the mod's own holds the game still while it asks for buttons:
+
+```gdscript
+show_picture("menu", "ui/menu.png")
+var button := "up"
+while button not in ["accept", "back", ""]:
+	button = await game.next_button()                # "up", "down", "left", "right", "accept", "back"
+hide_picture("menu")                                     # it asks no more: the game goes on
+```
+
+- A picture is a PNG file of the mod's, see-through where it is. It stays on the screen under its name until `hide_picture`, another picture of
+  that name, or a load. The place is as `show_text`'s: 0 is the left or the top edge, 1 the right or the bottom one. Its height is a part
+  of the screen's and its own shape gives the width. 64 at a time for all mods together; the first shown is the lowest, the texts are over all.
+- They are drawn with the HUD, in the middle 4:3 of a wider picture. The game goes on under them.
+- One larger than a quarter of the screen is drawn at half the resolution. When there is more than a frame can hold, the last are left out
+  and the log says so.
+- `show_hud(false)` hides the game's HUD, not what the player has turned on beside it (the hands' cross, the enemy's health bar, the map).
+- `next_button` gives "" when the player is not in play or another menu asks: end the loop then. The pad's directions and the player's own
+  walking buttons are its directions, cross and the button that uses things accept, circle and triangle go back.
+- `modding/examples/own_screens` has bars, a page to read and a menu. `game/verdot_picture.c` and `game/verdot_button.c` have it.
+
 ## A film: the camera where a mod wants it
 
 ```gdscript

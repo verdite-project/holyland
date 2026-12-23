@@ -6,6 +6,7 @@
 #include "hud_packet.h"
 #include "map/map.h"
 #include "port/platform.h"
+#include "port/screen_pictures.h"
 #include "verdot_film.h"
 #include "verdot_text.h"
 #include "verdot_values.h"
@@ -86,6 +87,7 @@ static const char *clear_texts(const PortVerdotValue *args, int count, PortVerdo
     (void)args;
     (void)result;
     memset(text_lines, 0, sizeof(text_lines));
+    port_screen_pictures_clear();
     return count == 0 ? NULL : "clear_texts takes nothing";
 }
 

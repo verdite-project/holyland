@@ -1,5 +1,5 @@
 diff --git a/src/game/ui/hud.c b/src/game/ui/hud.c
-index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d80096a299e2d 100644
+index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..3a002400f9f14bf8f9c0bcd3cb970ba22673e2f8 100644
 --- a/src/game/ui/hud.c
 +++ b/src/game/ui/hud.c
 @@ -4,6 +4,7 @@
@@ -10,12 +10,13 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
  
  void TextureTable_SetBasePointers(char *, int, int);
  void Hud_InitSprite(ScreenSprite *, s64, u64, u64, u8, u8, u8, u8, s32, s32, u32, s32, s32, s32, s32, s32, s32);
-@@ -12,9 +13,13 @@ void Packet_BeginGsRegisters(void);
+@@ -12,9 +13,14 @@ void Packet_BeginGsRegisters(void);
  void Packet_AddGsRegister(int, s64);
  void Packet_EndGsRegisters(void);
  void GsDraw_QueueTexturedSprite(void *);
 +void Widescreen_Mark(int); /* PC: --widescreen (game/widescreen.c) */
 +float port_hud_fade_alpha(void); /* PC: the HUD's fade when idle (port/include/port/hud_fade.h, game/hud_fade.c) */
++int port_hud_is_shown(void); /* PC: 0 while a mod has it hidden (port/include/port/screen_pictures.h) */
 +void HudFade_Sprite(ScreenSprite *sprite, float fade);
 +void HudFade_SpriteColour(ScreenSprite *sprite, float fade);
  
@@ -25,7 +26,7 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
  extern PlayerState player_state;
  extern char *hud_area;          /* the HUD area, where gage.tx2 is loaded */
  
-@@ -26,7 +31,7 @@ static ScreenSprite pause_sprite;               /* 0x5CE098 the pause label */
+@@ -26,7 +32,7 @@ static ScreenSprite pause_sprite;               /* 0x5CE098 the pause label */
  void Hud_InitSprite(ScreenSprite *sprite, s64 prim, u64 tex0, u64 tex1, u8 red, u8 green, u8 blue, u8 alpha,
                     s32 pos_x, s32 pos_y, u32 depth, s32 width, s32 height, s32 first_s, s32 first_t, s32 second_s,
                     s32 second_t) {
@@ -34,7 +35,7 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
      sprite->tex0 = tex0;
      sprite->tex1 = tex1;
      sprite->rgba[0] = red;
-@@ -50,8 +55,8 @@ void Hud_InitSprite(ScreenSprite *sprite, s64 prim, u64 tex0, u64 tex1, u8 red,
+@@ -50,8 +56,8 @@ void Hud_InitSprite(ScreenSprite *sprite, s64 prim, u64 tex0, u64 tex1, u8 red,
  }
  
  static inline char *align16(char *address) {
@@ -45,7 +46,7 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
      }
      return address;
  }
-@@ -99,6 +104,7 @@ void Hud_Load(void) {
+@@ -99,6 +105,7 @@ void Hud_Load(void) {
  
  /* Per-frame HUD update; empty in retail. */
  int Hud_Update(void) { // match: callers read $2 after it, so it is declared to return a value
@@ -53,14 +54,14 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
  }
  
  /* Draws the HUD: the frame, the two bars that fill from the left, the one that fills from the bottom, and the
-@@ -106,30 +112,36 @@ int Hud_Update(void) { // match: callers read $2 after it, so it is declared to
+@@ -106,30 +113,36 @@ int Hud_Update(void) { // match: callers read $2 after it, so it is declared to
  void Hud_Draw(void) {
      ScreenSprite sprite;
      s32 fade;
 +    float hud_fade = port_hud_fade_alpha(); /* PC */
  
 -    if (game_options[9] != 0 && hud_visible[0] != 0) {
-+    if (game_options[9] != 0 && map_draw_state.hud_shown != 0) {
++    if (game_options[9] != 0 && map_draw_state.hud_shown != 0 && port_hud_is_shown()) { /* PC: a mod may hide it (port/screen_pictures.h) */
          TextureTable_QueueAll((TextureTableHeader *)hud_area);
 +        Widescreen_Mark(PORT_WIDESCREEN_HUD_LEFT); /* PC */
          Packet_BeginGsRegisters();
@@ -91,7 +92,7 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
          sprite.vertex[0].y = sprite.vertex[1].y - (sprite.vertex[1].y - sprite.vertex[0].y) * player_state.hp_bar_level / 49;
          sprite.vertex[0].tex_t =
              sprite.vertex[1].tex_t - (sprite.vertex[1].tex_t - sprite.vertex[0].tex_t) * player_state.hp_bar_level / 49;
-@@ -138,6 +150,7 @@ void Hud_Draw(void) {
+@@ -138,6 +151,7 @@ void Hud_Draw(void) {
          Packet_AddGsRegister(GS_REG_ALPHA_1, 0x48);
          Packet_EndGsRegisters();
          sprite = hud_sprites[4];
@@ -99,7 +100,7 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
          GsDraw_QueueTexturedSprite(&sprite);
          sprite = hud_sprites[5];
          sprite.prim = 0x146;
-@@ -157,6 +170,7 @@ void Hud_Draw(void) {
+@@ -157,6 +171,7 @@ void Hud_Draw(void) {
          Packet_EndGsRegisters();
          sprite = hud_sprites[5];
          sprite.prim = 0x156;
@@ -107,7 +108,7 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
          GsDraw_QueueTexturedSprite(&sprite);
          Packet_BeginGsRegisters();
          Packet_AddGsRegister(GS_REG_ALPHA_1, 0x44);
-@@ -164,12 +178,14 @@ void Hud_Draw(void) {
+@@ -164,12 +179,14 @@ void Hud_Draw(void) {
          Packet_AddGsRegister(0x4A, 0);
          Packet_EndGsRegisters();
          sprite = hud_sprites[6];
@@ -122,7 +123,7 @@ index d79d710ef4f6fb968c6227cb8f2efef747e9e26d..ae333adb09680fee9bcc82e1b34d8009
          if (player_state.breath_max != 0) {
              sprite.vertex[1].x =
                  sprite.vertex[0].x + (sprite.vertex[1].x - sprite.vertex[0].x) * player_state.breath_now / player_state.breath_max;
-@@ -178,17 +194,22 @@ void Hud_Draw(void) {
+@@ -178,17 +195,22 @@ void Hud_Draw(void) {
              GsDraw_QueueTexturedSprite(&sprite);
          }
          sprite = hud_sprites[8];

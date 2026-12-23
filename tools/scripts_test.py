@@ -31,7 +31,8 @@ class Run(NamedTuple):
     shown: list  # what the log has to show, in order
 
 
-TITLE_SHOTS = {"titled": (300, 2300), "whole_game": (300, 4500)}  # the title at first, and after the game's end
+# the game's pictures at these vblanks: the title at first, and after the game's end; a mod's picture whole, its half, none
+SHOTS = {"titled": (300, 2300), "whole_game": (300, 4500), "screens": (2060, 2220, 2350)}
 
 # by the name of the .pad
 RUNS = {
@@ -51,6 +52,9 @@ RUNS = {
     "moves": Run(2700, {"moves": {}, "light_feet": {}}, [
         r"test: pace 1\.00", r"on the ground true", r"walked (1\.[5-9]|2).*ratio (1\.[5-9]|2)", r"pushed (1\.[5-9]|2\.[0-2])",
         r"leapt 0\.[78]\d, in the air true, down again true, moved 0\.0"]),
+    "screens": Run(2700, {"screens": {}}, [r"test: no such file false", r"test: shown true", r"test: hidden"]),
+    "menu": Run(3000, {"menu": {}}, [
+        r"a second menu gets ''", r"pressed up down left right accept, frames [01]$", r"goes on true", r"moved 0\.00"]),
     "titled": Run(2400, {"titled": {}}, [r"test: the end"]),
     "asks": Run(3700, {"asks": {}}, [
         r"test: map 99", r"entering true, no map 900 true", r"player hit for 2 by an enemy false", r"test: map 2,",
@@ -71,6 +75,8 @@ def play(exe, disc, name, keep):
     if name == "sounds":
         tone.write_wav(mods / "sounds/music/hum.wav", hz=3000, seconds=0.2)
         shutil.copy(ROOT / "third_party/verdot/sound/tests/tone.ogg", mods / "sounds/bell.ogg")
+    if name == "screens":
+        picture.write_red(mods / "screens/red.png", 640, 480)
     if name == "titled":
         picture.write_red(mods / "titled/title.png", 64, 48)
         tone.write_wav(mods / "titled/hum.wav", hz=3000, seconds=0.2)
@@ -78,7 +84,7 @@ def play(exe, disc, name, keep):
         mod: {"on": True, "settings": settings} for mod, settings in run.mods.items()}}))
     done = subprocess.run(
         [exe, "--disc", disc, "--fast", "--headless", "--frames", str(run.frames), "--clock", "2026-01-01T12:00:00", "--saves",
-         "none", "--dump-frames", ",".join(map(str, TITLE_SHOTS.get(name, ()))), "--dump-dir", data, "--no-audio", "--audio-dump", data / "sound.wav", "--mods", mods, "--input", TESTS / f"{name}.pad"],
+         "none", "--dump-frames", ",".join(map(str, SHOTS.get(name, ()))), "--dump-dir", data, "--no-audio", "--audio-dump", data / "sound.wav", "--mods", mods, "--input", TESTS / f"{name}.pad"],
         cwd=exe.parent, env=os.environ | {"KF4_READ_SETTINGS": "1", "KF4_DATA_DIR": str(data)}, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, errors="replace", timeout=300)
     (data / "log.txt").write_text(done.stdout)
@@ -94,7 +100,7 @@ def problems_with_sounds(heard):
 def problems_with_title(done, data):
     """The mod's picture and music at the title, which comes in time only without the logos, the opening movie and the ending's"""
     found = [line for line in (r'title\.json: "skip" is a list',) if not re.search(line, done.stdout)]
-    for shot in TITLE_SHOTS["titled"]:
+    for shot in SHOTS["titled"]:
         file = data / f"frame_{shot:06}.png"
         red, green, _ = picture.mean_colour(file) if file.exists() else (0, 0, 0)
         if not (red > 150 and green < 60):
@@ -105,9 +111,16 @@ def problems_with_title(done, data):
 
 def problems_with_return(data):
     """After its end the game is at the mod's title again, with the same picture as at first"""
-    first, last = (picture.mean_colour(data / f"frame_{shot:06}.png") for shot in TITLE_SHOTS["whole_game"])
+    first, last = (picture.mean_colour(data / f"frame_{shot:06}.png") for shot in SHOTS["whole_game"])
     is_the_same = min(first) > 5 and all(abs(a - b) < 3 for a, b in zip(first, last))
     return [] if is_the_same else [f"the last picture's mean colour is {last}, the title's {first}"]
+
+
+def problems_with_screens(data):
+    """A red picture over all of the screen, then its left half, then none"""
+    whole, half, none = (picture.mean_colour(data / f"frame_{shot:06}.png")[0] for shot in SHOTS["screens"])
+    is_right = whole > 200 and abs(half - (whole + none) / 2) < 25 and none < 120
+    return [] if is_right else [f"red was {whole:.0f}, {half:.0f}, {none:.0f}"]
 
 
 def problems_of(done, wanted):
@@ -148,6 +161,8 @@ def main():
                 found += problems_with_title(run.result(), Path(args.keep or folder) / name)
             if name == "whole_game":
                 found += problems_with_return(Path(args.keep or folder) / name)
+            if name == "screens":
+                found += problems_with_screens(Path(args.keep or folder) / name)
             failed |= bool(found)
             print(f"{'FAIL' if found else 'ok  '} {name}", *found, sep="\n     " if found else "")
     return 1 if failed else 0

@@ -75,6 +75,8 @@ typedef enum {
     PORT_VERDOT_TALK_ANSWERED,     /* a mod's talk was closed (game/verdot_talk.h): (the choice from 0, -1 none) */
     PORT_VERDOT_CREATURE_DIED,     /* an enemy has no HP left and no blow was told that took them, as one of a script's or
                                       the game's: (enemy), before CREATURE_GONE */
+    PORT_VERDOT_BUTTON_PRESSED,    /* the button a mod's menu held the game for (game/verdot_button.h): (up, down, left, right, accept, back
+                                      from 0) */
     PORT_VERDOT_EVENT_COUNT
 } PortVerdotEvent;
 

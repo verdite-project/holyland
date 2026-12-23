@@ -56,6 +56,8 @@ A `creature` or `object` left out is the one the event is about.
 | `ask` | `text`, `choices`: a list of `{"text", "if", "do"}`, 16 at most |
 | `notice` | `text`, a line over the game |
 | `show_text` | `name`, `text`, `across` (0.5), `down` (0.15): kept on the picture; an empty text takes it away |
+| `picture` | `name`, `file`, `across` (0.5), `down` (0.5), `height` (0.2): a PNG of the mod's kept on the screen; without a file it is taken away |
+| `hud` | `shown` (true): the game's own HUD, gone or there again |
 | `give`, `take` | `item`, `count` (1) |
 | `gold`, `experience` | `by` |
 | `teach`, `cast` | `magic`: a spell of the game's learned; any magic cast for nothing |
