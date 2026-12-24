@@ -640,14 +640,55 @@ static int ee_ram_address_of(const void *data, size_t bytes, uint32_t *address) 
     return 1;
 }
 
-/* squeeze: the qwords may be changed (port_widescreen() is on, and they are a copy) */
-static void read_gif(int path, uint64_t *qwords, size_t count, int squeeze) {
+/* A packet being read and squeezed: the game's own bytes (its packets may be sent again) until a vertex in it moves,
+   a copy of them from there on. Most of a frame's bytes are textures, in packets with no vertex. */
+typedef struct {
+    const uint64_t *qwords; /* the game's, or the copy */
+    size_t count;
+    int copied;
+} SqueezedPacket;
+
+/* The packet's bytes, for a change to them: the copy, made at the first (valid until the next packet's) */
+static uint64_t *packet_to_change(SqueezedPacket *packet) {
+    static uint64_t *copy;
+    static size_t copy_bytes;
+    size_t bytes = packet->count * 16;
+
+    if (!packet->copied) {
+        if (copy_bytes < bytes) {
+            free(copy);
+            copy_bytes = bytes * 2;
+            copy = malloc(copy_bytes);
+            if (copy == NULL) {
+                PORT_FATAL("out of memory");
+            }
+        }
+        memcpy(copy, packet->qwords, bytes);
+        packet->qwords = copy;
+        packet->copied = 1;
+    }
+    return copy;
+}
+
+/* squeeze_register of the register data in the packet's 64-bit word at index */
+static void squeeze_word(int path, uint32_t reg, SqueezedPacket *packet, size_t index) {
+    uint64_t data = packet->qwords[index];
+
+    squeeze_register(path, reg, (uint8_t *)&data);
+    if (data != packet->qwords[index]) {
+        packet_to_change(packet)[index] = data;
+    }
+}
+
+/* squeeze: the packet's vertices may be moved (port_widescreen() is on) */
+static void read_gif(int path, SqueezedPacket *packet, int squeeze) {
+    const size_t count = packet->count;
     GifPath *p = &gif_paths[path];
     size_t i = 0;
 
     while (i < count) {
         if (p->left == 0) {
-            uint64_t tag = qwords[i * 2];
+            uint64_t tag = packet->qwords[i * 2];
             uint32_t nloop = (uint32_t)(tag & 0x7FFF);
             uint32_t n;
 
@@ -657,7 +698,7 @@ static void read_gif(int path, uint64_t *qwords, size_t count, int squeeze) {
             if (p->nreg == 0) {
                 p->nreg = 16;
             }
-            p->regs = qwords[i * 2 + 1];
+            p->regs = packet->qwords[i * 2 + 1];
             p->reg = 0;
             p->ad = 0;
             p->squeezing = squeeze; /* not from the middle of a tag, when the switch has just been turned on */
@@ -692,30 +733,30 @@ static void read_gif(int path, uint64_t *qwords, size_t count, int squeeze) {
             uint32_t descriptor = (uint32_t)(p->regs >> (p->reg * 4)) & 0xF;
 
             if (descriptor == 0xE) {
-                uint32_t reg = (uint32_t)(qwords[i * 2 + 1] & 0xFF);
+                uint32_t reg = (uint32_t)(packet->qwords[i * 2 + 1] & 0xFF);
 
                 if (reg == GS_REG_FINISH) {
                     __atomic_fetch_or(EE_HW(volatile uint64_t *, 0x12001000), (uint64_t)GS_CSR_FINISH, __ATOMIC_RELEASE);
                 } else if (reg >= GS_REG_BITBLTBUF && reg <= GS_REG_TRXDIR) {
-                    image_register(path, reg, qwords[i * 2]);
+                    image_register(path, reg, packet->qwords[i * 2]);
                 } else if (reg == GS_REG_FRAME_1 || reg == GS_REG_FRAME_2) {
-                    frame_picture((uint32_t)(qwords[i * 2] & 0x1FF) << 5, 1);
-                    frame_fbp[reg - GS_REG_FRAME_1] = (uint32_t)(qwords[i * 2] & 0x1FF);
+                    frame_picture((uint32_t)(packet->qwords[i * 2] & 0x1FF) << 5, 1);
+                    frame_fbp[reg - GS_REG_FRAME_1] = (uint32_t)(packet->qwords[i * 2] & 0x1FF);
                 } else if (reg == GS_REG_XYOFFSET_1) {
-                    draw_offset_x = (uint32_t)(qwords[i * 2] & 0xFFFF);
+                    draw_offset_x = (uint32_t)(packet->qwords[i * 2] & 0xFFFF);
                 } else if (reg == GS_REG_XYOFFSET_2) {
-                    draw_offset_x2 = (uint32_t)(qwords[i * 2] & 0xFFFF);
+                    draw_offset_x2 = (uint32_t)(packet->qwords[i * 2] & 0xFFFF);
                 } else if (p->squeezing && squeeze) {
                     if (reg == PORT_GS_REG_WIDESCREEN) {
-                        widescreen_marked(path, (int)(qwords[i * 2] & 0xFF));
+                        widescreen_marked(path, (int)(packet->qwords[i * 2] & 0xFF));
                     } else {
-                        squeeze_register(path, reg, (uint8_t *)&qwords[i * 2]);
+                        squeeze_word(path, reg, packet, i * 2);
                     }
                 }
             } else if (p->squeezing && squeeze) {
                 /* PACKED: XYZF2 and XYZ2 have X in the low 16 bits as the registers do; the rest
                    (XYZF3 and XYZ3 among them) are the register's data as it is */
-                squeeze_register(path, descriptor, (uint8_t *)&qwords[i * 2]);
+                squeeze_word(path, descriptor, packet, i * 2);
             }
             p->reg = p->reg + 1 == p->nreg ? 0 : p->reg + 1;
             p->left--;
@@ -725,7 +766,7 @@ static void read_gif(int path, uint64_t *qwords, size_t count, int squeeze) {
             int half;
 
             for (half = 0; half < 2 && p->dwords != 0; half++, p->dwords--) {
-                squeeze_register(path, (uint32_t)(p->regs >> (p->reg * 4)) & 0xF, (uint8_t *)&qwords[i * 2 + half]);
+                squeeze_word(path, (uint32_t)(p->regs >> (p->reg * 4)) & 0xF, packet, i * 2 + (size_t)half);
                 p->reg = p->reg + 1 == p->nreg ? 0 : p->reg + 1;
             }
             p->left--;
@@ -752,31 +793,17 @@ int port_gs_path_idle(int path) {
 void port_gs_gif(int path, const void *data, size_t bytes) {
     uint64_t start = port_options.stats ? port_ticks() : 0;
     uint32_t ee_address = 0;
+    SqueezedPacket packet = {data, bytes / 16, 0};
 
     image_run_count = 0;
     noting_image_runs = have_pc && known_uploads_wanted() && ee_ram_address_of(data, bytes, &ee_address);
     if (port_widescreen()) {
-        /* a copy, squeezed (the game's packets are its own, and may be sent again) */
-        static uint64_t *copy;
-        static size_t copy_bytes;
-
-        if (copy_bytes < bytes) {
-            free(copy);
-            copy_bytes = bytes * 2;
-            copy = malloc(copy_bytes);
-            if (copy == NULL) {
-                PORT_FATAL("out of memory");
-            }
-        }
-        memcpy(copy, data, bytes);
-        data = copy;
         squeeze_shape = port_picture_shape();
         squeeze_hud_area = port_options.widescreen_hud;
         squeeze_hud_inset = (int)(0x1400 * (1.0 - port_shape_hud_fraction(squeeze_shape, squeeze_hud_area)) + 0.5);
-        read_gif(path, copy, bytes / 16, 1);
-    } else {
-        read_gif(path, (uint64_t *)data, bytes / 16, 0);
     }
+    read_gif(path, &packet, port_widescreen());
+    data = packet.qwords;
     if (port_gs_capture_recording) {
         port_gs_capture_gif(path, data, bytes);
     }
