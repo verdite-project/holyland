@@ -69,6 +69,9 @@ Placed place(uint at) {
         r.zfrac = m.zfrac;
         r.f = m.f;
         r.flags |= m.drop ? SCN_PLACED_DROP : 0u;
+    } else if ((d.info.w & ND_C_WHOLE) != 0) {
+        Whole w = whole_place_in_frame(at);
+        r.whole = vec4(w.h, w.w);
     }
     r.rgba = scn_pack_rgba(lit_colour(at));
     r.zown = scn_own_zfrac(p.zf, r.zframe);
