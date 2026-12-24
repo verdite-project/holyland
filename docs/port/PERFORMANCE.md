@@ -140,6 +140,14 @@ process's CPU, ms a second of play, two runs each. Not measured on a Deck.
 
 31 other places: 156-400. What changed:
 
+- **Exact depth only where depth is used** (`scn_build.cpp`): on Depth High every draw was marked for exact Z, the
+  full-screen ones that neither test nor write it too, so the brightness was never drawn by its lean shader
+  (`lean_layer`): 0.064 -> 0.021 ms a picture. It also kept a fade's fill out of the pictures between, which were shown
+  at full brightness between the game's dark ones (since 2026-11-20, v0.4.4 too, at 60 and above).
+- **Drawn surfaces read by the sampler** (`surface_sampler`): water, lava and reflections textured from a picture drawn
+  before were filtered in the shader, four reads and their wraps a pixel; the GPU's sampler reads them now, unless their
+  wrap, size or 16-bit colours need the shader's. GPU ms a picture, Depth High, 2x: map 000 0.588 -> 0.557, map 019
+  0.588 -> 0.578. Pictures within 4 of 255 (the sampler's finer fractions). `KF4_SCN_SURFACE_SAMPLER=0`: the shader's.
 - **Solid scenery first** (`port/gs/scene/scn_order.h`): the game sends each ground and then the moss that fades over
   it, a piece at a time, so the state changed at every piece and Depth High settled each piece's decals on their own.
   A pass's solid scenery is drawn first now, then what blends. A solid piece laid exactly over a blended one sent

@@ -4105,7 +4105,9 @@ private:
             return b;
         }
         if (a.source == TextureSource::DrawnSurface) {
-            return target_texture(s.tex0, cols, rows);
+            b = target_texture(s.tex0, cols, rows);
+            surface_sampler(s, b);
+            return b;
         }
         counts_.textures_missing++;
         return b;
@@ -4387,6 +4389,19 @@ private:
             return device_.get_stock_sampler(StockSampler::NearestClamp);
         }
         return *samplers_.emplace(key, made).first->second;
+    }
+
+    // A drawn surface's texture read by the GPU's sampler where that reads the same pixels: wrapped at the copy's own
+    // edges, its colours not cut to 16 bits
+    void surface_sampler(const DrawState &s, BoundTexture &b) {
+        static const bool on = !(getenv("KF4_SCN_SURFACE_SAMPLER") && atoi(getenv("KF4_SCN_SURFACE_SAMPLER")) == 0);
+        const uint32_t wms = bits(s.clamp, 0, 2), wmt = bits(s.clamp, 2, 2);
+        const uint32_t tw = 1u << std::min(bits(s.tex0, 26, 4), 10u), th = 1u << std::min(bits(s.tex0, 30, 4), 10u);
+        if (!on || !b.ok || is_colour_16(bits(s.tex0, 20, 6)) || wms >= 2 || wmt >= 2 || b.cols != tw || b.rows != th) {
+            return;
+        }
+        b.sampler = &sampler_for(s.tex1, s.clamp, 1, 1);
+        b.sampling |= tex1_surface_sampler;
     }
 
     // A texture where a target was drawn: the target's part copied (an op), as the canvas's surface_texture
@@ -5239,6 +5254,7 @@ private:
                 m.sampler = bt.sampler;
             } else if (bt.src == SRC_SURFACE) {
                 m.surface = bt.image;
+                m.sampler = bt.sampler;
             } else {
                 m.texels = bt.image;
                 if (bt.src == SRC_INDEX) {
