@@ -183,7 +183,7 @@ void PartMoves::mark(uint64_t frame_interp_value) {
 
 PartMoves::Key PartMoves::key_of(const RdDraw &d) {
     Key key = {{d.kind, d.id[0], d.id[1], d.id[2], uint32_t(section_), 0}};
-    key.k[5] = seen_[key]++;
+    key.k[5] = seen_.at(key)++;
     return key;
 }
 
@@ -197,11 +197,11 @@ int32_t PartMoves::model_flags(const Key &key, const RdDraw &d, const RdCamera &
         return 0;
     }
     int32_t flags = eye ? 0 : VU1_MOVE_CAMERA;
-    auto it = before_.find(key);
-    if (section_ == Section::reflect || it == before_.end()) {
+    const Place *before = section_ == Section::reflect ? nullptr : before_.find(key);
+    if (!before) {
         return flags;
     }
-    const Place &was = it->second;
+    const Place &was = *before;
     if (memcmp(was.model, d.model, 64) == 0 && (!b || memcmp(was.parent, d.parent, 64) == 0) &&
         (!eye || memcmp(was.view, cam.view, 64) == 0)) {
         return flags; // (it did not move)
@@ -234,9 +234,9 @@ PartMove PartMoves::move_of(const Key &key, const RdDraw &d, const RdCamera &cam
     // the world and the reflection move with the picture's camera; a part of the world that moved since the frame
     // before (the sky) also with its model, as frame_interp.c's object_between
     move.flags = VU1_MOVE_CAMERA;
-    auto it = before_.find(key);
-    if (section_ == Section::world && it != before_.end()) {
-        const float *m = &d.model[0][0], *was = &it->second.model[12];
+    const Place *before = section_ == Section::world ? before_.find(key) : nullptr;
+    if (before) {
+        const float *m = &d.model[0][0], *was = &before->model[12];
         float dm[3] = {m[12] - was[0], m[13] - was[1], m[14] - was[2]};
         float d2 = dm[0] * dm[0] + dm[1] * dm[1] + dm[2] * dm[2];
         if (d2 > 0.0f && d2 < float(MAX_MOVE) * float(MAX_MOVE)) {
@@ -251,7 +251,7 @@ PartMove PartMoves::draw(const RdDraw &d, const RdCamera &cam, PartWalk walk) {
     PartMove move;
     Key key = key_of(d);
     if (walk != PartWalk::picture) {
-        Place &p = now_[key];
+        Place &p = now_.at(key);
         memcpy(p.model, d.model, 64);
         memcpy(p.parent, d.parent, 64);
         memcpy(p.view, cam.view, 64);

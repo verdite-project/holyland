@@ -555,11 +555,31 @@ struct Run {
         }
         uint64_t tex0 = tex0_of(0, 1, psm, 4, 4) | uint64_t(cbp) << 37 | uint64_t(cpsm) << 51 | uint64_t(csm) << 55 |
                         uint64_t(csa) << 56 | uint64_t(cld) << 61;
+        load_and_compare(tex0, texclut, eight, csm != 0);
+        // some of the last few loads again, as a frame's batches take turns with its palettes
+        recent_cluts[rng.below(uint32_t(recent_cluts.size()))] = {tex0, texclut, eight, csm != 0};
+        for (uint32_t again = rng.below(6); again > 0; again--) {
+            const RecentClut &r = recent_cluts[rng.below(uint32_t(recent_cluts.size()))];
+            load_and_compare(r.tex0, r.texclut, r.eight, r.csm2);
+        }
+    }
+
+    struct RecentClut {
+        uint64_t tex0 = uint64_t(GSN_PSMT8) << 20, texclut = 1;
+        bool eight = true, csm2 = false;
+    };
+    std::array<RecentClut, 4> recent_cluts;
+
+    // A CLUT load, then its colours: the store's, the walking store's and the GS's
+    void load_and_compare(uint64_t tex0, uint64_t texclut, bool eight, bool csm2) {
         if (store.load_clut(tex0, texclut) != walker.load_clut(tex0, texclut)) {
             fail(tally, "a CLUT load is not the walking store's");
         }
         gs.load_clut(tex0, texclut);
-        uint64_t texa = uint64_t(rng.below(256)) | uint64_t(rng.below(2)) << 15 | uint64_t(rng.below(256)) << 32;
+        // (TEXA mostly the same: colours made before are met again)
+        uint64_t texa = rng.one_in(3) ? uint64_t(rng.below(256)) | uint64_t(rng.below(2)) << 15 |
+                                            uint64_t(rng.below(256)) << 32
+                                      : uint64_t(0x80) << 32;
         // the colours of this TEX0, and of another CSA's over the same buffer
         for (uint64_t read : {tex0, (tex0 & ~(uint64_t(31) << 56)) | uint64_t(rng.below(32)) << 56}) {
             pcr::ClutColours mine = store.clut_colours(read, texa);
@@ -571,7 +591,7 @@ struct Run {
                 continue;
             }
             tally.clut_compared++;
-            tally.clut_csm2 += csm;
+            tally.clut_csm2 += csm2;
             tally.clut_16 += !eight;
             if (mine.rgba != gs.clut_colours(read, texa)) {
                 fail(tally, "a CLUT's colours are not the GS's");

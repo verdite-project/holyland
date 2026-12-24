@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "part_table.hpp"
 #include "render_internal.hpp"
 #include "vu1_record.hpp"
 
@@ -79,8 +80,8 @@ private:
 
     Section section_ = Section::none;
     uint32_t serial_ = 0xFFFFFFFFu;
-    std::unordered_map<Key, Place, KeyHash> now_, before_;
-    std::unordered_map<Key, uint32_t, KeyHash> seen_;
+    PartTable<Key, Place, KeyHash> now_, before_;
+    PartTable<Key, uint32_t, KeyHash> seen_;
     std::unordered_map<Key, StripPoints, KeyHash> strip_now_, strip_before_;
     uint64_t moved_models_ = 0, paired_strips_ = 0;
 };

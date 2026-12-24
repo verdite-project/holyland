@@ -548,7 +548,25 @@ struct TextureStore::State {
     mutable uint64_t clut_kept_version = 0, clut_kept_tex0 = 0, clut_kept_texa = 0;
     mutable ClutColours clut_kept;
     std::array<uint32_t, 2> clut_cbp = {UINT32_MAX, UINT32_MAX};
-    std::unordered_map<std::vector<uint64_t>, std::array<uint32_t, 256>, WordsHash> clut_decoded;
+    // a CLUT load's entries decoded, and the colours last made of them, for the TEXA they were made with (0 if it has no
+    // part in them)
+    struct ClutDecoded {
+        std::array<uint32_t, 256> values{};
+        std::optional<ClutColours> colours;
+        uint64_t colours_texa = 0;
+    };
+    std::unordered_map<std::vector<uint64_t>, ClutDecoded, WordsHash> clut_decoded;
+    // What the last load from uploads left in the mirror: its entries (one of clut_decoded; nullptr when something else
+    // wrote the mirror since) and where they are
+    struct ClutLoaded {
+        ClutDecoded *decoded = nullptr;
+        uint32_t first = 0, entries = 0;
+        bool ct32 = false;
+        bool holds(uint32_t at, uint32_t count, bool of_ct32) const {
+            return decoded && first == at && entries == count && ct32 == of_ct32;
+        }
+    };
+    ClutLoaded clut_loaded;
     // local copies from uploads made (TextureStore::copied): their registers and source chunks, the chunk they made
     std::unordered_map<std::vector<uint64_t>, uint64_t, WordsHash> copies_made;
 
@@ -581,7 +599,7 @@ struct TextureStore::State {
     bool copied_from_uploads(const TextureKey &key, DecodedTexture &t) const;
     std::shared_ptr<const DecodedTexture> decode(const TextureKey &key);
     void keep_decoded(const TextureKey &key, std::shared_ptr<const DecodedTexture> texture);
-    std::array<uint32_t, 256> clut_from(const std::vector<uint64_t> &ids, uint64_t tex0, uint64_t texclut);
+    ClutDecoded &clut_from(const std::vector<uint64_t> &ids, uint64_t tex0, uint64_t texclut);
     void sort_by_upload(std::vector<uint64_t> &ids) const;
 };
 
@@ -1154,9 +1172,10 @@ void TextureStore::State::keep_decoded(const TextureKey &key, std::shared_ptr<co
     }
 }
 
-// A CLUT load's entries read from its uploads (sorted oldest first), decoded once per load and uploads
-std::array<uint32_t, 256> TextureStore::State::clut_from(const std::vector<uint64_t> &ids, uint64_t tex0,
-                                                         uint64_t texclut) {
+// A CLUT load's entries read from its uploads (sorted oldest first), decoded once per load and uploads; good until the
+// next call
+TextureStore::State::ClutDecoded &TextureStore::State::clut_from(const std::vector<uint64_t> &ids, uint64_t tex0,
+                                                                 uint64_t texclut) {
     bool csm2 = field(tex0, 55, 1) != 0;
     // (what the entries are: CBP, CPSM, CSM, 16 or 256, TEXCLUT for CSM2, and the uploads)
     std::vector<uint64_t> key = {
@@ -1170,13 +1189,14 @@ std::array<uint32_t, 256> TextureStore::State::clut_from(const std::vector<uint6
     }
     VramRect r = wrapped(clut_rect(tex0, texclut));
     write_chunks_for(ids, std::span<const VramRect>(&r, 1));
-    std::array<uint32_t, 256> values = read_clut_entries(scratch.data(), tex0, texclut);
     if (clut_decoded.size() >= 4096) {
         clut_decoded.clear();
+        clut_loaded = {};
     }
-    clut_decoded.emplace(std::move(key), values);
+    ClutDecoded &decoded = clut_decoded[std::move(key)];
+    decoded.values = read_clut_entries(scratch.data(), tex0, texclut);
     counts.clut_decodes++;
-    return values;
+    return decoded;
 }
 
 // ---- The interface --------------------------------------------------------------------------------
@@ -1524,12 +1544,8 @@ std::optional<TextureSource> TextureStore::load_clut(uint64_t tex0, uint64_t tex
     }
     s.counts.clut_loads++;
     Owners owners = s.owners_of(wrapped(clut_rect(tex0, texclut)), 0);
-    std::array<uint32_t, 256> values{};
     bool from_uploads = owners.source == TextureSource::FromUploads;
-    if (from_uploads) {
-        s.sort_by_upload(owners.chunks);
-        values = s.clut_from(owners.chunks, tex0, texclut);
-    } else {
+    if (!from_uploads) {
         s.note_read(kClutBlock); // (the entries not loaded keep the mirror's)
     }
     s.note_write(kClutBlock);
@@ -1539,16 +1555,23 @@ std::optional<TextureSource> TextureStore::load_clut(uint64_t tex0, uint64_t tex
     // (the entries' halfwords are one run, whatever the format and CSA; PSMCT32's upper halves 256 on)
     const uint32_t first = clut_halfword(tex0, 0);
     if (!from_uploads) {
+        s.clut_loaded = {};
         s.unload_mirror(first, entries);
         if (ct32) {
             s.unload_mirror(first + 256, entries);
         }
         return owners.source;
     }
+    s.sort_by_upload(owners.chunks);
+    State::ClutDecoded &decoded = s.clut_from(owners.chunks, tex0, texclut);
+    if (s.clut_loaded.holds(first, entries, ct32) && s.clut_loaded.decoded == &decoded) {
+        return owners.source; // (the same entries where they are already)
+    }
+    s.clut_loaded = {&decoded, first, entries, ct32};
     std::array<uint16_t, 256> low, high;
     for (uint32_t i = 0; i < 256; i++) {
-        low[i] = uint16_t(values[i]);
-        high[i] = uint16_t(values[i] >> 16);
+        low[i] = uint16_t(decoded.values[i]);
+        high[i] = uint16_t(decoded.values[i] >> 16);
     }
     s.load_mirror(first, std::span<const uint16_t>(low).first(entries));
     if (ct32) {
@@ -1571,11 +1594,18 @@ const ClutColours &TextureStore::clut_colours(uint64_t tex0, uint64_t texa) cons
     if (s.clut_kept_version == s.clut_version && s.clut_kept_tex0 == read_of_tex0 && s.clut_kept_texa == read_of_texa) {
         return s.clut_kept;
     }
-    ClutColours out;
     const uint32_t entries = has_256_entries(field(tex0, 20, 6)) ? 256 : 16;
     const bool ct32 = field(tex0, 51, 4) == 0;
     // (one run of halfwords: load_clut)
     const uint32_t first = clut_halfword(tex0, 0);
+    // (a texture's palette is loaded again for each batch of it: the colours made for it before)
+    State::ClutDecoded *const loaded_whole =
+        s.clut_loaded.holds(first, entries, ct32) ? s.clut_loaded.decoded : nullptr;
+    const uint64_t texa_in_colours = ct32 ? 0 : read_of_texa;
+    if (loaded_whole && loaded_whole->colours && loaded_whole->colours_texa == texa_in_colours) {
+        return *loaded_whole->colours;
+    }
+    ClutColours out;
     const uint16_t *low = &s.clut[first];
     auto loaded = [&](uint32_t at) {
         const auto marks = s.clut_unloaded.begin() + at;
@@ -1598,6 +1628,11 @@ const ClutColours &TextureStore::clut_colours(uint64_t tex0, uint64_t texa) cons
     out.from_uploads = loaded(first) && (!ct32 || loaded(first + 256));
     for (size_t i = 0; i < out.rgba.size(); i += 2) {
         out.hash = mix(out.hash, uint64_t(out.rgba[i]) | uint64_t(out.rgba[i + 1]) << 32);
+    }
+    if (loaded_whole) {
+        loaded_whole->colours = out;
+        loaded_whole->colours_texa = texa_in_colours;
+        return *loaded_whole->colours;
     }
     s.clut_kept = out;
     s.clut_kept_version = s.clut_version;
@@ -1661,6 +1696,7 @@ void TextureStore::set_clut_state(const ClutState &c) {
     State &s = *state_;
     s.note_write(kClutBlock);
     s.changed(kClutPage);
+    s.clut_loaded = {};
     s.clut = c.clut;
     for (size_t i = 0; i < 512; i++) {
         s.clut_unloaded[i] = c.unloaded[i] != 0;
