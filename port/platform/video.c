@@ -1680,12 +1680,13 @@ int port_png_write(const char *path, const uint32_t *rgba, uint32_t width, uint3
 
 void port_video_print_stats(void) {
 #ifdef KF4_HAVE_SDL
-    double mean = stat_intervals ? stat_sum / (double)stat_intervals : 0;
-    double sd = stat_intervals ? sqrt(stat_sum2 / (double)stat_intervals - mean * mean) : 0;
-
     if (window == NULL && !sim) {
         return;
     }
+    LOCK(); /* (the pictures' thread still counts) */
+    double mean = stat_intervals ? stat_sum / (double)stat_intervals : 0;
+    double sd = stat_intervals ? sqrt(stat_sum2 / (double)stat_intervals - mean * mean) : 0;
+
     fprintf(stderr,
             "[stats] window: %llu pictures handed over, %llu of them dropped (the queue full), %llu left out (a newer "
             "one due); %llu vblanks showed a new one (1, 2, 3+ vblanks after the last: %llu, %llu, %llu), %llu the "
@@ -1699,6 +1700,7 @@ void port_video_print_stats(void) {
         fprintf(stderr, "[stats] window: %llu presents left out at a game speed above 1x, vsync's queue full\n",
                 (unsigned long long)stat_present_skipped);
     }
+    UNLOCK();
     fprintf(stderr, "[stats] window: the last half second, %.1f pictures a second\n", port_video_pictures_per_second());
     if (port_options.adaptive_sync) {
         fprintf(stderr, "[stats] window: adaptive sync, up to %d pictures a second (the screen named %d Hz)\n",
