@@ -790,6 +790,46 @@ int port_gs_path_idle(int path) {
     return !gif_paths[path].in_packet;
 }
 
+/* A packet's bytes kept for those that send them again: the pictures between (--frame-rate:
+   port/platform/frame_interp.c) and the fields' screens whole (port/platform/field_frames.c) */
+static void keep(int path, const void *data, size_t bytes) {
+    if (bytes == 0) {
+        return;
+    }
+    if (port_frame_interp() && backend) {
+        port_interp_keep(path, data, bytes);
+    }
+    if (port_whole_fields() && backend) {
+        port_field_frames_keep(path, data, bytes);
+    }
+}
+
+#ifdef KF4_HAVE_PARALLEL_GS
+/* The same of a packet pcr_known_uploads_rewrite has just named images in: their data, which the blocks hold, not
+   copied */
+static void keep_named(int path, const uint8_t *data, size_t bytes) {
+    size_t count, i, kept_to = 0;
+    const PcrNamedImage *images = pcr_known_uploads_named(&count);
+
+    for (i = 0; i < count; i++) {
+        size_t image_at = ((size_t)images[i].tag_qword + 1) * 16;
+        PortHeldImage image = {images[i].bytes, (size_t)images[i].qwords * 16, NULL, pcr_known_uploads_let_go};
+
+        keep(path, data + kept_to, image_at - kept_to); /* (to the tag, with it) */
+        if (port_frame_interp() && backend) {
+            image.hold = pcr_known_uploads_hold(i);
+            port_interp_keep_image(path, &image);
+        }
+        if (port_whole_fields() && backend) {
+            image.hold = pcr_known_uploads_hold(i);
+            port_field_frames_keep_image(path, &image);
+        }
+        kept_to = image_at + image.size;
+    }
+    keep(path, data + kept_to, bytes - kept_to);
+}
+#endif
+
 void port_gs_gif(int path, const void *data, size_t bytes) {
     uint64_t start = port_options.stats ? port_ticks() : 0;
     uint32_t ee_address = 0;
@@ -807,12 +847,6 @@ void port_gs_gif(int path, const void *data, size_t bytes) {
     if (port_gs_capture_recording) {
         port_gs_capture_gif(path, data, bytes);
     }
-    if (port_frame_interp() && backend) {
-        port_interp_keep(path, data, bytes); /* --frame-rate 60 (port/platform/frame_interp.c) */
-    }
-    if (port_whole_fields() && backend) {
-        port_field_frames_keep(path, data, bytes); /* the fields' screens whole (port/platform/field_frames.c) */
-    }
 #ifdef KF4_HAVE_PARALLEL_GS
     if (have_gs) {
         port_gs_backend_gif(path, data, bytes);
@@ -821,10 +855,16 @@ void port_gs_gif(int path, const void *data, size_t bytes) {
         size_t named_bytes = 0;
         const void *named = pcr_known_uploads_rewrite(data, bytes, ee_address, image_runs, image_run_count, &named_bytes);
 
+        keep_named(path, data, bytes);
         gsr_gif_named(path, named, named_bytes, bytes);
-    } else if (have_pc) {
-        gsr_gif(path, data, bytes);
+    } else {
+        keep(path, data, bytes);
+        if (have_pc) {
+            gsr_gif(path, data, bytes);
+        }
     }
+#else
+    keep(path, data, bytes);
 #endif
     if (port_options.stats) {
         port_stats.gif_ticks += port_ticks() - start;

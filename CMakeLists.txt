@@ -196,6 +196,7 @@ add_library(kf4_port STATIC
     port/platform/interp_camera.c
     port/platform/adaptive_sync.c
     port/platform/field_frames.c
+    port/platform/kept_packets.c
     port/platform/video.c
     port/platform/screen_shader.c
     port/platform/refresh_clock.c
@@ -1169,8 +1170,13 @@ if(KF4_TESTS)
     add_test(NAME adaptive_sync COMMAND adaptive_sync_test)
 endif()
 
+# GIF packets kept to be sent again (port/platform/kept_packets.c)
+add_executable(kept_packets_test tests/kept_packets_test.c port/platform/kept_packets.c)
+target_include_directories(kept_packets_test PRIVATE port/include)
+add_test(NAME kept_packets COMMAND kept_packets_test)
+
 # Whole frames: which vblanks are drawn again for the other field (port/platform/field_frames.c)
-add_executable(field_frames_test tests/field_frames_test.c port/platform/field_frames.c)
+add_executable(field_frames_test tests/field_frames_test.c port/platform/field_frames.c port/platform/kept_packets.c)
 target_include_directories(field_frames_test PRIVATE port/include)
 if(KF4_TESTS)
     add_test(NAME field_frames COMMAND field_frames_test)

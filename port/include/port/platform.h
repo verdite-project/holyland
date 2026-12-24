@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "port/kept_packets.h"
 #include "port/widescreen.h"
 
 /* ---- Start-up -------------------------------------------------------------------------------- */
@@ -582,6 +583,8 @@ void port_gs_run_vsync(void);
    packets).
    port_interp_forget drops what was kept and the last frame's camera (a state was loaded). */
 void port_interp_keep(int path, const void *data, size_t bytes);
+/* (a packet's IMAGE data that something holds: kept as it is, not copied; the image is this call's to let go) */
+void port_interp_keep_image(int path, const PortHeldImage *image);
 void port_interp_vsync(const uint64_t *privileged);
 /* A picture between at this point of the vblank (phase 0 to 1): the frame kept drawn again into the
    buffer shown, everything moved to where it is at that time (1 when it was drawn; 0: the buffer shown
@@ -620,6 +623,7 @@ void port_interp_print_stats(void);
    as the other field first; port_field_frames_reset starts the next vblank's (whole: every path is
    between packets; 0 also drops what was kept). */
 void port_field_frames_keep(int path, const void *data, size_t bytes);
+void port_field_frames_keep_image(int path, const PortHeldImage *image); /* (as port_interp_keep_image) */
 int port_field_frames_vsync(const uint64_t *privileged, void (*send)(int path, const void *data, size_t bytes),
                             uint32_t *drawn);
 void port_field_frames_reset(int whole);
