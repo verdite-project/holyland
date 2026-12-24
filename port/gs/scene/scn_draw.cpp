@@ -1666,10 +1666,11 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
     std::erase(others, nullptr);
     const std::vector<RunKey> first_keys = call_keys(true), other_keys = call_keys(false);
 
-    // A pass of every pair of formats (none of either, but not both): attachments of one pixel (a compatible render
-    // pass is named by its attachments' formats and samples, not their sizes or layouts)
-    std::vector<VkFormat> colours = {VK_FORMAT_UNDEFINED}, depths = {VK_FORMAT_UNDEFINED};
-    colours.insert(colours.end(), colour_formats.begin(), colour_formats.end());
+    // A pass of every colour format with every depth format and with none: attachments of one pixel (a compatible render
+    // pass is named by its attachments' formats and samples, not their sizes or layouts). None without colour: the only
+    // such pass clears a depth image and draws nothing (scn_build.cpp's put_clear; whatever is drawn is drawn into a
+    // colour target, use_pass's), and its shaders, of no colour, shared nothing with the others': 40% of the time
+    std::vector<VkFormat> depths = {VK_FORMAT_UNDEFINED};
     depths.insert(depths.end(), depth_formats.begin(), depth_formats.end());
     auto attachment = [&](VkFormat format, bool depth) {
         ImageCreateInfo info = ImageCreateInfo::render_target(1, 1, format);
@@ -1680,21 +1681,16 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
     std::unordered_set<Util::Hash> seen;
     CommandBufferHandle cmd = device_.request_command_buffer();
     cmd->set_dynamic_state(dynamic_ds_, dynamic_blend_);
-    for (VkFormat colour : colours) {
+    for (VkFormat colour : colour_formats) {
         for (VkFormat depth : depths) {
-            if (colour == VK_FORMAT_UNDEFINED && depth == VK_FORMAT_UNDEFINED) {
-                continue;
-            }
-            ImageHandle colour_image = colour != VK_FORMAT_UNDEFINED ? attachment(colour, false) : ImageHandle();
+            ImageHandle colour_image = attachment(colour, false);
             ImageHandle depth_image = depth != VK_FORMAT_UNDEFINED ? attachment(depth, true) : ImageHandle();
-            if ((colour != VK_FORMAT_UNDEFINED && !colour_image) || (depth != VK_FORMAT_UNDEFINED && !depth_image)) {
+            if (!colour_image || (depth != VK_FORMAT_UNDEFINED && !depth_image)) {
                 continue; // (not a format this device draws into: no pass of it)
             }
             RenderPassInfo rp;
-            if (colour_image) {
-                rp.num_color_attachments = 1;
-                rp.color_attachments[0] = &colour_image->get_view();
-            }
+            rp.num_color_attachments = 1;
+            rp.color_attachments[0] = &colour_image->get_view();
             rp.depth_stencil = depth_image ? &depth_image->get_view() : nullptr;
             rp.render_area = {{0, 0}, {1, 1}};
             cmd->begin_render_pass(rp);
