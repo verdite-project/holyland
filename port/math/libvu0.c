@@ -11,6 +11,7 @@
 
 #include "libvu0.h"
 #include "port/vu_float.h"
+#include "port/vu_matrix.h"
 
 typedef float Vec[4];
 typedef float Mat[4][4];
@@ -130,31 +131,19 @@ void sceVu0Normalize(void *dst, void *src) {
 /* vmulax, vmadday, vmaddaz, vmaddw (xyzw): ACC = m0*x, ACC += m1*y, ACC += m2*z, r = ACC + m3*w, each
    product rounded before its sum */
 void sceVu0ApplyMatrix(void *dst, void *m, void *v) {
-    float (*a)[4] = m;
-    float *x = v;
-    Vec r;
-    float acc;
-    int i;
+    Vec r[1], acc;
 
-    for (i = 0; i < 4; i++) {
-        acc = Vu_FMul(a[0][i], x[0]);
-        acc = Vu_FAdd(acc, Vu_FMul(a[1][i], x[1]));
-        acc = Vu_FAdd(acc, Vu_FMul(a[2][i], x[2]));
-        r[i] = Vu_FAdd(acc, Vu_FMul(a[3][i], x[3]));
-    }
+    vu_matrix_apply_rows(r, acc, (const float (*)[4])m, (const float (*)[4])v, 1);
     memcpy(dst, r, sizeof(r));
 }
 
 /* m0 applied to each row of m1 (the SDK loads m0 first, and reads each row of m1 before it stores that
    row of dst, so a dst that is either operand gives what a copy does) */
 void sceVu0MulMatrix(void *dst, void *m0, void *m1) {
-    float (*b)[4] = m1;
     Mat r;
-    int i;
+    Vec acc;
 
-    for (i = 0; i < 4; i++) {
-        sceVu0ApplyMatrix(r[i], m0, b[i]);
-    }
+    vu_matrix_apply_rows(r, acc, (const float (*)[4])m0, (const float (*)[4])m1, 4);
     memcpy(dst, r, sizeof(r));
 }
 
@@ -219,6 +208,22 @@ static void ecossin(float angle, float *cos_out, float *sin_out) {
     float term[4];
     int i;
 
+    if (vu_host_rounds_as_vu() && t > -16.0f && t < 16.0f) {
+        /* (the same operations in the host's floats: nothing here nears the VU's largest) */
+        t2 = t * t;
+        for (i = 0; i < 4; i++) {
+            term[i] = coeff[i] * t * t2;
+        }
+        sum = 0.0f + t + term[3];
+        sum = sum + term[2] * t2;
+        sum = sum + term[1] * t2 * t2;
+        sum = sum + term[0] * t2 * t2 * t2;
+        sum = 0.0f + sum;
+        root = 0.0f + __builtin_sqrtf(__builtin_fabsf(1.0f - sum * sum));
+        *cos_out = sum;
+        *sin_out = negative ? 0.0f - root : 0.0f + root;
+        return;
+    }
     sum = Vu_FAdd(0.0f, t);                 /* vaddx.x vf4, vf0, vf6x (vf6.w = t from vmr32.w) */
     t2 = Vu_FMul(t, t);                     /* vmul.x vf6 */
     for (i = 0; i < 4; i++) {
