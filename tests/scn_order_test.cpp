@@ -2,8 +2,10 @@
 // (port/render/surface_triangles.cpp)
 #include "scn_order.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "render_internal.hpp"
@@ -109,10 +111,34 @@ void triangles() {
     check(numbers(surfaces, square, far_away, 1).size() <= 2, "a place no scenery has");
 }
 
+// The set against the standard library's, over many fillings: numbers that share their low bits, past its first size
+void sets() {
+    scn::TriangleSet set;
+    check(set.empty() && !set.contains(0) && !set.contains(7), "nothing in a new one");
+    bool as_std = true;
+    for (uint64_t filling = 0; filling < 300; filling++) {
+        std::unordered_set<uint64_t> want;
+        for (uint64_t i = 0; i < 20 + filling * 10; i++) {
+            const uint64_t number = (i * i % 97) << 32 | (i * filling) % 211; // (some of them twice; 0 too)
+            set.insert(number);
+            want.insert(number);
+        }
+        for (uint64_t high = 0; high < 97; high += 5) {
+            for (uint64_t low = 0; low < 211; low++) {
+                as_std &= set.contains(high << 32 | low) == want.contains(high << 32 | low);
+            }
+        }
+        set.clear();
+        as_std &= set.empty() && std::none_of(want.begin(), want.end(), [&](uint64_t n) { return set.contains(n); });
+    }
+    check(as_std, "the set holds what was put in since it was emptied");
+}
+
 } // namespace
 
 int main() {
     orders();
+    sets();
     triangles();
     if (failed == 0) {
         std::puts("scn_order: ok");
