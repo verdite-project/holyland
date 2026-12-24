@@ -79,6 +79,22 @@ static BufferDomain scene_buffer_domain(const Device &device) {
     return BufferDomain::Host;
 }
 
+// Drawer::first_format's (KF4_SCN_DATE, developers': half for R16F, copy for DATE by a copy)
+static VkFormat choose_first_format(const Device &device) {
+    const char *date = getenv("KF4_SCN_DATE");
+    if (date && strcmp(date, "copy") == 0) {
+        return VK_FORMAT_UNDEFINED;
+    }
+    const VkFormatFeatureFlags2 need = VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
+                                       VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT |
+                                       VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
+    const bool half = date && strcmp(date, "half") == 0;
+    if (!half && device.image_format_is_supported(VK_FORMAT_R32_SFLOAT, need)) {
+        return VK_FORMAT_R32_SFLOAT;
+    }
+    return device.image_format_is_supported(VK_FORMAT_R16_SFLOAT, need) ? VK_FORMAT_R16_SFLOAT : VK_FORMAT_UNDEFINED;
+}
+
 Drawer::Drawer(Device &device, pcr::GpuTimes &times)
     : device_(device), times_(times), scene_domain_(scene_buffer_domain(device)) {
     // (pcr_canvas.cpp's choose_dynamic: KF4_PC_DYNAMIC as there)
@@ -89,12 +105,7 @@ Drawer::Drawer(Device &device, pcr::GpuTimes &times)
     dynamic_blend_ = dynamic_ds_ && want >= 2 && f.eds3_features.extendedDynamicState3ColorBlendEnable &&
                      f.eds3_features.extendedDynamicState3ColorBlendEquation &&
                      f.eds3_features.extendedDynamicState3ColorWriteMask;
-    first_draw_ok_ = device_.image_format_is_supported(first_format, VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
-                                                                         VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT |
-                                                                         VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT);
-    if (!first_draw_ok_) {
-        fprintf(stderr, "[scn] no R32F colour target that blends here: DATE by a copy of the target\n");
-    }
+    first_format_ = choose_first_format(device_);
     // (the records: gl_DrawID in the vertex stage, and the fragment stage's subgroup's first record, pcr_common.h's
     // PCR_EACH_RECORD; the runs: indirect draws of several commands, each with its own first instance)
     const bool draw_ids = f.vk11_features.shaderDrawParameters;
@@ -1630,7 +1641,7 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
             rp.depth_stencil = depth_image ? &depth_image->get_view() : nullptr;
             rp.render_area = {{0, 0}, {1, 1}};
             cmd->begin_render_pass(rp);
-            const bool first = colour == first_format;
+            const bool first = colour == first_format_;
             auto list = [&](const RunKey &key) {
                 set_shared_pipeline_state(key.zcompare, key.constants, *cmd);
                 set_vertex_input(*zeros_, *cmd); // (read only by the GIF's programs: in the others' no input)

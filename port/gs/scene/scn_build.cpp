@@ -41,6 +41,7 @@ double port_wall_seconds(void); // (port/include/port/platform.h: log_scene's ti
 #include "gsn_vram.h"
 #include "port/render.h"
 #include "port/signs.h"
+#include "../../render/shaders/shadow_number.h"
 }
 
 using namespace Vulkan;
@@ -200,13 +201,14 @@ struct Batch {
 };
 
 constexpr VkFormat colour_format = VK_FORMAT_R8G8B8A8_UNORM;
-constexpr float first_none = 1.0f; // (the first-draw image cleared: no triangle yet; a number is n / 2^24, below it)
+constexpr float first_none = 1.0f; // (the first-draw image cleared: no triangle yet; shadow_number.h's are below it)
 // The first-draw image is not cleared each frame (a clear of it was 0.5 ms a game frame at 2x on the Vega 7): each
 // frame's numbers are a generation's, (first_generations - 1 - generation) << first_shadow_bits plus the triangle's, so
 // that a later frame's are smaller than every earlier frame's left in the image and win the MIN blend, and none of them
 // is a number of this frame's. The image is cleared when the generations run out, once in first_generations frames.
 constexpr uint32_t first_shadow_bits = 17; // (a frame's shadow triangles at most: 131,072)
 constexpr uint32_t first_generations = 1u << (24 - first_shadow_bits);
+// (An R16F image has room for one frame's numbers alone, SHADOW_NUMBER_HALF_COUNT of them: cleared each frame.)
 
 } // namespace
 
@@ -223,16 +225,18 @@ public:
         // (exact Z's decals settled where the depth can have a stencil: Material::settle; the drawer's choice)
         settle_ = drawer_.settle_decals() && device_.image_format_is_supported(VK_FORMAT_D32_SFLOAT_S8_UINT, need);
         d16_ = !exact_z_ && device_.image_format_is_supported(VK_FORMAT_D16_UNORM, need);
-        const char *date = getenv("KF4_SCN_DATE");
-        first_draw_on_ = drawer_.first_draw_ok() && !(date && strcmp(date, "copy") == 0);
+        first_draw_on_ = drawer_.first_format() != VK_FORMAT_UNDEFINED;
+        first_half_ = drawer_.first_format() == VK_FORMAT_R16_SFLOAT;
         fprintf(stderr, "[scn] the scene renderer: depth %s for the 16-bit Z buffers (D32F the others), DATE's shadows %s\n",
                 settle_ ? "D32F with a stencil, exact Z, decals settled" : exact_z_ ? "D32F, exact Z" : d16_ ? "D16_UNORM" : "D32F (no D16_UNORM here)",
-                first_draw_on_ ? "by the first-draw image" : "by a copy of the target");
+                first_half_      ? "by the first-draw image (R16F)"
+                : first_draw_on_ ? "by the first-draw image"
+                                 : "by a copy of the target");
         // every pipeline the drawer can draw with, made before play (pcr_pipelines.h's warm_drawing): the targets'
         // formats (make_target_image's, and the first-draw image's where DATE draws into it)
         std::vector<VkFormat> colours = {colour_format}, depths = {settle_ ? VK_FORMAT_D32_SFLOAT_S8_UINT : VK_FORMAT_D32_SFLOAT};
         if (first_draw_on_) {
-            colours.push_back(Drawer::first_format);
+            colours.push_back(drawer_.first_format());
         }
         if (d16_) {
             depths.push_back(VK_FORMAT_D16_UNORM);
@@ -2087,10 +2091,12 @@ public:
                 (unsigned long long)d.placed_vertices, per(d.placed_vertices), (unsigned long long)d.place_dispatches);
         fprintf(stderr,
                 "[stats] scene renderer DATE: %llu shadow draws by the first-draw image (%llu darkened; the image cleared "
-                "%llu times), %llu DATE draws by a copy (%llu of them native); alpha reset seen %llu times; the alpha read "
+                "%llu times, %u triangles a frame at most), %llu DATE draws by a copy (%llu of them native); "
+                "alpha reset seen %llu times; the alpha read "
                 "between the frame's clear and its reset in %llu of %llu frames checked\n",
                 (unsigned long long)d.first_draws, (unsigned long long)d.darkened,
-                (unsigned long long)counts_.first_cleared, (unsigned long long)counts_.date_copies,
+                (unsigned long long)counts_.first_cleared, counts_.shadow_triangles_most,
+                (unsigned long long)counts_.date_copies,
                 (unsigned long long)counts_.date_copies_native, (unsigned long long)counts_.alpha_resets,
                 (unsigned long long)counts_.alpha_read_frames, (unsigned long long)counts_.alpha_checked_frames);
         fprintf(stderr,
@@ -5313,7 +5319,8 @@ private:
         bool shadow = shadow_candidate && !b.shader_blend && pass_count == 1 && passes[0].mode == 0 &&
                       passes[0].alpha && fba && !datm && alpha_clear_ == colour->image.get() &&
                       alpha_clear_y_ == placed.y &&
-                      run_.next + b.nb.triangle_count <= (1u << first_shadow_bits);
+                      run_.next + b.nb.triangle_count <= (first_half_ ? SHADOW_NUMBER_HALF_COUNT
+                                                                       : 1u << first_shadow_bits);
         if (shadow_candidate && !shadow) {
             end_shadow_run();
         }
@@ -5645,14 +5652,14 @@ private:
         if (!first_image_ || first_image_->get_width() != colour.image->get_width() ||
             first_image_->get_height() != colour.image->get_height()) {
             ImageCreateInfo info = ImageCreateInfo::render_target(colour.image->get_width(), colour.image->get_height(),
-                                                                  Drawer::first_format);
+                                                                  drawer_.first_format());
             info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
             info.layout = ImageLayout::General;
             info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
             first_image_ = device_.create_image(info, nullptr);
             if (first_image_) {
                 vram_diag::created(vram_diag::Site::first_pass,
-                                   vram_diag::approx_bytes(info.width, info.height, info.levels, 4));
+                                   vram_diag::approx_bytes(info.width, info.height, info.levels, first_half_ ? 2 : 4));
             }
             first_generation_ = first_generations;
             run_.cleared = false;
@@ -5665,7 +5672,7 @@ private:
                 pass_.open = false; // (a pass of its own that clears it)
             }
             Pass &fresh = use_pass(first_image_, depth_image, PassKind::first_draw);
-            if (first_generation_ + 1 >= first_generations || !first_kept_) {
+            if (first_generation_ + 1 >= first_generations || !first_kept_ || first_half_) {
                 fresh.clear_colour = true;
                 fresh.colour_value.float32[0] = first_none;
                 first_generation_ = 0;
@@ -5673,7 +5680,8 @@ private:
             } else {
                 first_generation_++;
             }
-            run_.base = (first_generations - 1 - first_generation_) << first_shadow_bits;
+            run_.base = first_half_ ? SHADOW_NUMBER_HALF
+                                    : (first_generations - 1 - first_generation_) << first_shadow_bits;
             run_.cleared = true;
         }
         d.shadow = run_.base + run_.next;
@@ -5687,6 +5695,7 @@ private:
         counts_.alpha_resets++;
         alpha_clear_ = image;
         alpha_clear_y_ = y;
+        counts_.shadow_triangles_most = std::max(counts_.shadow_triangles_most, run_.next);
         run_.next = 0;
         run_.cleared = false;
         auto w = std::find_if(alpha_watches_.begin(), alpha_watches_.end(),
@@ -5812,7 +5821,8 @@ private:
     const bool between_log_ = getenv("KF4_SCN_BETWEEN_LOG") && strcmp(getenv("KF4_SCN_BETWEEN_LOG"), "0") != 0;
     int logged_plans_ = 0;
     bool picture_pending_ = false; // (a picture between drawn: the next picture shows it)
-    bool d16_ = false, first_draw_on_ = false, exact_z_ = false, settle_ = false; // (exact_z_: the drawer's, Drawer::exact_z)
+    bool d16_ = false, first_draw_on_ = false, first_half_ = false; // (first_half_: the first-draw image is R16F)
+    bool exact_z_ = false, settle_ = false; // (exact_z_: the drawer's, Drawer::exact_z)
     std::array<uint32_t, 2> scale_ = {1, 1}, pending_scale_ = {1, 1};
     int lod_mode_ = 0, mode_2d_ = 0;
     uint32_t aniso_ = 1;
@@ -5919,6 +5929,7 @@ private:
         uint64_t scenes = 0, bound_pictures = 0, frames_kept = 0, frames_not_kept = 0, pictures_between = 0,
                  pictures_not_drawn = 0, scanouts_unchanged = 0, aheads = 0, ahead_refused = 0, ahead_unshown = 0, pictures_shown = 0, pictures_unshown = 0, pictures_without_layers = 0, stand_ins_made = 0, stand_in_copies = 0, primitives = 0, native_batches = 0, load_clears = 0;
         uint64_t native_joined = 0, native_same_material = 0, target_copies_reused = 0;
+        uint32_t shadow_triangles_most = 0; // (a frame's)
         uint64_t date_copies = 0, date_copies_native = 0, first_cleared = 0, alpha_resets = 0, alpha_read_frames = 0,
                  alpha_checked_frames = 0;
         uint64_t targets_made = 0, targets_grown = 0, filled_from_uploads = 0, uploads_into_targets = 0,

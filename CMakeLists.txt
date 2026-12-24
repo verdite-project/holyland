@@ -1728,6 +1728,16 @@ if(NOT WIN32)
 endif()
 add_test(NAME ripple COMMAND ripple_test)
 
+# The shadows' numbers in an R16F first-draw image (port/render/shaders/shadow_number.h, compiled as C++)
+add_executable(shadow_number_test tests/shadow_number_test.cpp)
+set_target_properties(shadow_number_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(shadow_number_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME shadow_number COMMAND shadow_number_test)
+endif()
+
 # Exact Z's plane (port/render/shaders/plane_z.h, the PC renderer's fragment stage's arithmetic, compiled as C++)
 # against 128-bit integers
 add_executable(plane_z_test tests/plane_z_test.cpp)

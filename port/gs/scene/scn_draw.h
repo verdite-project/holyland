@@ -68,7 +68,7 @@ public:
 
     // Every pipeline record() can draw with (for pcr::warm_drawing), worked out from the drawer's programs and the
     // states its calls can have (with the device's dynamic state, the program and the pass's formats alone), into
-    // passes of these formats: colour_formats the targets' (Drawer::first_format: the first-draw passes', drawn by
+    // passes of these formats: colour_formats the targets' (first_format(): the first-draw passes', drawn by
     // the first-draw programs alone), depth_formats the depth surfaces'. Each as the draw looks it up (set by the same
     // setters on a command buffer of the caller's thread, submitted empty). Plus the compute programs it dispatches.
     std::vector<Vulkan::DeferredPipelineCompile> pipeline_set(std::span<const VkFormat> colour_formats,
@@ -85,11 +85,11 @@ public:
     bool settle_decals() const {
         return settle_decals_;
     }
-    // DATE by the first-draw image is possible here: an R32F colour target that blends (MIN)
-    bool first_draw_ok() const {
-        return first_draw_ok_;
+    // The first-draw image's format (DATE's shadows, blended with MIN): R32F where the device blends it, else R16F,
+    // which Vulkan has every device blend, with fewer numbers (shadow_number.h); undefined: neither, DATE by a copy
+    VkFormat first_format() const {
+        return first_format_;
     }
-    static constexpr VkFormat first_format = VK_FORMAT_R32_SFLOAT;
 
     // Vulkan's dynamic state for the draws, as the canvas has it (pcr_canvas.cpp's choose_dynamic): set on every
     // command buffer the scene is recorded into
@@ -286,7 +286,8 @@ private:
     Vulkan::Device &device_;
     pcr::GpuTimes &times_;
     const Vulkan::BufferDomain scene_domain_; // the buffers made each scene (scn_draw.cpp, scene_buffer_domain)
-    bool dynamic_ds_ = false, dynamic_blend_ = false, first_draw_ok_ = false, exact_z_ = false;
+    VkFormat first_format_ = VK_FORMAT_UNDEFINED;
+    bool dynamic_ds_ = false, dynamic_blend_ = false, exact_z_ = false;
     bool settle_decals_ = false;
     const bool time_clears_ = getenv("KF4_SCN_TIME_CLEARS") && atoi(getenv("KF4_SCN_TIME_CLEARS")) != 0;
     // by Program: the plain fragment shader, the one tested before it (pcr_prim_early.frag), the first-draw image's
