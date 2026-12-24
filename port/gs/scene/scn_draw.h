@@ -30,6 +30,7 @@
 #include <stdio.h>
 
 #include <array>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <cstdint>
@@ -252,11 +253,16 @@ private:
     std::shared_ptr<const SceneRecords> make_records(const Scene &scene);
     bool make_records_into(const Scene &scene, SceneRecords &p);
     void count_call(const RunKey &key);
-    // Whether a call of key from record joins the open run; a call into it (a run opened if none is: its state and
-    // push constants already set); the open run drawn
-    bool joins(const RunKey &key, uint32_t record) const;
-    void add_to_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot,
-                    Vulkan::CommandBuffer &c);
+    // (count_call for the call before again: run_.call, whose state the run has)
+    void count_call_again();
+    // Whether the open run can take a call from record, its state aside; the run's state with a call of key in it
+    // (nullopt: the call cannot join); a run opened by a call (none is open: its state and push constants already
+    // set); a call into the open run, its state then `state`; the open run drawn
+    bool run_takes(uint32_t record) const;
+    std::optional<RunKey> joined(const RunKey &key, uint32_t record) const;
+    void open_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot);
+    void extend_run(const RunKey &state, const VkDrawIndirectCommand &command, Vulkan::CommandBuffer &c);
+    void add_command(const VkDrawIndirectCommand &command);
     void flush_run(Vulkan::CommandBuffer &c);
     // The state a draw's calls share (viewport, scissor, the GPU time's interval, bindings, depth compare, blend
     // constants, the GIF's corners) and a call's own (program, depth, blend, write mask), from its key

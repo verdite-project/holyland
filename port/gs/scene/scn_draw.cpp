@@ -672,6 +672,10 @@ void Drawer::count_call(const RunKey &key) {
     r.call = key;
 }
 
+void Drawer::count_call_again() {
+    counts_.calls++;
+}
+
 void Drawer::log_scene(const Scene &scene, const Counts &b) {
     const Counts &a = counts_;
     bool picture = std::any_of(scene.passes.begin(), scene.passes.end(), [](const Pass &p) { return p.picture; });
@@ -1147,41 +1151,51 @@ static uint32_t call_slot(const Draw &d) {
 // A call joins the open run where the run counting would have it one (count_call: the same state, no clear or draw of
 // its own between, the same pass) and its record is the next: the run's records are the push constants' first plus
 // gl_DrawID
-bool Drawer::joins(const RunKey &key, uint32_t record) const {
+bool Drawer::run_takes(uint32_t record) const {
     const Pending &r = pending_;
     return r.open && !run_.after_clear && prepared_.command_map && prepared_.commands_used < prepared_.command_capacity &&
-           r.count < max_run_ && record == r.first_record + r.count && [&] {
-               RunKey m = r.key;
-               return merge(m, key);
-           }();
+           r.count < max_run_ && record == r.first_record + r.count;
 }
 
-// (the call's state and push constants are the command buffer's: set by the caller where it opens a run)
-void Drawer::add_to_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot,
-                        CommandBuffer &c) {
-    Prepared &p = prepared_;
-    Pending &r = pending_;
-    if (r.open) {
-        // (the run's state, the blend by the source's alpha where the call brings it: set now, the run not yet drawn)
-        RunKey m = r.key;
-        merge(m, key);
-        if (m.blend != r.key.blend) {
-            set_call_state(m, c);
-        }
-        r.key = m;
-    } else {
-        r.open = true;
-        r.key = key;
-        r.first_record = record;
-        r.first_command = p.commands_used;
-        r.count = 0;
-        r.slot = slot;
-        r.first = command;
+std::optional<Drawer::RunKey> Drawer::joined(const RunKey &key, uint32_t record) const {
+    if (!run_takes(record)) {
+        return std::nullopt;
     }
+    RunKey state = pending_.key;
+    if (!merge(state, key)) {
+        return std::nullopt;
+    }
+    return state;
+}
+
+// (the call's state and push constants are the command buffer's: set by the caller)
+void Drawer::open_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot) {
+    Pending &r = pending_;
+    r.open = true;
+    r.key = key;
+    r.first_record = record;
+    r.first_command = prepared_.commands_used;
+    r.count = 0;
+    r.slot = slot;
+    r.first = command;
+    add_command(command);
+}
+
+void Drawer::extend_run(const RunKey &state, const VkDrawIndirectCommand &command, CommandBuffer &c) {
+    // (the blend by the source's alpha where the call brings it: set now, the run not yet drawn)
+    if (state.blend != pending_.key.blend) {
+        set_call_state(state, c);
+    }
+    pending_.key = state;
+    add_command(command);
+}
+
+void Drawer::add_command(const VkDrawIndirectCommand &command) {
+    Prepared &p = prepared_;
     if (p.command_map && p.commands_used < p.command_capacity) {
         p.command_map[p.commands_used++] = command;
     }
-    r.count++;
+    pending_.count++;
 }
 
 void Drawer::flush_run(CommandBuffer &c) {
@@ -1291,18 +1305,22 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
         counts_.native_draws++;
         counts_.first_draws += pass.kind == PassKind::first_draw ? 1 : 0;
         counts_.darkened += pass.kind == PassKind::darken ? 1 : 0;
-        const RunKey key = run_.call;
+        const RunKey &key = run_.call;
         const VkDrawIndirectCommand command = {native_corners(d), 1, d.first_triangle * 3,
                                                rec != no_record ? first_instance(index, d) : instance_of(d)};
         if (rec != no_record) {
-            if (!joins(key, rec)) {
-                flush_run(c);
-                set_call_state(key, c); // (the run before may have been blended by its calls: merge)
-                push_record(c, rec);
-            }
             counts_.record_calls++;
+            if (run_takes(rec)) {
+                // (the call before again, which the open run has: its state takes this one as it is)
+                count_call_again();
+                add_command(command);
+                return;
+            }
+            flush_run(c);
+            set_call_state(key, c); // (the run before may have been blended by its calls: merge)
+            push_record(c, rec);
             count_call(key);
-            add_to_run(key, rec, command, slot, c);
+            open_run(key, rec, command, slot);
             return;
         }
         flush_run(c);
@@ -1401,11 +1419,11 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             key.zwrite = false;
         }
         canonical(key);
-        if (records && joins(key, rec + i)) {
+        if (const std::optional<RunKey> state = records ? joined(key, rec + i) : std::nullopt) {
             // (the open run's state is this call's: nothing set)
             counts_.record_calls++;
             count_call(key);
-            add_to_run(key, rec + i, command, slot, c);
+            extend_run(*state, command, c);
             continue;
         }
         flush_run(c);
@@ -1418,7 +1436,7 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
         if (records) {
             push_record(c, rec + i);
             counts_.record_calls++;
-            add_to_run(key, rec + i, command, slot, c);
+            open_run(key, rec + i, command, slot);
             continue;
         }
         push.flags = (m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | ap.mode << pcr::F_PASS_SHIFT;
