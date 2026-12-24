@@ -5547,6 +5547,8 @@ private:
         m.blend = blend;
         // (settled where the Z buffer is 16-bit: every 3D draw's; Drawer::settle_run's viewport is its)
         m.settle = settle_ && (flags & F_DECAL) && m.ztest && z_written && push.zmax == 0xFFFFu;
+        // (the effects: many over one another, and in no plane with what they are tested against)
+        m.corner_depth = corner_depth_on_ && exact_z_ && m.ztest && !z_written && !shadow && m.program == Program::nd700;
         {
             pcr::ShaderState &st = m.state;
             st.program = !b.native                                 ? 0
@@ -6035,6 +6037,9 @@ private:
     const bool fuse_on_ = getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") != 0;
     // Program 0x280's skins drawn together, then its shines (scn_group.h); developers' KF4_SCN_GROUP_280=0: as sent
     const bool group_on_ = !getenv("KF4_SCN_GROUP_280") || strcmp(getenv("KF4_SCN_GROUP_280"), "0") != 0;
+    // (exact Z) The effects tested by their corners' depth (Material::corner_depth); developers' KF4_SCN_CORNER_DEPTH=0: by
+    // exact Z
+    const bool corner_depth_on_ = !getenv("KF4_SCN_CORNER_DEPTH") || strcmp(getenv("KF4_SCN_CORNER_DEPTH"), "0") != 0;
     // The scenery's solid surfaces drawn before its blended ones (scn_order.h), where its decals are settled: with the
     // GPU's own depth (Low) the GPU gains nothing by it, and finding what may move costs the CPU. Developers'
     // KF4_SCN_ORDER=0: as sent

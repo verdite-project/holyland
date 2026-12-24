@@ -69,6 +69,9 @@ struct Material {
     // (exact Z) a decal that writes Z, given back its own depth where it won (scn_draw.cpp's record_settled,
     // pcr_canvas.cpp's settle_decal_depth): the depth surfaces have a stencil
     bool settle = false;
+    // (exact Z) tested by its corners' depth, the GPU's, with none worked out at a pixel (pcr_common.h's
+    // PCR_F_SCN_CORNER_DEPTH): an effect that writes no Z. From the scene's records alone; else by exact Z
+    bool corner_depth = false;
     // (the GPU's time by shader state, KF4_GPU_DETAIL: pcr_gpu_time.h's shader_state_key, without the first-draw field
     // the drawer adds by its pass)
     pcr::ShaderState state{};

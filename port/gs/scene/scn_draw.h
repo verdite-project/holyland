@@ -340,6 +340,9 @@ private:
     std::array<Vulkan::Program *, size_t(Program::count)> plain_{}, early_{}, first_id_{}, first_{};
     // (the same reading the draw's fields from the scene's records: PCR_RECORDS)
     std::array<Vulkan::Program *, size_t(Program::count)> plain_rec_{}, early_rec_{}, first_id_rec_{}, first_rec_{};
+    // (exact Z) plain_rec_ and early_rec_ ([1]) without it, for the draws that no pixel's depth is worked out for: those
+    // that test none, and Material::corner_depth's. The programs that have such draws alone
+    std::array<std::array<Vulkan::Program *, 2>, size_t(Program::count)> no_depth_rec_{};
     bool records_on_ = !getenv("KF4_SCN_RECORDS") || atoi(getenv("KF4_SCN_RECORDS")) != 0;
     // (3b: indirect draws possible here and not switched off, KF4_SCN_INDIRECT=0; the most commands one may have)
     bool indirect_on_ = !getenv("KF4_SCN_INDIRECT") || atoi(getenv("KF4_SCN_INDIRECT")) != 0;
