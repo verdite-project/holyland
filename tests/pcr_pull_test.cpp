@@ -60,6 +60,10 @@ void slow_gpu() {
         case PullChoice::later_due:
             nearer++;
             break;
+        case PullChoice::game_first:
+        case PullChoice::count:
+            CHECK(false); // (gives_way's, not pull_choice's)
+            break;
         }
     }
     // about a second of moments, 10 ms each: about 100 made
@@ -110,9 +114,87 @@ void game_frame_heavy() {
     CHECK(empty == 0);
 }
 
+// Issue 397: 60 a second on a GPU that takes cost a picture: a game frame every second vblank, a picture between at the
+// other, the game stopped while three vblanks wait. Returns the game's speed (1: full).
+double game_speed(double cost, bool give_way) {
+    const double vblank = 1.0 / 60.0;
+    double gpu_free = 0, now = 0;    // (when the GPU is done with what it was given; the game's time)
+    double done[4] = {0, 0, 0, 0};   // (when the last vblanks' pictures are done, the newest last)
+    const int vblanks = 600;
+    for (int i = 0; i < vblanks; i++) {
+        now += vblank;
+        int waiting = 1; // (this one)
+        for (double d : done) {
+            waiting += d > now ? 1 : 0;
+        }
+        const bool between = i % 2 == 1;
+        if (!between || !(give_way && gives_way(waiting))) {
+            gpu_free = (gpu_free > now ? gpu_free : now) + cost;
+        }
+        for (int k = 0; k < 3; k++) {
+            done[k] = done[k + 1];
+        }
+        done[3] = gpu_free;
+        now = done[1] > now ? done[1] : now; // (at most two behind)
+    }
+    return vblanks * vblank / now;
+}
+
+void game_first() {
+    CHECK(!gives_way(0));
+    CHECK(!gives_way(1)); // (the vblank sent ahead of its time)
+    CHECK(gives_way(2));
+    // time for every picture: nothing changes
+    CHECK(game_speed(0.010, true) > 0.99 && game_speed(0.010, false) > 0.99);
+    // time for the game's own alone: the game slowed to wait for the pictures between, and not once they give way
+    CHECK(game_speed(0.025, false) < 0.75);
+    CHECK(game_speed(0.025, true) > 0.97);
+}
+
+// The pictures between rest where giving way leaves fewer than the game's own 30 a second, and only there
+void rests() {
+    // a run of moments every 1/144 s, a picture made at every made_each-th, the others giving way; when it first rests
+    auto first_rest_s = [](BetweenRest &rest, double from_s, double to_s, int made_each) {
+        for (int i = 0; from_s + i / 144.0 < to_s; i++) {
+            const double now = from_s + i / 144.0;
+            if (rest.resting(now)) {
+                return now;
+            }
+            if (i % made_each == 0) {
+                rest.made(now);
+            } else {
+                rest.gave_way(now);
+            }
+        }
+        return -1.0;
+    };
+    BetweenRest enough; // (48 a second)
+    CHECK(first_rest_s(enough, 100, 110, 3) < 0);
+    BetweenRest few; // (18 a second): judged for half a second, then a rest of a second
+    const double first = first_rest_s(few, 100, 110, 8);
+    CHECK(first > 100.49 && first < 100.6);
+    CHECK(few.resting(first + 0.9) && !few.resting(first + 1.1));
+    // tried again and failing again: twice as long
+    const double second = first_rest_s(few, first + 1.1, first + 9, 8);
+    CHECK(second > first + 1.55 && second < first + 1.75);
+    CHECK(few.resting(second + 1.9) && !few.resting(second + 2.1));
+    // keeping up for a while, then not: a first rest again
+    CHECK(first_rest_s(few, second + 2.1, second + 10, 1) < 0);
+    const double third = first_rest_s(few, second + 10, second + 20, 8);
+    CHECK(third > 0 && few.resting(third + 0.9) && !few.resting(third + 1.1));
+    // one picture giving way now and then, the rate low for another reason (nothing asked): no rest
+    BetweenRest idle;
+    for (int i = 0; i < 20; i++) {
+        idle.gave_way(100 + i * 1.0);
+        CHECK(!idle.resting(100 + i * 1.0));
+    }
+}
+
 } // namespace
 
 int main() {
+    rests();
+    game_first();
     choices();
     slow_gpu();
     ready_choices();
