@@ -403,10 +403,7 @@ public:
         // its alpha test passed everywhere: none, ALWAYS, or its alpha the vertices' 0x80 and passing
         if (bits(a.test, 0, 1) && bits(a.test, 1, 3) != 1) {
             bool known = (!bits(a.prim, 4, 1) || !bits(a.tex0, 34, 1)) && alpha_one;
-            uint32_t aref = bits(a.test, 4, 8), atst = bits(a.test, 1, 3);
-            bool passes = atst == 2 ? 0x80 < aref : atst == 3 ? 0x80 <= aref : atst == 4 ? 0x80 == aref
-                        : atst == 5 ? 0x80 >= aref : atst == 6 ? 0x80 > aref : atst == 7 ? 0x80 != aref : false;
-            if (!known || !passes) {
+            if (!known || !alpha_test_passes_one(a.test)) {
                 return "the first pass's alpha test";
             }
         }

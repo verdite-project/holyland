@@ -194,6 +194,25 @@ Whole whole_place(uint slot) {
     return whole_corner(c, 1.0, v, picture_move(slot, s, v));
 }
 
+// ... and in the frame itself: VU1's own place times w
+Whole whole_place_in_frame(uint slot) {
+    vec4 c = vu_transform(d.vertex[vertex_set(slot)], qf(slot, 0u));
+    Whole r;
+    r.h = c.xyz;
+    r.w = c.w == 0.0 ? -1.0e-30 : c.w;
+    return r;
+}
+
+// VU1's clip judgement of a place (vu1_000_maths.h's): past the guard band (2047 about the 2048 middle) in X or Y, or Z
+// below 0
+bool vu_clipped(uint slot) {
+    vec4 c = vu_transform(d.vertex[vertex_set(slot)], qf(slot, 0u));
+    float q = vu_recip(c.w);
+    float x = vu_mul(c.x, q), y = vu_mul(c.y, q), z = vu_mul(c.z, q);
+    float rx = vu_add(x, -2048.0), ry = vu_add(y, -2048.0);
+    return !(abs(rx) <= 2047.0 && abs(ry) <= 2047.0) || ((floatBitsToUint(z) & 0x80000000u) != 0u && (floatBitsToUint(z) & 0x7F800000u) != 0u);
+}
+
 // The vertex's place as VU1 leaves it (its set's vertex matrix)
 Place vu_place(uint slot) {
     vec4 c = vu_transform(d.vertex[vertex_set(slot)], qf(slot, 0u));

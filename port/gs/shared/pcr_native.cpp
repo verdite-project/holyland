@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <map>
 #include <unordered_map>
 #include <span>
@@ -334,7 +335,7 @@ private:
                 }
                 if (!plan.kick) {
                     if (pictures_draw()) {
-                        draw_left_out(b, base, 1, NativeProgram::vu1_700, records_.buffer, record, front, canvas);
+                        draw_left_out(b, base, record, front, canvas);
                     }
                     continue;
                 }
@@ -342,7 +343,7 @@ private:
                 uint32_t prim = front.prim_in_effect();
                 NativeBatch nb;
                 nb.program = NativeProgram::vu1_700;
-                nb.first_triangle = list_kicked(b, plan.adc, base, 1, pictures_draw(), nb.triangle_count);
+                nb.first_triangle = list_kicked(b, plan.adc, base, pictures_draw(), nb.triangle_count);
                 if (nb.triangle_count == 0) {
                     continue;
                 }
@@ -676,8 +677,13 @@ private:
         return at;
     }
 
-    // A draw of program 0x280 (the skinned models): as VU1's run of each batch, the plan says whether the run draws
-    // (its strip and second pass, and so their registers) and which triangles VU1 kicks; those are listed each time
+    // Where a mesh is in the arena: its first vertex's number, and its parts' first triangle's in the triangles' buffer
+    struct Placed {
+        uint32_t vertex, triangle;
+    };
+
+    // A draw of program 0x280 (the skinned models): its parts, each with its sphere-mapped shine over it where it has
+    // one. What of them is in view is the GPU's to tell (pcr_nd280.vert).
     void draw_280(const RdDraw &d, const RdCamera &cam, GifFrontEnd &front, NativeSink &canvas) {
         counts_.draws++;
         Vu1Record280 k = vu1_record_280(d, cam);
@@ -688,75 +694,120 @@ private:
             k.offset[2 * c] = int32_t(offset & 0xFFFF);
             k.offset[2 * c + 1] = int32_t((offset >> 32) & 0xFFFF);
         }
-        uint32_t record = put_moved(records_280_, k, parts_.draw(d, cam, walk_));
+        NativeBatch nb;
+        nb.program = NativeProgram::vu1_280;
+        nb.instance = put_moved(records_280_, k, parts_.draw(d, cam, walk_));
+        nb.records = records_280_.buffer;
+        // (the first pass: every corner's alpha the colour's scale and bias's, min(w * 0 + 128, 255), when they are 0
+        // and 128; the sphere pass's alpha is vertex 1's of the same, the same 0x80)
+        nb.alpha_is_one = k.scale[3] == 0.0f && k.bias[3] == 128.0f;
         for (const auto &mesh : fetched_) {
             if (mesh->format != RD_VF_FLOAT_SKIN) {
                 counts_.unsupported++;
                 continue;
             }
-            uint32_t base = place(*mesh).vertex;
-            for (const RdBatch &b : mesh->batches) {
-                // what the run kicks: FOGCOL at an MSCAL (the set-up), the A+D packet; then, unless every vertex is
-                // clipped, the strip (PRIM from its tag), and the second pass's A+D packet and strip
-                if (b.start != RD_PROGRAM_CONTINUE) {
-                    front.write(gs_reg::fogcol, d.fogcol);
-                }
-                for (size_t i = 0; i + 1 < b.ad.size(); i += 2) {
-                    front.write(uint32_t(b.ad[i]), b.ad[i + 1]);
-                }
-                counts_.batches++;
-                Vu1Kicks280 plan;
-                if (!vu1_kicks_280(&mesh->vertices[size_t(b.first) * 32], b, k, plan)) {
-                    counts_.unsupported++;
-                    continue;
-                }
-                if (plan.all_clipped) {
-                    if (pictures_draw()) {
-                        draw_left_out(b, base, 2, NativeProgram::vu1_280, records_280_.buffer, record, front, canvas);
-                    }
-                    continue;
-                }
-                for (uint32_t pass = 0; pass < 1u + b.sphere; pass++) {
-                    if (pass) {
-                        for (size_t i = 0; i + 1 < b.ad2.size(); i += 2) {
-                            front.write(uint32_t(b.ad2[i]), b.ad2[i + 1]);
-                        }
-                    }
-                    front.write(gs_reg::prim, ((pass ? b.tag2[0] : b.tag[0]) >> 47) & 0x7FF);
-                    uint32_t prim = front.prim_in_effect();
-                    NativeBatch nb;
-                    nb.program = NativeProgram::vu1_280;
-                    nb.first_triangle = list_kicked(b, plan.adc, base, 2, pictures_draw(), nb.triangle_count);
-                    if (nb.triangle_count == 0) {
-                        continue;
-                    }
-                    nb.arena = arena_.buffer;
-                    nb.records = records_280_.buffer;
-                    nb.triangles = kicked_.buffer;
-                    nb.first_vertex = base + 2 * b.first;
-                    nb.vertex_count = b.count;
-                    nb.instance = record | ((prim >> 9) & 1) << 28 | pass << 29 | ((prim >> 3) & 1) << 30;
-                    // (the first pass: every corner's alpha the colour's scale and bias's, min(w * 0 + 128, 255), when
-                    // they are 0 and 128; the sphere pass's alpha is vertex 1's of the same, the same 0x80)
-                    nb.alpha_is_one = k.scale[3] == 0.0f && k.bias[3] == 128.0f;
-                    name_picture(nb);
-                    canvas.native_batch(front.registers(), prim, nb);
-                    counts_.triangles += nb.triangle_count;
-                }
+            const Placed at = place(*mesh);
+            nb.arena = arena_.buffer;
+            nb.triangles = triangles_.buffer;
+            for (const RdPart &part : mesh->parts) {
+                draw_part_280(*mesh, part, at, d.fogcol, nb, front, canvas);
             }
         }
         fetched_.clear();
     }
 
-    // A batch VU1 kicks nothing of (every vertex clipped: a character or an effect wholly out of the frame's view), its
-    // triangles listed for the pictures between only (list_kicked's left out). Its first pass alone (a 0x280 batch's
-    // sphere-mapped shine is not drawn: its registers are another A+D packet), and PRIM from its tag given to the canvas
+    // A part of a skinned mesh placed at `at`: whole where its shines may follow all its skins, else its batches one
+    // after another. of_draw: what its draw's batches have in common (the record alone for the instance)
+    void draw_part_280(const RdMeshData &mesh, const RdPart &part, const Placed &at, uint64_t fogcol,
+                       const NativeBatch &of_draw, GifFrontEnd &front, NativeSink &canvas) {
+        const RdBatch &b = mesh.batches[part.first_batch];
+        if (b.start != RD_PROGRAM_CONTINUE) {
+            front.write(gs_reg::fogcol, fogcol); // (an MSCAL: the set-up kicks FOGCOL)
+        }
+        counts_.batches += part.batch_count;
+        if (part.batch_count == 1 || !b.sphere || shine_may_wait(b, of_draw.alpha_is_one, front)) {
+            draw_run_280(b, part.first, part.count, part.first_triangle, part.triangle_count, at, of_draw, front, canvas);
+            return;
+        }
+        uint32_t first_triangle = part.first_triangle;
+        for (uint32_t i = 0; i < part.batch_count; i++) {
+            const RdBatch &one = mesh.batches[part.first_batch + i];
+            const uint32_t triangles = uint32_t(one.triangles.size() / 3);
+            draw_run_280(one, one.first, one.count, first_triangle, triangles, at, of_draw, front, canvas);
+            first_triangle += triangles;
+        }
+    }
+
+    // Vertices and triangles of a skinned mesh drawn with b's registers: the skin, then its shine
+    void draw_run_280(const RdBatch &b, uint32_t first, uint32_t count, uint32_t first_triangle, uint32_t triangle_count,
+                      const Placed &at, const NativeBatch &of_draw, GifFrontEnd &front, NativeSink &canvas) {
+        for (uint32_t pass = 0; pass < 1u + b.sphere; pass++) {
+            write_all(pass ? b.ad2 : b.ad, front);
+            front.write(gs_reg::prim, ((pass ? b.tag2[0] : b.tag[0]) >> 47) & 0x7FF);
+            if (triangle_count == 0) {
+                continue;
+            }
+            const uint32_t prim = front.prim_in_effect();
+            NativeBatch nb = of_draw;
+            nb.first_triangle = at.triangle + first_triangle;
+            nb.triangle_count = triangle_count;
+            nb.first_vertex = at.vertex + 2 * first;
+            nb.vertex_count = count;
+            nb.instance |= ((prim >> 9) & 1) << 28 | pass << 29 | ((prim >> 3) & 1) << 30;
+            name_picture(nb);
+            canvas.native_batch(front.registers(), prim, nb);
+            counts_.triangles += triangle_count;
+        }
+    }
+
+    // Whether a part's skins may all be drawn before its shines (scn_group.h: a shine shows only where its own skin is
+    // still frontmost). So it is where each skin hides what is behind it: opaque, no texel cut out, and both passes test
+    // Z GEQUAL in one Z buffer, which the skin writes.
+    static bool shine_may_wait(const RdBatch &b, bool alpha_is_one, const GifFrontEnd &front) {
+        const GsRegisterFile &file = front.registers();
+        const uint32_t skin = uint32_t(b.tag[0] >> 47) & 0x7FF, shine = uint32_t(b.tag2[0] >> 47) & 0x7FF;
+        if (!(file.reg[gs_reg::prmodecont] & 1)) {
+            return false; // (PRMODE's fields, not PRIM's: no model's)
+        }
+        // (a register of a pass's context: as its packet writes it, else as it is)
+        const auto of = [&](uint32_t reg_1, uint32_t prim, std::initializer_list<const std::vector<uint64_t> *> packets) {
+            const uint32_t reg = reg_1 + ((prim >> 9) & 1);
+            uint64_t value = file.reg[reg];
+            for (const std::vector<uint64_t> *ad : packets) {
+                for (size_t i = 0; i + 1 < ad->size(); i += 2) {
+                    value = (*ad)[i] == reg ? (*ad)[i + 1] : value;
+                }
+            }
+            return value;
+        };
+        const auto of_skin = [&](uint32_t reg_1) { return of(reg_1, skin, {&b.ad}); };
+        const auto of_shine = [&](uint32_t reg_1) { return of(reg_1, shine, {&b.ad, &b.ad2}); };
+        const uint64_t test = of_skin(gs_reg::test_1), test2 = of_shine(gs_reg::test_1), zbuf = of_skin(gs_reg::zbuf_1);
+        const bool by_alpha = (of_skin(gs_reg::alpha_1) & 0xFF) == 0x44; // (Cs As + Cd (1 - As): Cs where As is 1)
+        const bool opaque = !((skin >> 6) & 1) || (by_alpha && alpha_is_one);
+        // (the texture's alpha is the pixel's where it is textured and TEX0's TCC is set)
+        const bool own_alpha = !((skin >> 4) & 1) || !((of_skin(gs_reg::tex0_1) >> 34) & 1);
+        const bool always = !(test & 1) || ((test >> 1) & 7) == 1;
+        const bool cut_out = !always && !(own_alpha && alpha_is_one && alpha_test_passes_one(test));
+        const auto by_z = [](uint64_t t) { return ((t >> 14) & 1) == 0 && ((t >> 16) & 7) == 5; }; // (no DATE; GEQUAL)
+        const bool writes_z = ((zbuf >> 32) & 1) == 0;
+        const bool one_z = (zbuf & 0x0F0001FFu) == (of_shine(gs_reg::zbuf_1) & 0x0F0001FFu);
+        return opaque && !cut_out && by_z(test) && by_z(test2) && writes_z && one_z;
+    }
+
+    static void write_all(const std::vector<uint64_t> &ad, GifFrontEnd &front) {
+        for (size_t i = 0; i + 1 < ad.size(); i += 2) {
+            front.write(uint32_t(ad[i]), ad[i + 1]);
+        }
+    }
+
+    // A batch VU1 kicks nothing of (every vertex clipped: an effect wholly out of the frame's view), its triangles listed
+    // for the pictures between only (list_kicked's left out), and PRIM from its tag given to the canvas
     // without writing it: VU1 kicks neither, so the GS's registers stay as the frame leaves them.
-    void draw_left_out(const RdBatch &b, uint32_t base, uint32_t slots, NativeProgram program, const BufferHandle &records,
-                       uint32_t record, GifFrontEnd &front, NativeSink &canvas) {
+    void draw_left_out(const RdBatch &b, uint32_t base, uint32_t record, GifFrontEnd &front, NativeSink &canvas) {
         NativeBatch nb;
-        nb.program = program;
-        nb.first_triangle = list_kicked(b, nullptr, base, slots, true, nb.triangle_count);
+        nb.program = NativeProgram::vu1_700;
+        nb.first_triangle = list_kicked(b, nullptr, base, true, nb.triangle_count);
         if (nb.triangle_count == 0) {
             return;
         }
@@ -767,25 +818,23 @@ private:
             prim = (prim & 7) | (uint32_t(file.reg[gs_reg::prmode]) & 0x7F8); // (GifFrontEnd::prim_in_effect's)
         }
         nb.arena = arena_.buffer;
-        nb.records = records;
+        nb.records = records_.buffer;
         nb.triangles = kicked_.buffer;
-        nb.first_vertex = base + slots * b.first;
+        nb.first_vertex = base + b.first;
         nb.vertex_count = b.count;
-        nb.instance = program == NativeProgram::vu1_280 ? (record | ((prim >> 9) & 1) << 28 | ((prim >> 3) & 1) << 30)
-                                                        : (record | ((prim >> 3) & 1) << 30);
+        nb.instance = record | ((prim >> 3) & 1) << 30;
         name_picture(nb);
         canvas.native_batch(file, prim, nb);
         counts_.triangles += nb.triangle_count;
     }
 
-    // The triangles VU1 kicks of a batch (those whose kick has no ADC), listed for one pass: each the arena's slots of its
-    // corners and of its kick (slots a vertex takes: 1 for 0x700's, 2 for 0x280's). Their first's place; n their count.
+    // The triangles VU1 kicks of a batch of program 0x700's (those whose kick has no ADC), listed: each the arena's
+    // numbers of its corners and of its kick. Their first's place; n their count.
     // With pictures between to draw (left_out_too), the triangles VU1 left out too, their kick's slot with bit 31 set:
     // the frame does not draw them, a picture between draws them whole (port/render/shaders/whole_triangle.h): in a
     // fast turn of the mouse the pictures turn far past the frame, to the characters and effects VU1 left out of it.
     // adc null: VU1 kicks none of the batch (every triangle left out).
-    uint32_t list_kicked(const RdBatch &b, const bool *adc, uint32_t base, uint32_t slots, bool left_out_too,
-                         uint32_t &n) {
+    uint32_t list_kicked(const RdBatch &b, const bool *adc, uint32_t base, bool left_out_too, uint32_t &n) {
         n = 0;
         for (size_t i = 0; i + 2 < b.triangles.size(); i += 3) {
             bool out = adc == nullptr || adc[b.triangles[i + 2]];
@@ -799,27 +848,22 @@ private:
         }
         uint32_t first = kicked_.used;
         uint32_t *out = reinterpret_cast<uint32_t *>(kicked_.map) + size_t(first) * 4;
-        uint32_t slot0 = base + slots * b.first;
+        const uint32_t first_vertex = base + b.first;
         for (size_t i = 0; i + 2 < b.triangles.size(); i += 3) {
             uint32_t kick = b.triangles[i + 2];
             bool left_out = adc == nullptr || adc[kick];
             if (left_out && !left_out_too) {
                 continue;
             }
-            out[0] = slot0 + slots * b.triangles[i];
-            out[1] = slot0 + slots * b.triangles[i + 1];
-            out[2] = slot0 + slots * kick;
-            out[3] = (slot0 + slots * kick) | (left_out ? 0x80000000u : 0u);
+            out[0] = first_vertex + b.triangles[i];
+            out[1] = first_vertex + b.triangles[i + 1];
+            out[2] = first_vertex + kick;
+            out[3] = (first_vertex + kick) | (left_out ? 0x80000000u : 0u);
             out += 4;
         }
         kicked_.used += n;
         return first;
     }
-
-    // Where a mesh is in the arena: its first vertex's number, and its parts' first triangle's in the triangles' buffer
-    struct Placed {
-        uint32_t vertex, triangle;
-    };
 
     // The mesh's place (put there the first time it is drawn into this arena, its parts' triangles with it)
     Placed place(const RdMeshData &m) {
@@ -853,14 +897,15 @@ private:
     // of its kick with how many of the two kicks before it are the batch's (bits 28-29: VU1's clipping looks at those)
     void place_triangles(const RdMeshData &m, const Placed &at) {
         uint32_t *out = reinterpret_cast<uint32_t *>(triangles_.map) + size_t(at.triangle) * 4;
+        const uint32_t numbers = rd_vertex_words(m.format) * 4 / VERTEX_BYTES; // (a vertex takes)
         for (const RdBatch &b : m.batches) {
-            const uint32_t first = at.vertex + b.first;
+            const uint32_t first = at.vertex + numbers * b.first;
             for (size_t i = 0; i + 2 < b.triangles.size(); i += 3) {
                 const uint32_t kick = b.triangles[i + 2];
-                out[0] = first + b.triangles[i];
-                out[1] = first + b.triangles[i + 1];
-                out[2] = first + kick;
-                out[3] = (first + kick) | std::min(kick, 2u) << 28;
+                out[0] = first + numbers * b.triangles[i];
+                out[1] = first + numbers * b.triangles[i + 1];
+                out[2] = first + numbers * kick;
+                out[3] = (first + numbers * kick) | std::min(kick, 2u) << 28;
                 out += 4;
             }
         }

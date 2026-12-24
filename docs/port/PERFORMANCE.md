@@ -133,10 +133,10 @@ Aimed at slower CPUs (the Steam Deck and the like): work the port did only becau
 Ryzen 7 5700X and RX 9070 XT, headless, a simulated 90 Hz screen, four cores, native draw at 2x, Depth High: the whole
 process's CPU, ms a second of play, two runs each. Not measured on a Deck.
 
-| | before | after ce1096e7 |
+| | before | after |
 |---|---|---|
-| map 00, the Head Eaters | 884 | 353 |
-| map 7, the archers' hall | 788 | about 345 (before ce1096e7: not measured again after it) |
+| map 00, the Head Eaters | 884 | about 310 |
+| map 7, the archers' hall | 788 | about 305 |
 
 31 other places: 156-400. What changed:
 
@@ -144,6 +144,11 @@ process's CPU, ms a second of play, two runs each. Not measured on a Deck.
 - The game's thread hands a DMA transfer to a sleeping thread; the PS2's registers are no longer polled. The pictures'
   thread (`kf4-between`) sleeps until a picture is due.
 - A model part is one mesh and one draw (`rd_mesh_from_part`), not one a VU1 block: 2.26M native batches a run to 0.80M.
+- Characters (program 0x280) are drawn as the scenery is: each mesh's triangles are in the GPU's memory once and the GPU
+  leaves out what VU1's clip test did, where the CPU tested every vertex and listed the triangles again each frame. Alike
+  batches are one part (`rd_parts_of`), its shines after all its skins where that shows the same (`shine_may_wait`).
+- A scene's records and placing are made once and kept with it (`SceneRecords`, `ScenePlacing`), not again for each of
+  its pictures between: 10-15 ms a second.
 - A texture sent to its own buffer in its own format is copied from what was sent (`copied_from_uploads`), not written
   into the GS's scrambled memory and read back. Otherwise only the blocks it reads are, and only the part that is read
   is decoded. The smaller levels are made when a draw reads them. In the opening video kf4-pc's CPU over 3 s went from

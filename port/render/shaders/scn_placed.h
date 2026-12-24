@@ -33,7 +33,7 @@ float scn_own_zfrac(float zf, uint z) {
 }
 
 #define SCN_PLACED_DROP 1u    // (moved) moved()'s drop
-#define SCN_PLACED_CLIPPED 2u // (0x000) VU1's ADC for it (vu_clipped)
+#define SCN_PLACED_CLIPPED 2u // VU1's ADC for it (vu_clipped)
 
 uint scn_pack_rgba(uvec4 c) {
     return (c.x & 0xFFu) | (c.y & 0xFFu) << 8 | (c.z & 0xFFu) << 16 | (c.w & 0xFFu) << 24;

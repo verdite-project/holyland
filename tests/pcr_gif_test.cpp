@@ -1288,9 +1288,27 @@ void test_random_bytes() {
     CHECK(events.ok);
 }
 
+// TEST's fields: ATE, ATST, AREF
+constexpr uint64_t alpha_test(uint32_t atst, uint32_t aref) {
+    return 1 | uint64_t(atst) << 1 | uint64_t(aref) << 4;
+}
+
+void test_alpha_test_passes_one() {
+    CHECK(alpha_test_passes_one(0));      // (no test)
+    CHECK(alpha_test_passes_one(0xE));    // (off, whatever its fields say)
+    CHECK(alpha_test_passes_one(0x5000D)); // (the characters': GREATER than 0)
+    for (uint32_t aref : {0u, 0x7Fu, 0x80u, 0x81u, 0xFFu}) {
+        const bool passes[8] = {false, true, 0x80 < aref, 0x80 <= aref, 0x80 == aref, 0x80 >= aref, 0x80 > aref, 0x80 != aref};
+        for (uint32_t atst = 0; atst < 8; atst++) {
+            CHECK(alpha_test_passes_one(alpha_test(atst, aref)) == passes[atst]);
+        }
+    }
+}
+
 } // namespace
 
 int main() {
+    test_alpha_test_passes_one();
     test_register_writes();
     test_primitive_types();
     test_xyz2_and_xyz3();
