@@ -827,6 +827,10 @@ foreach(target ${KF4_GAME_TARGETS} game_host)
     target_compile_options(${target} PRIVATE ${KF4_GAME_FLAGS} ${KF4_EE_FLOAT_FLAGS} ${KF4_GAME_ERRORS}
         -include ${CMAKE_SOURCE_DIR}/port/include/port/libm_ps2.h)
 endforeach()
+# (the decomp's files run on the game's threads alone, whose floats round as the VU's: port/include/port/vu_float.h)
+foreach(target ${KF4_GAME_TARGETS})
+    target_compile_definitions(${target} PRIVATE PORT_VU_GAME_THREADS)
+endforeach()
 add_custom_target(game DEPENDS ${KF4_GAME_TARGETS} game_host)
 
 # ---- The PS2's math library -----------------------------------------------------------------------

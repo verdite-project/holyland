@@ -149,6 +149,9 @@ process's CPU, ms a second of play, two runs each. Not measured on a Deck.
   batches are one part (`rd_parts_of`), its shines after all its skins where that shows the same (`shine_may_wait`).
 - A scene's records and placing are made once and kept with it (`SceneRecords`, `ScenePlacing`), not again for each of
   its pictures between: 10-15 ms a second.
+- The game's VU0 maths (collision, AI, models) in the host's own floats where they give the VU's bits, which its threads'
+  rounding makes them do but for the VU's largest values (`vu_host_add` ..., `port/vu_float.h`): the game's thread 76 to 62
+  ms a second at the Head Eaters, 80 to 70 in the archers' hall.
 - A texture sent to its own buffer in its own format is copied from what was sent (`copied_from_uploads`), not written
   into the GS's scrambled memory and read back. Otherwise only the blocks it reads are, and only the part that is read
   is decoded. The smaller levels are made when a draw reads them. In the opening video kf4-pc's CPU over 3 s went from

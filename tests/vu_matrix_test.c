@@ -100,6 +100,42 @@ static void test_rotation(void) {
     compare("sceVu0RotMatrixX", 0, got, wanted, sizeof(got));
 }
 
+/* One operation in the host's floats (the game's mode) against the exact arithmetic */
+static void test_operations(int kind) {
+    const float a = value(kind), b = next_random() % 8 == 0 ? vu_float_from_bits(vu_float_bits(a) ^ (next_random() & 0x80000001u)) : value(kind);
+    const float got[5] = {vu_host_add(a, b), vu_host_sub(a, b), vu_host_mul(a, b), vu_host_div(a, b), vu_host_sqrt(a)};
+    const float wanted[5] = {Vu_FAdd(a, b), Vu_FSub(a, b), Vu_FMul(a, b), Vu_FDiv(a, b), Vu_FSqrt(a)};
+    const float root = vu_host_div(a, vu_host_sqrt(b)), exact_root = Vu_FRsqrt(a, b);
+
+    compare("an operation", kind, got, wanted, sizeof(got));
+    compare("the reciprocal root", kind, &root, &exact_root, sizeof(root));
+}
+
+/* libvu0's vector calls in the game's mode and in the host's (the exact arithmetic) */
+static void test_vectors(int kind) {
+    float a[4], b[4], result[2][8][4];
+    const uint32_t modes[2] = {PORT_MXCSR_HOST, PORT_MXCSR_EE};
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        a[i] = value(kind);
+        b[i] = value(kind);
+    }
+    memset(result, 0, sizeof(result));
+    for (i = 0; i < 2; i++) {
+        set_mode(modes[i]);
+        sceVu0AddVector(result[i][0], a, b);
+        sceVu0SubVector(result[i][1], a, b);
+        sceVu0MulVector(result[i][2], a, b);
+        sceVu0ScaleVector(result[i][3], a, b[0]);
+        sceVu0DivVector(result[i][4], a, b[0]);
+        sceVu0OuterProduct(result[i][5], a, b);
+        sceVu0Normalize(result[i][6], a);
+        result[i][7][0] = sceVu0InnerProduct(a, b);
+    }
+    compare("a vector call", kind, result[1], result[0], sizeof(result[0]));
+}
+
 int main(void) {
     const uint32_t modes[2] = {PORT_MXCSR_EE, PORT_MXCSR_HOST};
     int mode, kind, i;
@@ -114,6 +150,15 @@ int main(void) {
             for (i = 0; i < 300000; i++) {
                 test_matrix(kind);
             }
+        }
+    }
+    set_mode(PORT_MXCSR_EE);
+    for (kind = 0; kind < 4; kind++) {
+        for (i = 0; i < 3000000; i++) {
+            test_operations(kind);
+        }
+        for (i = 0; i < 300000; i++) {
+            test_vectors(kind);
         }
     }
     for (i = 0; i < 1000000; i++) {

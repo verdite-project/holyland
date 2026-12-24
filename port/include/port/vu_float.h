@@ -160,19 +160,69 @@ static inline float vu_float_from_bits(uint32_t bits) {
     return f;
 }
 
+/* The same operations in the host's own floats, for a thread that rounds toward zero and flushes denormals (the game's:
+   port/platform.h's PORT_MXCSR_EE). There an ordinary value's result has the VU's bits. Only the VU's largest values
+   differ, which are infinities and NaNs to the host: an operand that is one, or a result past the host's largest, shows
+   in the result (or in the divisor, which can hide it), and is worked out again the exact way. */
+static inline int vu_float_ordinary(float f) {
+    return __builtin_expect((vu_float_bits(f) & 0x7FFFFFFFu) < 0x7F7FFFFFu, 1) != 0;
+}
+
+static inline float vu_host_add(float a, float b) {
+    const float r = a + b;
+
+    return vu_float_ordinary(r) ? r : vu_float_from_bits(vu_float_add(vu_float_bits(a), vu_float_bits(b)));
+}
+
+static inline float vu_host_sub(float a, float b) {
+    const float r = a - b;
+
+    return vu_float_ordinary(r) ? r : vu_float_from_bits(vu_float_sub(vu_float_bits(a), vu_float_bits(b)));
+}
+
+static inline float vu_host_mul(float a, float b) {
+    const float r = a * b;
+
+    return vu_float_ordinary(r) ? r : vu_float_from_bits(vu_float_mul(vu_float_bits(a), vu_float_bits(b)));
+}
+
+static inline float vu_host_div(float a, float b) {
+    const float r = a / b;
+
+    return vu_float_ordinary(r) && vu_float_ordinary(b)
+               ? r
+               : vu_float_from_bits(vu_float_div(vu_float_bits(a), vu_float_bits(b)));
+}
+
+static inline float vu_host_sqrt(float a) {
+    const float r = __builtin_sqrtf(__builtin_fabsf(a));
+
+    return vu_float_ordinary(r) ? r : vu_float_from_bits(vu_float_sqrt(vu_float_bits(a)));
+}
+
 /* The same operations on the floats the game's VU0 code keeps (math/vu0.h's register helpers, and the
    VU0 blocks of the game files written out in C): one VU instruction's lane each. A float holding a VU
    value with exponent 255 is an infinity or NaN to the host, so only these touch it, never host
-   arithmetic. */
+   arithmetic. PORT_VU_GAME_THREADS: defined for the files that run on the game's threads alone (the
+   decomp's, CMakeLists.txt), whose float mode makes the host's operations the VU's. */
+#ifdef PORT_VU_GAME_THREADS
+static inline float Vu_FAdd(float a, float b) { return vu_host_add(a, b); }
+static inline float Vu_FSub(float a, float b) { return vu_host_sub(a, b); }
+static inline float Vu_FMul(float a, float b) { return vu_host_mul(a, b); }
+/* DIV: a / b, by zero the largest float with the quotient's sign */
+static inline float Vu_FDiv(float a, float b) { return vu_host_div(a, b); }
+/* SQRT: the square root of |a| */
+static inline float Vu_FSqrt(float a) { return vu_host_sqrt(a); }
+/* RSQRT: a / sqrt(|b|), one operation */
+static inline float Vu_FRsqrt(float a, float b) { return vu_host_div(a, vu_host_sqrt(b)); }
+#else
 static inline float Vu_FAdd(float a, float b) { return vu_float_from_bits(vu_float_add(vu_float_bits(a), vu_float_bits(b))); }
 static inline float Vu_FSub(float a, float b) { return vu_float_from_bits(vu_float_sub(vu_float_bits(a), vu_float_bits(b))); }
 static inline float Vu_FMul(float a, float b) { return vu_float_from_bits(vu_float_mul(vu_float_bits(a), vu_float_bits(b))); }
-/* DIV: a / b, by zero the largest float with the quotient's sign */
 static inline float Vu_FDiv(float a, float b) { return vu_float_from_bits(vu_float_div(vu_float_bits(a), vu_float_bits(b))); }
-/* SQRT: the square root of |a| */
 static inline float Vu_FSqrt(float a) { return vu_float_from_bits(vu_float_sqrt(vu_float_bits(a))); }
-/* RSQRT: a / sqrt(|b|), one operation */
 static inline float Vu_FRsqrt(float a, float b) { return vu_float_from_bits(vu_float_rsqrt(vu_float_bits(a), vu_float_bits(b))); }
+#endif
 static inline float Vu_FMax(float a, float b) { return vu_float_from_bits(vu_float_max(vu_float_bits(a), vu_float_bits(b))); }
 static inline float Vu_FMini(float a, float b) { return vu_float_from_bits(vu_float_mini(vu_float_bits(a), vu_float_bits(b))); }
 static inline float Vu_FAbs(float a) { return vu_float_from_bits(vu_float_abs(vu_float_bits(a))); }
