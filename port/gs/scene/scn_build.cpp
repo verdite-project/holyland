@@ -931,7 +931,7 @@ public:
         }
         frame_++;
         evict_textures();
-        let_go_of_idle_depth();
+        let_go_of_idle_targets();
         vram_diag::tick();
     }
 
@@ -2140,16 +2140,18 @@ public:
                 (unsigned long long)counts_.date_copies_native, (unsigned long long)counts_.alpha_resets,
                 (unsigned long long)counts_.alpha_read_frames, (unsigned long long)counts_.alpha_checked_frames);
         fprintf(stderr,
-                "[stats] scene renderer targets and textures: %llu targets made, %llu grown, %llu filled from uploads, "
-                "%llu uploads written into them, %llu copies between them, %llu depth aliases cleared; textures %llu "
+                "[stats] scene renderer targets and textures: %llu targets made, %llu come back, %llu grown, %llu filled from uploads, "
+                "%llu uploads written into them (%llu writes from pixels staged before), %llu copies between them, %llu depth aliases cleared; textures %llu "
                 "decoded, %llu sampled (%llu fonts, word pictures and buttons made finer, %llu at the GPU's own level), %llu from targets "
                 "(%llu into a kept image), "
                 "%llu missing, %llu reused; "
                 "%llu shader blends, %llu read-backs; "
                 "not drawn: %llu shapes, %llu blends, %llu textures on targets, %llu copies, %llu uploads into targets, "
                 "%llu read-backs; %llu uploads asked again passed\n",
-                (unsigned long long)counts_.targets_made, (unsigned long long)counts_.targets_grown,
+                (unsigned long long)counts_.targets_made, (unsigned long long)counts_.targets_back,
+                (unsigned long long)counts_.targets_grown,
                 (unsigned long long)counts_.filled_from_uploads, (unsigned long long)counts_.uploads_into_targets,
+                (unsigned long long)counts_.staged_again,
                 (unsigned long long)counts_.copies_between_targets, (unsigned long long)counts_.depth_aliases_cleared,
                 (unsigned long long)counts_.textures_uploaded, (unsigned long long)counts_.textures_sampled,
                 (unsigned long long)counts_.finer_pictures, (unsigned long long)counts_.textures_gpu_levels,
@@ -3584,15 +3586,23 @@ private:
                 taken.emplace_back(o.get(), y);
             }
         }
-        made->image = make_target_image(made->width(), made->height, false, made->psm);
-        if (!made->image) {
-            return {};
+        const uint32_t asked = made->height;
+        if (taken.empty()) {
+            come_back(*made);
         }
-        counts_.targets_made++;
+        if (made->image) {
+            counts_.targets_back++;
+        } else {
+            made->image = make_target_image(made->width(), made->height, false, made->psm);
+            if (!made->image) {
+                return {};
+            }
+            counts_.targets_made++;
+        }
         op_clear(made->image, false);
-        const bool whole = covered && taken.empty() && made->height == height;
+        const bool whole = covered && taken.empty() && asked == height;
         if (!whole) {
-            fill_from_uploads(*made);
+            fill_from_uploads(*made, asked);
             for (auto [o, y] : taken) {
                 uint32_t top = y * scale_[1];
                 uint32_t rows = made->image->get_height() - std::min(top, made->image->get_height());
@@ -3636,13 +3646,61 @@ private:
         return depth_.back().get();
     }
 
-    // (pcr_canvas.cpp's let_go_of_idle_depth)
+    // (pcr_canvas.cpp's let_go_of_idle_depth, and the colour targets let go that did not come back, and the
+    // staged pixels not written again)
     static constexpr uint64_t IDLE_DEPTH_VBLANKS = 600;
-    void let_go_of_idle_depth() {
+    void let_go_of_idle_targets() {
         for (auto it = depth_.begin(); it != depth_.end();) {
             Target *s = it->get();
             it = frame_ > s->used && frame_ - s->used > IDLE_DEPTH_VBLANKS ? depth_.erase(it) : std::next(it);
         }
+        std::erase_if(let_go_, [&](const LetGo &l) { return l.when + LET_GO_VBLANKS < frame_; });
+        std::erase_if(staged_, [&](const StagedPixels &k) { return k.used + STAGED_VBLANKS < frame_; });
+    }
+
+    // A colour target let go for others drawn over its pages, kept: a frame that draws several in turn over the same
+    // pages (the water's pictures at map 27, and its copy of the frame) has them all again in the next. Its image, and
+    // the height it had grown to, for the target made there again
+    struct LetGo {
+        Target target;
+        uint64_t when = 0; // (the vblank)
+    };
+    std::vector<LetGo> let_go_;
+    static constexpr size_t LET_GO_MOST = 8;
+    static constexpr uint64_t LET_GO_VBLANKS = 60;
+
+    void keep_let_go(Target &t) {
+        if (t.depth || !t.image) {
+            return;
+        }
+        std::erase_if(let_go_, [&](const LetGo &l) {
+            return l.target.base_page == t.base_page && l.target.fbw == t.fbw && l.target.psm == t.psm;
+        });
+        if (let_go_.size() == LET_GO_MOST) {
+            let_go_.erase(let_go_.begin());
+        }
+        let_go_.push_back({std::move(t), frame_});
+    }
+
+    // made, about to be made, as the target let go there in an earlier vblank was: at its height, unless that reaches
+    // a target that made does not, and with its image if so (what is in it is not made's: to be cleared)
+    void come_back(Target &made) {
+        auto it = std::find_if(let_go_.begin(), let_go_.end(), [&](const LetGo &l) {
+            return l.when < frame_ && l.target.base_page == made.base_page && l.target.fbw == made.fbw &&
+                   l.target.psm == made.psm && l.target.height >= made.height;
+        });
+        if (it == let_go_.end()) {
+            return;
+        }
+        const uint32_t end = it->target.end_page();
+        for (const auto &o : colour_) {
+            if (o->overlaps(made.end_page(), end) && !o->overlaps(made.base_page, made.end_page())) {
+                return;
+            }
+        }
+        made.height = it->target.height;
+        made.image = std::move(it->target.image);
+        let_go_.erase(it);
     }
 
     void let_go_overlapping(std::vector<std::unique_ptr<Target>> &list, uint32_t first, uint32_t end) {
@@ -3652,6 +3710,7 @@ private:
                     alpha_clear_ = nullptr;
                 }
                 forget_held((*it)->image.get());
+                keep_let_go(**it);
                 it = list.erase(it);
             } else {
                 ++it;
@@ -3731,6 +3790,7 @@ private:
             if (o != &grown && o->base_page >= old_end && o->base_page < end) {
                 forget_alpha(o->image.get());
                 forget_held(o->image.get());
+                keep_let_go(*o);
                 it = colour_.erase(it);
             } else {
                 ++it;
@@ -3738,12 +3798,12 @@ private:
         }
     }
 
-    // (pcr_canvas.cpp's fill_from_uploads)
-    void fill_from_uploads(Target &s) {
+    // (pcr_canvas.cpp's fill_from_uploads) The first rows rows of s
+    void fill_from_uploads(Target &s, uint32_t rows) {
         if (s.psm != GSN_PSMCT32) {
             return;
         }
-        uint32_t w = s.width(), h = s.height;
+        uint32_t w = s.width(), h = rows;
         std::vector<uint32_t> pixels;
         bool any = false;
         for (uint32_t page = s.base_page; page < s.end_page(); page++) {
@@ -3773,19 +3833,54 @@ private:
         write_pixels(s, 0, 0, w, h, pixels.data());
     }
 
-    // GS pixels (RGBA8, w x h) into a colour target at (x, y), each repeated at the scale: a staged image, blitted
-    void write_pixels(Target &s, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint32_t *pixels) {
+    // Pixels written into a target, in an image: kept, since the game sends the same ones into the same pages again every
+    // frame (the pictures the water and the creatures' skins are made from), and has drawn over them in between
+    struct StagedPixels {
+        uint32_t width = 0, height = 0;
+        std::vector<uint8_t> bytes;
+        ImageHandle image;
+        uint64_t used = 0; // (the vblank)
+    };
+    std::vector<StagedPixels> staged_;
+    static constexpr size_t STAGED_MOST = 8;
+    static constexpr uint64_t STAGED_VBLANKS = 60;
+
+    ImageHandle staged_pixels(uint32_t w, uint32_t h, const void *pixels) {
+        const size_t size = size_t(w) * h * 4;
+        for (StagedPixels &k : staged_) {
+            if (k.width == w && k.height == h && memcmp(k.bytes.data(), pixels, size) == 0) {
+                k.used = frame_;
+                counts_.staged_again++;
+                return k.image;
+            }
+        }
         ImageCreateInfo info = ImageCreateInfo::immutable_2d_image(w, h, VK_FORMAT_R8G8B8A8_UNORM);
         info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         info.layout = ImageLayout::General;
         info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
         ImageInitialData data = {pixels, 0, 0};
-        ImageHandle staged = device_.create_image(info, &data);
-        if (!staged) {
-            return;
+        ImageHandle image = device_.create_image(info, &data);
+        if (!image) {
+            return image;
         }
         vram_diag::created(vram_diag::Site::staged_upload,
                            vram_diag::approx_bytes(info.width, info.height, info.levels, 4));
+        if (staged_.size() == STAGED_MOST) {
+            staged_.erase(std::min_element(staged_.begin(), staged_.end(), [](const auto &a, const auto &b) {
+                return a.used < b.used;
+            }));
+        }
+        const uint8_t *first = static_cast<const uint8_t *>(pixels);
+        staged_.push_back({w, h, std::vector<uint8_t>(first, first + size), image, frame_});
+        return image;
+    }
+
+    // GS pixels (RGBA8, w x h) into a colour target at (x, y), each repeated at the scale: a staged image, blitted
+    void write_pixels(Target &s, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels) {
+        const ImageHandle staged = staged_pixels(w, h, pixels);
+        if (!staged) {
+            return;
+        }
         int32_t dx = int32_t(x * scale_[0]), dy = int32_t(y * scale_[1]);
         int32_t dw = int32_t(std::min(w, s.width() - std::min(x, s.width())) * scale_[0]);
         int32_t dh = int32_t(std::min(h, s.height - std::min(y, s.height)) * scale_[1]);
@@ -3815,13 +3910,11 @@ private:
                 counts_.unsupported_uploads++;
                 continue;
             }
-            std::vector<uint32_t> pixels(size_t(w) * h);
-            memcpy(pixels.data(), bytes.data(), pixels.size() * 4);
             uint32_t ux = px + x, uy = py + y;
             if (uy + h > s->height) {
                 grow(*s, rounded_height(uy + h, s->psm));
             }
-            write_pixels(*s, ux, uy, w, h, pixels.data());
+            write_pixels(*s, ux, uy, w, h, bytes.data());
             counts_.uploads_into_targets++;
         }
     }
@@ -6082,7 +6175,7 @@ private:
         uint32_t shadow_triangles_most = 0; // (a frame's)
         uint64_t date_copies = 0, date_copies_native = 0, first_cleared = 0, alpha_resets = 0, alpha_read_frames = 0,
                  alpha_checked_frames = 0;
-        uint64_t targets_made = 0, targets_grown = 0, filled_from_uploads = 0, uploads_into_targets = 0,
+        uint64_t staged_again = 0, targets_made = 0, targets_back = 0, targets_grown = 0, filled_from_uploads = 0, uploads_into_targets = 0,
                  copies_between_targets = 0, depth_aliases_cleared = 0;
         uint64_t textures_uploaded = 0, textures_sampled = 0, textures_from_targets = 0, textures_missing = 0,
                  textures_reused = 0, finer_pictures = 0;
