@@ -127,6 +127,37 @@ the game falls behind (56-58 vblanks a second): about 240 is the ceiling today. 
 | 0.210 | 3 | 2D untextured, Z always write: probably clears drawn as rectangles (not looked at yet) |
 | 0.300 | | native 700 (two states) |
 
+## Built 2026-12-24: what was still done the PS2's way (branch `perf/native-not-ps2`)
+
+Aimed at slower CPUs (the Steam Deck and the like): work the port did only because the PS2 did it. Measured on the
+Ryzen 7 5700X and RX 9070 XT, headless, a simulated 90 Hz screen, four cores, native draw at 2x, Depth High: the whole
+process's CPU, ms a second of play, two runs each. Not measured on a Deck.
+
+| | before | after ce1096e7 |
+|---|---|---|
+| map 00, the Head Eaters | 884 | 353 |
+| map 7, the archers' hall | 788 | about 345 (before ce1096e7: not measured again after it) |
+
+31 other places: 156-400. What changed:
+
+- Close triangles are cut by the GPU in the game's own frames too, not on the CPU with exact VU0 maths.
+- The game's thread hands a DMA transfer to a sleeping thread; the PS2's registers are no longer polled. The pictures'
+  thread (`kf4-between`) sleeps until a picture is due.
+- A model part is one mesh and one draw (`rd_mesh_from_part`), not one a VU1 block: 2.26M native batches a run to 0.80M.
+- A texture sent to its own buffer in its own format is copied from what was sent (`copied_from_uploads`), not written
+  into the GS's scrambled memory and read back. Otherwise only the blocks it reads are, and only the part that is read
+  is decoded. The smaller levels are made when a draw reads them. In the opening video kf4-pc's CPU over 3 s went from
+  about 1150 ms to 390.
+- The menus' button pictures are painted by several threads: the first title picture's stall went from about 275 ms to
+  about 90-110 (keyboard keys, four cores).
+
+Looked at and left: VU1 program 0x276 (six instructions that pass a packet on: the time is the packet's), the sound
+chip's voices (13-16 ms a second), the pipeline changes of the decals' settling (Depth High's own cost).
+
+What is left on kf4-pc is spread out: 30-38% records the pictures between again, 27-40% takes the native batches in.
+
+Real presents without a screen: `gamescope --backend headless -W 1280 -H 800 -r 90 -- kf4 ...` with `KF4_PROFILE_OUT`.
+
 ## Built 2026-12-19: rates between 30 and 60 (40, 45; issue 351)
 
 For a screen the machine cannot fill: a Steam Deck OLED's 90 Hz, where the screen's rate dips to the fifties. Before, any
@@ -1140,11 +1171,7 @@ pictures sooner, so the backlog the cut judges falls differently?).
    share of its stacks in the spin); the rest is within the noise. Left: the same on a quiet machine (`build_cost.py --runs 5`, and
    `pace_test.py --hz 500` uncapped), Linux (`linux-clang-release`, `pgo_train.py` there), and whether PGO earns its
    extra build step.
-6. **The game's thread lighter** (for slower CPUs; 19% of a core here, not a limit):
-   - About half its work is exact VU0 float maths, mostly the CPU's near cut of map records
-     (`ModelScreen_CutClippedTriangles` → `Vu0_ProjectToScreen3`), still run when a record is drawn natively.
-   - About 4.8 MB of meshes hashed each game frame (`rd_mesh_from_block`; smooth play step 5, item 2): hash only
-     what changed, or a faster hash.
+6. **The game's thread lighter**: built 2026-12-24 (above).
 7. **Small ones.**
    - `KF4_HITCH_MS` times from one vblank's start to the next, so it counts the game's own work: every other vblank
      shows about 22 ms at a threshold of 20. Time how late each vblank is against when it was due.

@@ -11,8 +11,8 @@ own sampler). The builds take turns, A B C, B C A, C A B..., so a change in the 
 
 Prints, per thread (named by Linux's thread names, on Windows by the outermost function the thread runs), each
 build's mean CPU ms a second of play (1000 = a whole core) with the spread of its runs, then the part of it not spent
-spinning: the game's thread waits for DMA by spinning (port_dmac_wait, cpu_relax), 80% of its CPU time at 009 at
-240, and that is no work. The spin's share comes from the samples (each thread's stacks), so the second number is
+spinning: builds before 2026-12-24 wait for DMA by spinning (port_dmac_wait, cpu_relax), 80% of the game's thread's
+CPU time at 009 at 240, and that is no work. The spin's share comes from the samples (each thread's stacks), so the second number is
 an estimate: a sampling interval of 5 ms (the default) over 15 s gives about 3000 samples a thread. Divide by 60 for
 ms a vblank (the game keeps 60 vblanks a second at these rates; a vblank is a game frame at 60, half of one at 30).
 --again reports kept runs again without running anything.
