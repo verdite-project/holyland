@@ -22,6 +22,10 @@
 #else
 #include <pthread.h>
 #include <sched.h>
+#include <time.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #define yield_thread() sched_yield()
 #endif
 
@@ -50,6 +54,8 @@
 static SRWLOCK frame_lock = SRWLOCK_INIT;
 #define LOCK() AcquireSRWLockExclusive(&frame_lock)
 #define UNLOCK() ReleaseSRWLockExclusive(&frame_lock)
+static CONDITION_VARIABLE picture_added = CONDITION_VARIABLE_INIT; /* (queue_add; the pictures between's thread waits) */
+#define SIGNAL_PICTURE() WakeAllConditionVariable(&picture_added)
 /* the window's present: the game's thread, or the pictures between's (port_video_wait) */
 static SRWLOCK present_lock = SRWLOCK_INIT;
 #define PRESENT_LOCK() AcquireSRWLockExclusive(&present_lock)
@@ -58,6 +64,8 @@ static SRWLOCK present_lock = SRWLOCK_INIT;
 static pthread_mutex_t frame_lock = PTHREAD_MUTEX_INITIALIZER;
 #define LOCK() pthread_mutex_lock(&frame_lock)
 #define UNLOCK() pthread_mutex_unlock(&frame_lock)
+static pthread_cond_t picture_added = PTHREAD_COND_INITIALIZER; /* (queue_add; the pictures between's thread waits) */
+#define SIGNAL_PICTURE() pthread_cond_broadcast(&picture_added)
 static pthread_mutex_t present_lock = PTHREAD_MUTEX_INITIALIZER;
 #define PRESENT_LOCK() pthread_mutex_lock(&present_lock)
 #define PRESENT_UNLOCK() pthread_mutex_unlock(&present_lock)
@@ -114,6 +122,7 @@ static Picture *queue_add(uint64_t tag) {
     p = &queue[(queue_first + queue_count) % PICTURES];
     queue_count++;
     p->tag = tag;
+    SIGNAL_PICTURE();
     note_ready(tag);
     if (PORT_PICTURE_VBLANK(tag) + 1 > newest_in) {
         __atomic_store_n(&newest_in, PORT_PICTURE_VBLANK(tag) + 1, __ATOMIC_RELEASE);
@@ -1393,6 +1402,49 @@ static int show_between(double now, double *first, int from_thread) {
     return 1;
 }
 
+/* How long before a time port_sleep is asked to wake, the rest spun: how late its wakes come. Linux's come within about a
+   tenth of a millisecond (between_main's timer slack), inside what show_between takes as due, so nothing is spun. */
+#ifdef __linux__
+#define WAKE_EARLY_S 0.0001
+#else
+#define WAKE_EARLY_S 0.0005
+#endif
+
+static void sleep_until_near(double next, double now) {
+    if (next - now > WAKE_EARLY_S + 0.0002) {
+        port_sleep(next - now - WAKE_EARLY_S);
+        return;
+    }
+    while (port_wall_seconds() < next - 0.0002) {
+        yield_thread();
+    }
+}
+
+/* (the pictures between's thread) Until a picture is waiting to be shown, or for `seconds` at most */
+static void wait_for_picture(double seconds) {
+#ifdef _WIN32
+    LOCK();
+    if (queue_count == 0) {
+        SleepConditionVariableSRW(&picture_added, &frame_lock, (DWORD)(seconds * 1e3) + 1, 0);
+    }
+    UNLOCK();
+#else
+    struct timespec until;
+
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_nsec += (long)(seconds * 1e9); /* (under a second) */
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000L;
+    }
+    LOCK();
+    if (queue_count == 0) {
+        pthread_cond_timedwait(&picture_added, &frame_lock, &until);
+    }
+    UNLOCK();
+#endif
+}
+
 /* Until `until` (the wall time), shows the pictures between as they are due */
 static void show_until(double until, int from_thread) {
     for (;;) {
@@ -1407,21 +1459,17 @@ static void show_until(double until, int from_thread) {
         if (show_between(now, &first, from_thread)) {
             continue;
         }
+        if (from_thread && first < 0) {
+            wait_for_picture(until - now);
+            continue;
+        }
         if (first > now && first < next) {
             next = first;
         }
-        if (next > now + 0.002) {
-            next = now + 0.002; /* (a picture may still come) */
+        if (!from_thread && next > now + 0.002) {
+            next = now + 0.002; /* (a picture may still come, and the mouse is read) */
         }
-        /* asleep to half a millisecond before, then the rest in a spin: a sleep wakes up to half a
-           millisecond late, an eighth of a picture's time at 240 */
-        if (next - now > 0.0007) {
-            port_sleep(next - now - 0.0005);
-        } else {
-            while (port_wall_seconds() < next) {
-                yield_thread();
-            }
-        }
+        sleep_until_near(next, now);
     }
 }
 
@@ -1432,6 +1480,9 @@ static void *between_main(void *unused) {
 #endif
     (void)unused;
     port_name_thread("kf4-between");
+#ifdef __linux__
+    prctl(PR_SET_TIMERSLACK, 1000UL, 0UL, 0UL, 0UL); /* (sleeps a microsecond late at most by the kernel's grouping, not 50) */
+#endif
     port_play_thread();
     while (!__atomic_load_n(&between_stop, __ATOMIC_ACQUIRE)) {
         if (between_on() && thread_shows()) {
