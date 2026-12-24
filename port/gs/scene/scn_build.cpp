@@ -546,8 +546,9 @@ public:
     }
 
     void texture_written(uint64_t tex0, uint64_t texclut) override {
-        std::optional<TextureSource> loaded = store_.load_clut(tex0, texclut);
-        if (loaded) {
+        const uint64_t changes = store_.clut_changes();
+        store_.load_clut(tex0, texclut);
+        if (store_.clut_changes() != changes) {
             clut_serial_++;
             store_events_++;
         }
@@ -4153,10 +4154,8 @@ private:
         const DecodedTexture &d = *a.texture;
         uint32_t psm = bits(s.tex0, 20, 6);
         uint64_t texa = s.texa & (0xFFu | 1u << 15 | uint64_t(0xFF) << 32);
-        ClutColours clut;
-        if (d.kind == TexelKind::Index8) {
-            clut = store_.clut_colours(s.tex0, s.texa);
-        }
+        static const ClutColours no_colours{};
+        const ClutColours &clut = d.kind == TexelKind::Index8 ? store_.clut_colours(s.tex0, s.texa) : no_colours;
         // (the font and buttons asked are part of what a texture that may be a font sheet, a word picture or a picture
         // with buttons is made from: a setting changed, it is made again)
         bool finer_asked = may_be_finer(d, finer_asked_);
@@ -4166,9 +4165,7 @@ private:
         uint32_t sign_scale = 1;
         uint64_t sign = sign_fingerprint(a.key, d, &sign_rgba, &sign_scale);
         uint64_t h = a.key.hash() ^ (texa * 0x9E3779B97F4A7C15ull) ^ asked ^ sign;
-        for (uint32_t c : clut.rgba) {
-            h = (h ^ c) * 0x100000001B3ull;
-        }
+        h = (h ^ clut.hash) * 0x100000001B3ull;
         auto found = sampled_.find(h);
         if (found != sampled_.end() && found->second.made_from(a.key, texa, clut.rgba, asked) &&
             found->second.sign == sign) {

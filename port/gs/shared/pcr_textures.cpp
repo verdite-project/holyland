@@ -496,7 +496,11 @@ struct TextureStore::State {
     size_t decoded_bytes = 0;
     // the CLUT buffer mirrored: its 512 halfwords, those not loaded from uploads, the CLD's CBP0/CBP1
     std::array<uint16_t, 512> clut{};
-    std::bitset<512> clut_unloaded = std::bitset<512>().set();
+    std::array<bool, 512> clut_unloaded = [] {
+        std::array<bool, 512> all{};
+        all.fill(true);
+        return all;
+    }();
     // counts the mirror's changes (clut, clut_unloaded); clut_colours' last answer, kept with what it was for
     uint64_t clut_version = 1;
     mutable uint64_t clut_kept_version = 0, clut_kept_tex0 = 0, clut_kept_texa = 0;
@@ -1334,7 +1338,11 @@ std::optional<TextureSource> TextureStore::load_clut(uint64_t tex0, uint64_t tex
     return owners.source;
 }
 
-ClutColours TextureStore::clut_colours(uint64_t tex0, uint64_t texa) const {
+uint64_t TextureStore::clut_changes() const {
+    return state_->clut_version;
+}
+
+const ClutColours &TextureStore::clut_colours(uint64_t tex0, uint64_t texa) const {
     const State &s = *state_;
     s.note_read(kClutBlock);
     // (asked again for each batch of a texture through the CLUT: the last answer kept while the mirror and what is
@@ -1363,11 +1371,14 @@ ClutColours TextureStore::clut_colours(uint64_t tex0, uint64_t texa) const {
         out.rgba[i] = r | g << 8 | b << 16 | a << 24;
         out.from_uploads = out.from_uploads && !s.clut_unloaded[at];
     }
+    for (uint32_t colour : out.rgba) {
+        out.hash = mix(out.hash, colour);
+    }
     s.clut_kept = out;
     s.clut_kept_version = s.clut_version;
     s.clut_kept_tex0 = read_of_tex0;
     s.clut_kept_texa = read_of_texa;
-    return out;
+    return s.clut_kept;
 }
 
 std::vector<uint8_t> TextureStore::vram_image() {

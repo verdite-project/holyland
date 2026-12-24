@@ -171,6 +171,31 @@ private:
         std::vector<Placing> placings;
         uint32_t own_offset = 0; // (exact Z's settled decals: record r's own depth at r + own_offset; 0: none)
     };
+    // prepare_placing's jobs, a run of vertices placed by an instance each, and which each draw reads. (Kept from
+    // scene to scene for their room alone: a scene has about a thousand.)
+    class PlaceJobs {
+    public:
+        struct Key {
+            const Vulkan::Buffer *arena, *records;
+            uint32_t first, count, instance;
+            bool operator==(const Key &) const = default;
+        };
+        struct Job {
+            uint32_t slot;
+            Key key;
+        };
+        std::vector<Job> jobs;
+        std::vector<uint32_t> of_draw; // (no_record: none)
+
+        // Empty, for a scene of this many draws (as many jobs at most)
+        void begin(size_t draws);
+        // The job of this key: the one it has, or a new one
+        uint32_t job_for(uint32_t slot, const Key &key);
+
+    private:
+        std::vector<uint32_t> table_; // (jobs' places by the key's hash, the next free place on a clash)
+    };
+    PlaceJobs place_jobs_;
     // A call as a run sees it: what must be the same for two calls to be one indirect draw
     struct RunKey {
         Vulkan::Program *program = nullptr;

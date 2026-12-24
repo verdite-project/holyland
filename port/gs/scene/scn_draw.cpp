@@ -769,6 +769,33 @@ uint32_t Drawer::first_instance(uint32_t index, const Draw &d) const {
     return job != no_record ? job : instance_of(d);
 }
 
+void Drawer::PlaceJobs::begin(size_t draws) {
+    jobs.clear();
+    of_draw.assign(draws, no_record);
+    size_t places = 64;
+    while (places < draws * 2) { // (at least half empty: a job a draw at most)
+        places *= 2;
+    }
+    table_.assign(places, no_record);
+}
+
+uint32_t Drawer::PlaceJobs::job_for(uint32_t slot, const Key &key) {
+    uint64_t h = uint64_t(key.first) * 0x9E3779B97F4A7C15ull ^ uint64_t(key.instance) * 0xC2B2AE3D27D4EB4Full ^
+                 uint64_t(key.count) << 40 ^ reinterpret_cast<uintptr_t>(key.records) ^
+                 reinterpret_cast<uintptr_t>(key.arena) >> 4;
+    h ^= h >> 29;
+    for (size_t at = size_t(h) & (table_.size() - 1);; at = (at + 1) & (table_.size() - 1)) {
+        if (table_[at] == no_record) {
+            table_[at] = uint32_t(jobs.size());
+            jobs.push_back({slot, key});
+            return table_[at];
+        }
+        if (jobs[table_[at]].key == key) {
+            return table_[at];
+        }
+    }
+}
+
 // The scene's jobs: each native draw of 0x000 or 0x280 drawn from the records (their programs the placed vertices'),
 // but a fused first pass (its own program), its run of vertices with the instance it is drawn with; a run met again
 // (the same draw in another pass: DATE's shadows, the first-draw image) the same job. Laid out by the program's
@@ -779,29 +806,10 @@ void Drawer::prepare_placing(const Scene &scene) {
     if (!placed_on_ || !place_[0] || !place_[1]) {
         return;
     }
-    struct Key {
-        const Buffer *arena, *records;
-        uint32_t first, count, instance;
-        bool operator==(const Key &o) const {
-            return arena == o.arena && records == o.records && first == o.first && count == o.count &&
-                   instance == o.instance;
-        }
-    };
-    struct KeyHash {
-        size_t operator()(const Key &k) const {
-            uint64_t h = uint64_t(k.first) * 0x9E3779B97F4A7C15ull ^ uint64_t(k.instance) * 0xC2B2AE3D27D4EB4Full ^
-                         uint64_t(k.count) << 40 ^ reinterpret_cast<uintptr_t>(k.records) ^
-                         reinterpret_cast<uintptr_t>(k.arena) >> 4;
-            return size_t(h ^ h >> 29);
-        }
-    };
-    struct Pending {
-        uint32_t slot;
-        Key key;
-    };
-    std::vector<Pending> pending;
-    std::vector<uint32_t> pending_of(scene.draws.size(), no_record);
-    std::unordered_map<Key, uint32_t, KeyHash> seen;
+    using Key = PlaceJobs::Key;
+    std::vector<PlaceJobs::Job> &pending = place_jobs_.jobs;
+    std::vector<uint32_t> &pending_of = place_jobs_.of_draw;
+    place_jobs_.begin(scene.draws.size());
     // (the draws of the steps left out: not placed)
     std::vector<uint8_t> drawn;
     if (left_out_) {
@@ -828,13 +836,9 @@ void Drawer::prepare_placing(const Scene &scene) {
             continue;
         }
         Key key = {d.arena.get(), d.records.get(), d.native_first_vertex, d.native_vertex_count, instance_of(d)};
-        auto [it, fresh] = seen.try_emplace(key, uint32_t(pending.size()));
-        if (fresh) {
-            pending.push_back({slot, key});
-        } else {
-            counts_.place_shared++;
-        }
-        pending_of[di] = it->second;
+        const size_t jobs_before = pending.size();
+        pending_of[di] = place_jobs_.job_for(slot, key);
+        counts_.place_shared += pending.size() == jobs_before ? 1 : 0;
     }
     if (pending.empty()) {
         return;
@@ -845,7 +849,7 @@ void Drawer::prepare_placing(const Scene &scene) {
         order[i] = i;
     }
     std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
-        const Pending &x = pending[a], &y = pending[b];
+        const PlaceJobs::Job &x = pending[a], &y = pending[b];
         if (x.slot != y.slot) {
             return x.slot < y.slot;
         }
@@ -869,7 +873,7 @@ void Drawer::prepare_placing(const Scene &scene) {
         return v ? uint32_t(atoi(v)) : PLACE_SPLIT;
     }();
     for (uint32_t i = 0; i < order.size(); i++) {
-        const Pending &e = pending[order[i]];
+        const PlaceJobs::Job &e = pending[order[i]];
         const uint32_t index = uint32_t(jobs.size() / 4);
         job_at[order[i]] = index;
         if (p.placings.empty() || p.placings.back().slot != e.slot || p.placings.back().arena != e.key.arena ||

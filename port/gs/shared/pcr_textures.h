@@ -126,6 +126,7 @@ struct TextureAnswer {
 struct ClutColours {
     std::array<uint32_t, 256> rgba{};
     bool from_uploads = false; // false: an entry read was not loaded from uploads (the caller reads its own)
+    uint64_t hash = 0;         // (of rgba, as clut_colours gives them)
 };
 
 // A texture's colours as the GPU's sampler reads them (RGBA8, every level back to back at texture.level_start's
@@ -212,8 +213,11 @@ public:
     // TEX0 written: its CLD's load of the CLUT buffer (TEXCLUT for CSM2). nullopt when CLD loads nothing;
     // else where the entries came from (those not FromUploads are marked in the mirror)
     std::optional<TextureSource> load_clut(uint64_t tex0, uint64_t texclut);
-    // The colours a texture with this TEX0 sees, from the mirror
-    ClutColours clut_colours(uint64_t tex0, uint64_t texa) const;
+    // Counts the changes to the mirror: the same before and after a load that loaded what was there (as most do: a
+    // model's palette is loaded for each of its textures)
+    uint64_t clut_changes() const;
+    // The colours a texture with this TEX0 sees, from the mirror; valid until the next call
+    const ClutColours &clut_colours(uint64_t tex0, uint64_t texa) const;
 
     // The GS's 4 MB as the uploads made it (each kept chunk written in the order it came, over zeroes): a save
     // state's VRAM, which the caller completes with what its surfaces drew
