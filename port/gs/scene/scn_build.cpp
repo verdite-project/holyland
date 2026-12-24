@@ -225,6 +225,7 @@ public:
         exact_z_ = drawer_.exact_z();
         // (exact Z's decals settled where the depth can have a stencil: Material::settle; the drawer's choice)
         settle_ = drawer_.settle_decals() && device_.image_format_is_supported(VK_FORMAT_D32_SFLOAT_S8_UINT, need);
+        order_on_ = order_on_ && settle_;
         d16_ = !exact_z_ && device_.image_format_is_supported(VK_FORMAT_D16_UNORM, need);
         first_draw_on_ = drawer_.first_format() != VK_FORMAT_UNDEFINED;
         first_half_ = drawer_.first_format() == VK_FORMAT_R16_SFLOAT;
@@ -6033,8 +6034,10 @@ private:
     const bool fuse_on_ = getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") != 0;
     // Program 0x280's skins drawn together, then its shines (scn_group.h); developers' KF4_SCN_GROUP_280=0: as sent
     const bool group_on_ = !getenv("KF4_SCN_GROUP_280") || strcmp(getenv("KF4_SCN_GROUP_280"), "0") != 0;
-    // The scenery's solid surfaces drawn before its blended ones (scn_order.h); developers' KF4_SCN_ORDER=0: as sent
-    const bool order_on_ = !getenv("KF4_SCN_ORDER") || strcmp(getenv("KF4_SCN_ORDER"), "0") != 0;
+    // The scenery's solid surfaces drawn before its blended ones (scn_order.h), where its decals are settled: with the
+    // GPU's own depth (Low) the GPU gains nothing by it, and finding what may move costs the CPU. Developers'
+    // KF4_SCN_ORDER=0: as sent
+    bool order_on_ = !getenv("KF4_SCN_ORDER") || strcmp(getenv("KF4_SCN_ORDER"), "0") != 0;
     BlendedTriangles blended_triangles_;
     // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
     // whether that made a material), the scene's steps and the pass then
