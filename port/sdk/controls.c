@@ -671,6 +671,10 @@ void port_controls_listen_cancel(void) {
 void port_controls_sample_mouse(void) {
 }
 
+double port_controls_mouse_rest_s(void) {
+    return 1.0;
+}
+
 PortDevice port_controls_device(void) {
     return PORT_DEVICE_KEYS;
 }
@@ -1159,6 +1163,23 @@ static int action_axis(uint64_t held, int low, int high) {
 
 #define RELEASE_AFTER_MS 250u /* out of play this long before the mouse is let go */
 #define SAMPLE_EVERY_S 0.0005 /* the mouse read between vblanks no more often than this */
+#define SAMPLE_IDLE_S 0.004   /* and this while a controller is what was used last (the mouse's first motion ends it) */
+
+/* The mouse's motion can be read for instant mouse look now */
+static int mouse_readable(void) {
+    return port_options.input == NULL && !port_options.headless && lead_on() && !pc.blocked && pc.captured &&
+           in_gameplay();
+}
+
+double port_controls_mouse_rest_s(void) {
+    if (diag_spin_rad_s() != 0.0) {
+        return SAMPLE_EVERY_S;
+    }
+    if (!mouse_readable()) {
+        return 1.0;
+    }
+    return pc.device == PORT_DEVICE_KEYS ? SAMPLE_EVERY_S : SAMPLE_IDLE_S;
+}
 
 void port_controls_sample_mouse(void) {
     static double next_s;
@@ -1171,8 +1192,7 @@ void port_controls_sample_mouse(void) {
         }
         return;
     }
-    if (port_options.input != NULL || port_options.headless || !lead_on() ||
-        pc.blocked || !pc.captured || !in_gameplay()) {
+    if (!mouse_readable()) {
         return;
     }
     now = port_wall_seconds();

@@ -128,6 +128,9 @@ double port_wall_seconds(void) {
     return (double)port_ticks() / 1e9;
 }
 
+void port_sleep_on_time(void) {
+}
+
 void port_todo(const char *what, const char *file, int line) {
     fprintf(stderr, "todo: %s (%s:%d)\n", what, file, line);
 }

@@ -771,6 +771,9 @@ void port_pad_poll(void);
 double port_wall_seconds(void);
 /* Sleeps for about the given seconds. */
 void port_sleep(double seconds);
+/* (a thread that sleeps to a picture's time) This thread's sleeps are not put off to be grouped with others': Linux
+   wakes them up to 50 microseconds later otherwise. Nothing elsewhere. */
+void port_sleep_on_time(void);
 /* The host's fastest monotonic counter (for --stats), and its ticks a second. */
 uint64_t port_ticks(void);
 double port_ticks_per_second(void);

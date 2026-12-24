@@ -4,6 +4,9 @@
 #else
 #define _POSIX_C_SOURCE 200809L
 #include <time.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #endif
 
 #include "port/platform.h"
@@ -104,3 +107,9 @@ void port_sleep(double seconds) {
     nanosleep(&delay, NULL);
 }
 #endif
+
+void port_sleep_on_time(void) {
+#ifdef __linux__
+    prctl(PR_SET_TIMERSLACK, 1000UL, 0UL, 0UL, 0UL); /* (nanoseconds; refused, the sleeps are only less exact) */
+#endif
+}

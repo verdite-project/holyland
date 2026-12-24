@@ -3426,6 +3426,7 @@ private:
         Util::register_thread_index(0); // (Granite's command pools: this thread's)
         intake_.attach(*device_, hang_notes_);
         port_name_thread("kf4-pc");
+        port_sleep_on_time();
         port_play_thread();
         double idle_from = port_wall_seconds();
         while (std::optional<Message> message = inbox_.take()) {
@@ -4011,7 +4012,7 @@ private:
             // (slept to a little before, then the last of it in turns given up: a sleep may wake a millisecond late,
             // more on Windows)
             const double left = until - port_wall_seconds();
-            if (left > SLEEP_EARLY_S) {
+            if (left > SLEEP_EARLY_S * 2) {
                 std::this_thread::sleep_for(std::chrono::duration<double>(left - SLEEP_EARLY_S));
             }
             while (port_wall_seconds() < until) {
@@ -4112,8 +4113,10 @@ private:
     std::vector<GifPacket> forced_held_;   // (KF4_SCN_AHEAD_FORCE's: take_forced, and the pictures they passed left)
     uint32_t forced_held_left_ = 0;
     double ahead_s_ = 0, ahead_over_s_ = 0;
-#ifdef _WIN32
+#if defined(_WIN32)
     static constexpr double SLEEP_EARLY_S = 0.0015;
+#elif defined(__linux__)
+    static constexpr double SLEEP_EARLY_S = 0.00003; // (port_sleep_on_time: woken 10 to 30 microseconds late)
 #else
     static constexpr double SLEEP_EARLY_S = 0.0003;
 #endif
