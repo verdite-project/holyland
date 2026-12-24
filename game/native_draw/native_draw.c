@@ -17,6 +17,7 @@
 #include "map/map.h"
 #include "entity/entity.h"
 #include "gfx/gs.h"
+#include "nd_meshes.h"
 #include "port/render.h"
 
 #include <stdio.h>
@@ -36,9 +37,7 @@ extern f32 world_screen_matrix[16]; /* VU1 0x00: what GsDraw_QueueVu1Matrix sent
 extern f32 world_view_matrix[16];
 extern f32 view_screen_matrix[16];
 
-/* a part's data blocks at most: ModelPart.data_count is 11 bits. (It was 64, which sent every map record of
-   more blocks the PS2 way without a word, the lava and most big floors among them: the stats' "refused"
-   counts blocks that do not parse, not this.) */
+/* a wave record's part's data blocks at most: ModelPart.data_count is 11 bits (each a mesh of its own: nd_water.c) */
 #define ND_MAX_MESHES 2048
 
 /* (nd_water.c: a wave record's meshes and offsets, the wave UVs on the GPU, P6-2) */
@@ -94,27 +93,15 @@ static u32 current_camera(void) {
     return rd_camera(&c);
 }
 
-/* the meshes of a part's data blocks (ModelPart.data_addr, data_count), as Model_DrawPosed* sends them:
-   a DMA REF of each block's qwords after its first; 0 if one cannot be drawn natively */
-static int part_meshes(ModelPart *part, RdMesh *meshes) {
-    ModelPartData *data = EE_PTR(ModelPartData *, part->data_addr);
-    int j;
+int NativeDraw_PartMesh(const ModelPart *part, RdVertexFormat fmt, u32 program, RdMesh *mesh) {
+    const ModelPartData *data = EE_PTR(const ModelPartData *, part->data_addr);
 
-    if (part->data_count > ND_MAX_MESHES) {
-        return 0;
+    *mesh = 0;
+    if (part->data_count == 0) {
+        return 1;
     }
-    for (j = 0; j < part->data_count; j++) {
-        u32 qwc = *(u32 *)data & 0xFFFF;
-
-        meshes[j] = rd_mesh_from_block((const u8 *)data + 0x10, qwc, (u32)EE_WORD(data), RD_GEN_HASH, RD_VF_PACKED16);
-        if (meshes[j] == 0) {
-            return 0;
-        }
-        data = (ModelPartData *)((char *)data + (qwc + 1) * 16);
-    }
-    /* (the part's first block starts program 0x000 and its set-up, as the PS2 path's do: else its
-       vertex matrix would be the part's before, which a draw of its own cannot say) */
-    return part->data_count == 0 || rd_mesh_program(meshes[0]) == 0;
+    *mesh = rd_mesh_from_part(data, (u32)part->data_count, (u32)EE_WORD(data), fmt);
+    return *mesh != 0 && rd_mesh_program(*mesh) == program;
 }
 
 /* VU1's fixed block as Model_DrawPosed and Model_DrawPosedDepthByPart queue it ahead of the parts (their
@@ -196,7 +183,8 @@ enum { FORM_POSED, FORM_DEPTH_BY_PART };
    queued: the caller draws it the PS2 way. flags: RD_DRAW_* the draws carry besides (the modern sky's
    RD_DRAW_FAR_Z). */
 static int posed_model(ModelInstance *model, int form, int kind, const void *owner, u32 flags) {
-    static RdMesh meshes[ND_MAX_MESHES];
+    static RdMesh meshes[ND_MAX_PARTS];
+    static RdMesh wave_meshes[ND_MAX_MESHES];
     f32 (*matrix_a)[4] = MODEL_DRAW_MATRIX_A;
     f32 (*matrix_b)[4] = MODEL_DRAW_MATRIX_B;
     ModelPart *part;
@@ -208,12 +196,16 @@ static int posed_model(ModelInstance *model, int form, int kind, const void *own
     if (model->parts == NULL || model->part_count == 0) {
         return 1; /* (the PS2 path queues nothing either) */
     }
+    if (model->part_count > ND_MAX_PARTS) {
+        return 0;
+    }
     /* a wave record's meshes keep the vertices' own coordinates, its offsets go with the draws (nd_water.c) */
     wave = kind == RD_KIND_MAP_RECORD ? NativeDraw_WaveOffsets(model, owner) : NULL;
     /* every part's blocks first: a model is drawn one way or the other, whole */
     part = model->parts;
     for (i = 0; i < model->part_count; i++, part++) {
-        if (!(wave ? NativeDraw_WaveMeshes(model, i, part, meshes) : part_meshes(part, meshes))) {
+        if (!(wave ? NativeDraw_WaveMeshes(model, i, part, wave_meshes)
+                   : NativeDraw_PartMesh(part, RD_VF_PACKED16, 0x000, &meshes[i]))) {
             return 0;
         }
     }
@@ -273,14 +265,12 @@ static int posed_model(ModelInstance *model, int form, int kind, const void *own
             continue;
         }
         if (wave) {
-            NativeDraw_WaveMeshes(model, i, part, meshes); /* (found again in the cache) */
-        } else {
-            part_meshes(part, meshes); /* (found again in the cache) */
+            NativeDraw_WaveMeshes(model, i, part, wave_meshes); /* (found again in the cache) */
         }
         Matrix_Multiply(matrix, model->model_matrix, part);
         memcpy(d.model, matrix, sizeof(d.model));
         d.id[1] = (u32)i;
-        value = rd_draw(&d, meshes, part->data_count);
+        value = wave ? rd_draw(&d, wave_meshes, part->data_count) : rd_draw(&d, &meshes[i], ND_MESH_COUNT(meshes[i]));
         Packet_BeginGsRegisters();
         if (form == FORM_DEPTH_BY_PART) {
             if (MODEL_PART_FLAG_WORD(part) & MODEL_PART_BIT41) {
@@ -340,10 +330,6 @@ int NativeDraw_PosedWithFlags(ModelInstance *model, int kind, const void *owner,
 }
 
 /* ---- For the other adapter files (nd_*.c): the helpers above ---------------------------------- */
-int NativeDraw_PartMeshes(ModelPart *part, RdMesh *meshes) {
-    return part_meshes(part, meshes);
-}
-
 u32 NativeDraw_CurrentCamera(void) {
     return current_camera();
 }
