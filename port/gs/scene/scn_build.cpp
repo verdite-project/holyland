@@ -5513,8 +5513,9 @@ private:
                      : 0;
         // (the depth: exact Z, the fragment stage's, decals tested with the top fine part of their whole Z; else Z / zmax
         // at each pixel, clamped by the depth clamp to the viewport's 0 to 1. A draw that neither tests nor writes Z
-        // asks for neither: it is no exact Z's draw, and a layer over the frame may be drawn lean, lean_layer)
-        m.ztest = zte && !(ztst == 1 && !zwrite);
+        // asks for neither: it is no exact Z's draw, and a layer over the frame may be drawn lean, lean_layer. ZBUF may
+        // let one write that never does: its alpha test's failing pixels keep the Z, AFAIL)
+        m.ztest = zte && !(ztst == 1 && !z_written);
         flags |= !exact_z_ ? F_PIXEL_CLAMP : m.ztest ? F_EXACT_Z | (is_decal(b) ? F_DECAL : 0) : 0;
         // (the lava over its shading layers: pcr_common.h's PCR_SURFACE_TIE_MARGIN)
         if (surface_tie(b)) {
