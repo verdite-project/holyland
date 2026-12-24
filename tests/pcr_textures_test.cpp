@@ -12,7 +12,7 @@
 // Every call goes to a second store too that keeps no resolve's answer (every resolve walks): each answer must be
 // that store's, and each watched stretch's reads too.
 //
-// pcr_textures_test [seed...]: the seeds to run (by default 1-6).
+// pcr_textures_test [seed...]: the seeds to run (by default 1-6 and 13).
 #include "pcr_textures.h"
 
 #include <algorithm>
@@ -1302,7 +1302,7 @@ int main(int argc, char **argv) {
         seeds.push_back(strtoull(argv[i], nullptr, 0));
     }
     if (seeds.empty()) {
-        seeds = {1, 2, 3, 4, 5, 6};
+        seeds = {1, 2, 3, 4, 5, 6, 13}; // (13: a cut short upload whose last row is past the wrap)
     }
     bool ok = colour_texels_rules();
     ok = cached_draw_invalidation() && ok;

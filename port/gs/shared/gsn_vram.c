@@ -506,6 +506,17 @@ int gsn_upload_data(GsnUpload *u, uint8_t *vram, const void *data, size_t bytes,
     return changed;
 }
 
+void gsn_upload_run(uint8_t *vram, const GsnUpload *u, const void *data, uint32_t x, uint32_t y, uint32_t count) {
+    Layout l;
+    int bits = gsn_psm_bits(u->psm);
+    size_t first = (size_t)y * u->w + x;
+    uint32_t lo = 512, hi = 0;
+
+    layout_init(&l, u->psm, u->bp, u->bw);
+    write_run(&l, vram, u->x0, (u->y0 + y) & 2047, x, count, (const uint8_t *)data + first * (size_t)bits / 8,
+              bits == 4 ? (uint32_t)(first & 1) : 0, bits, &lo, &hi);
+}
+
 int gsn_vram_copy(uint8_t *vram, uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg) {
     Layout src, dst;
     uint32_t sx = FIELD(trxpos, 0, 11), sy = FIELD(trxpos, 16, 11);
