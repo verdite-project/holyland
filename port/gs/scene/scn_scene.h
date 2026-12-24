@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "device.hpp"
@@ -148,6 +149,9 @@ struct Step {
     uint32_t index; // (Scene::passes' or ops')
 };
 
+struct SceneRecords; // (scn_draw.h)
+struct ScenePlacing;
+
 struct Scene {
     uint64_t vblank = 0; // (the game's, at which it was closed)
     std::vector<Step> steps;
@@ -157,7 +161,17 @@ struct Scene {
     std::vector<Draw> draws;
     std::vector<pcr::Vertex> vertices;
     std::vector<std::array<uint32_t, 256>> cluts;
+    // What the drawer made of the scene the first time it recorded it (scn_draw.h), for the times after: a frame's
+    // pictures between are its scenes again. Whoever changes a recorded scene lets go of it (changed).
+    mutable std::shared_ptr<const SceneRecords> records;
+    // (placed as the scene's own draw and as its pictures between: their draws' instances differ, Draw::picture_instance)
+    mutable std::shared_ptr<const ScenePlacing> placing, picture_placing;
 
+    void changed() {
+        records.reset();
+        placing.reset();
+        picture_placing.reset();
+    }
     bool empty() const {
         return steps.empty();
     }
@@ -169,6 +183,7 @@ struct Scene {
         draws.clear();
         vertices.clear();
         cluts.clear();
+        changed();
     }
 };
 

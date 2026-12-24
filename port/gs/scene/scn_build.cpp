@@ -1025,12 +1025,17 @@ public:
         }
         // (the native draws' kicks, numbered from native_kick_base: the frame's kicks' count on, as Between's)
         for (auto &scp : kept_) {
+            bool renumbered = false;
             for (Vertex &v : scp->vertices) {
                 for (int k = 0; k < 3; k++) {
                     if (v.kicks[k] != no_kick && v.kicks[k] >= native_kick_base) {
                         v.kicks[k] = v.kicks[k] - native_kick_base + shape.kicks;
+                        renumbered = true;
                     }
                 }
+            }
+            if (renumbered) {
+                scp->changed();
             }
         }
         plan_stand_ins();
