@@ -142,6 +142,7 @@ struct SampledTexture {
     ImageHandle image;
     uint32_t levels = 1;       // the game's (read as the GS reads them)
     uint32_t image_levels = 1; // the image's: the game's and below them those made on the PC (gpu_levels_for)
+    bool all_levels = false;   // whether those were made (a draw that reads them has the image made again if not)
     uint32_t finer = 1; // (the image this many times the texture's texels across and down: finer_pictures.h)
     uint64_t finer_asked = 0; // (what was asked to be finer, where it may be a finer picture: FinerAsked::hash)
     uint64_t sign = 0;        // (made with a mod's finer sign picture: its fingerprint; port/include/port/signs.h)
@@ -2147,10 +2148,11 @@ public:
         TextureStoreCounts t = store_.counts();
         fprintf(stderr,
                 "[stats] scene renderer texture store: %llu uploads (%llu bytes; %llu known, %llu of them made again), "
-                "%llu resolves (%llu kept answers), %llu decodes, %llu CLUT loads\n",
+                "%llu resolves (%llu kept answers), %llu decodes (%llu copied as sent), %llu CLUT loads\n",
                 (unsigned long long)t.uploads, (unsigned long long)t.upload_bytes, (unsigned long long)t.uploads_known,
                 (unsigned long long)t.uploads_known_again, (unsigned long long)t.resolves,
-                (unsigned long long)t.resolves_kept, (unsigned long long)t.decodes, (unsigned long long)t.clut_loads);
+                (unsigned long long)t.resolves_kept, (unsigned long long)t.decodes,
+                (unsigned long long)t.decodes_copied, (unsigned long long)t.clut_loads);
     }
 
 private:
@@ -4168,7 +4170,7 @@ private:
         h = (h ^ clut.hash) * 0x100000001B3ull;
         auto found = sampled_.find(h);
         if (found != sampled_.end() && found->second.made_from(a.key, texa, clut.rgba, asked) &&
-            found->second.sign == sign) {
+            found->second.sign == sign && (found->second.all_levels || !gpu_levels_asked(s))) {
             found->second.used = frame_;
             return &found->second;
         }
@@ -4188,7 +4190,9 @@ private:
             colours.assign(sign_rgba, sign_rgba + size_t(512) * sign_scale * 256 * sign_scale);
             finer = sign_scale;
         }
-        // (below the game's levels, the rest down to 1 x 1 made here, for the GPU's own level: gpu_levels_for)
+        // (below the game's levels, the rest down to 1 x 1 made here, for the GPU's own level: gpu_levels_for. Only for
+        // a texture read so: a video's picture, a menu's or a screen's is not)
+        const bool all_levels = finer > 1 || gpu_levels_asked(s);
         std::vector<ImageInitialData> data(d.levels);
         for (uint32_t l = 0; l < d.levels; l++) {
             data[l].data = colours.data() + d.level_start[l] * finer * finer;
@@ -4196,9 +4200,12 @@ private:
             data[l].image_height = d.level_height(l) * finer;
         }
         const ImageInitialData &last = data.back();
-        std::vector<uint32_t> below = mip_chain_below(
-            std::span(static_cast<const uint32_t *>(last.data), size_t(last.row_length) * last.image_height),
-            last.row_length, last.image_height);
+        std::vector<uint32_t> below;
+        if (all_levels) {
+            below = mip_chain_below(
+                std::span(static_cast<const uint32_t *>(last.data), size_t(last.row_length) * last.image_height),
+                last.row_length, last.image_height);
+        }
         size_t at = 0;
         for (uint32_t w = last.row_length, h = last.image_height; at < below.size();) {
             w = std::max(w / 2, 1u);
@@ -4228,6 +4235,7 @@ private:
         t.image_bytes = bytes;
         t.levels = d.levels;
         t.image_levels = uint32_t(data.size());
+        t.all_levels = all_levels;
         t.finer = finer;
         t.finer_asked = asked;
         t.sign = sign;
@@ -4248,9 +4256,13 @@ private:
     // the game draws the ground near the camera FST (by texel, as the 2D's), and left out it showed a seam where the
     // ground's levels changed to the GS's, 2026-11-21. The 2D's sprites and letters test no Z and stay the GS's.
     bool gpu_levels_for(const DrawState &s, const SampledTexture &t) const {
+        return gpu_levels_asked(s) && t.finer == 1 && t.image_levels > 1;
+    }
+    // The draw's part of that
+    bool gpu_levels_asked(const DrawState &s) const {
         uint32_t mmag = bits(s.tex1, 5, 1), mmin = bits(s.tex1, 6, 3);
         bool z_tested = bits(s.test, 16, 1) && bits(s.test, 17, 2) >= 2;
-        return aniso_ > 1 && z_tested && t.finer == 1 && t.image_levels > 1 && mmag == 1 &&
+        return aniso_ > 1 && z_tested && mmag == 1 &&
                (mmin == 1 || mmin == 4 || mmin == 5);
     }
 

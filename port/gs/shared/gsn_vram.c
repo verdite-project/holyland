@@ -276,8 +276,26 @@ void gsn_vram_write(uint8_t *vram, uint32_t psm, uint32_t bp, uint32_t bw, uint3
 
 static inline __attribute__((always_inline)) void read_row_as(const Layout *l, const uint8_t *vram, int kind, uint32_t x,
                                                                uint32_t y, uint32_t count, uint32_t *out) {
-    for (uint32_t i = 0; i < count; i++) {
-        out[i] = pixel_get(vram, kind, pixel_nibble(l, x + i, y));
+    const uint16_t *row = l->table + ((y & ((1u << l->page_h) - 1)) << l->page_w);
+    uint32_t page_px = 1u << l->page_w;
+
+    if (l->z_xor) {
+        for (uint32_t i = 0; i < count; i++) {
+            out[i] = pixel_get(vram, kind, pixel_nibble(l, x + i, y));
+        }
+        return;
+    }
+    /* a page's part of the row at a time: its pixels are the table's nibbles after the page's first */
+    for (uint32_t i = 0; i < count;) {
+        uint32_t at = x + i, in = at & (page_px - 1);
+        uint32_t page = (y >> l->page_h) * l->stride + (at >> l->page_w);
+        uint32_t first = (page * 32 + l->bp) * 512;
+        uint32_t n = page_px - in < count - i ? page_px - in : count - i;
+
+        for (uint32_t k = 0; k < n; k++) {
+            out[i + k] = pixel_get(vram, kind, (first + row[in + k]) & NIBBLE_MASK);
+        }
+        i += n;
     }
 }
 

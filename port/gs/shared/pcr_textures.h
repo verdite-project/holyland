@@ -98,7 +98,7 @@ struct DecodedTexture {
     TexelKind kind = TexelKind::Rgba8;
     uint32_t width_px = 0, height_px = 0, levels = 0;
     // the part of level 0 that is the uploads' (level l's is these >> l, at least 1); the texels past it
-    // are what those uploads put there over zero
+    // are not the texture's (zero, or what an upload put there)
     uint32_t read_cols = 0, read_rows = 0;
     std::array<size_t, 7> level_start{}; // each level's first texel
     std::vector<uint32_t> rgba;          // (Rgba8)
@@ -144,6 +144,7 @@ struct TextureStoreLimits {
 struct TextureStoreCounts {
     uint64_t uploads = 0, upload_bytes = 0, uploads_refused = 0;
     uint64_t chunks_new = 0, chunks_kept = 0, chunk_bytes_kept = 0;
+    uint64_t decodes_copied = 0; // (of decodes: the uploads' pixels copied, not read through VRAM)
     uint64_t resolves = 0, decodes = 0, decode_hits = 0, decoded_bytes_kept = 0;
     uint64_t resolves_kept = 0; // (of resolves: answered from a kept answer, without the walk)
     uint64_t clut_loads = 0, clut_decodes = 0, clut_hits = 0;

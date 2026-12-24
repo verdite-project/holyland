@@ -536,6 +536,7 @@ struct TextureStore::State {
     Owners owners_of(const VramRect &r, uint32_t level) const;
     template <class OnBlock> Owners owners_walk(const VramRect &r, uint32_t level, OnBlock &&on_block) const;
     void write_chunks(const std::vector<uint64_t> &ids, std::span<const VramRect> zeroed);
+    bool copied_from_uploads(const TextureKey &key, DecodedTexture &t) const;
     std::shared_ptr<const DecodedTexture> decode(const TextureKey &key);
     void keep_decoded(const TextureKey &key, std::shared_ptr<const DecodedTexture> texture);
     std::array<uint32_t, 256> clut_from(const std::vector<uint64_t> &ids, uint64_t tex0, uint64_t texclut);
@@ -911,15 +912,107 @@ void TextureStore::State::write_chunks(const std::vector<uint64_t> &ids, std::sp
     }
 }
 
-// A texture's levels written from its chunks and read back as its format
+// Whether a rectangle's pixels are each at an address of their own, those of the buffer's pixels (x, y): inside its
+// buffer's width (a buffer under a page wide: inside its one page) and before the end of VRAM
+bool lies_flat(const VramRect &r) {
+    const uint32_t page_w = page_width_px(r.psm), page_h = page_height_px(r.psm);
+    const uint32_t pages_across = r.bw * 64 / page_w, right = r.x + r.width_px, bottom = r.y + r.height_px;
+    if (right > kWrap || bottom > kWrap || right > std::max(pages_across, 1u) * page_w ||
+        (pages_across == 0 && bottom > page_h)) {
+        return false;
+    }
+    const uint32_t pages = (bottom + page_h - 1) / page_h * std::max(pages_across, 1u);
+    return r.bp + pages * 32 <= 16384;
+}
+
+// The rectangle an upload's pixels were sent to, its corner not wrapped
+VramRect sent_to(const TransferRegs &regs) {
+    return {field(regs.bitbltbuf, 32, 14), field(regs.bitbltbuf, 48, 6), field(regs.bitbltbuf, 56, 6),
+            field(regs.trxpos, 32, 11),    field(regs.trxpos, 48, 11),   field(regs.trxreg, 0, 12),
+            field(regs.trxreg, 32, 12)};
+}
+
+// An upload's pixel number at, as gsn_vram_read_row gives it back in the format it was sent in
+uint32_t sent_pixel(const uint8_t *bytes, int pixel_bits, size_t at) {
+    switch (pixel_bits) {
+    case 4: return (bytes[at / 2] >> (at % 2 * 4)) & 0xF;
+    case 8: return bytes[at];
+    case 16: return uint32_t(bytes[at * 2]) | uint32_t(bytes[at * 2 + 1]) << 8;
+    case 24: return uint32_t(bytes[at * 3]) | uint32_t(bytes[at * 3 + 1]) << 8 | uint32_t(bytes[at * 3 + 2]) << 16;
+    default: {
+        uint32_t v;
+        memcpy(&v, bytes + at * 4, 4);
+        return v;
+    }
+    }
+}
+
+// A texture of one level whose uploads were sent to its own buffer in its own format: their pixels are its texels, laid
+// out in rows already, and are copied to their places with no VRAM between. False, t untouched, when an upload is
+// anything else (its bytes are then read as the GS would, through VRAM). The part of the texture read is filled.
+bool TextureStore::State::copied_from_uploads(const TextureKey &key, DecodedTexture &t) const {
+    // (a texture is as wide as a power of two, its buffer as its picture: past the buffer's width the GS reads on in
+    // the next row of pages, so those columns are its first ones, a page's height further down)
+    const uint32_t cols = std::min(key.read_cols, std::max(key.level_tbw[0] * 64, page_width_px(key.psm)));
+    const uint32_t past = key.read_cols - cols;
+    const uint32_t rows = key.read_rows + (past > 0 ? page_height_px(key.psm) : 0);
+    const VramRect read = {key.level_tbp[0], key.level_tbw[0], key.psm, 0, 0, cols, rows};
+    if (key.levels != 1 || past > cols || rows > t.height_px || !lies_flat(read)) {
+        return false;
+    }
+    for (uint64_t id : key.chunks) {
+        const Chunk &c = chunks.at(id);
+        const VramRect to = sent_to(c.regs);
+        const bool all_sent = c.pixels == uint64_t(to.width_px) * to.height_px;
+        if (to.bp != read.bp || to.bw != read.bw || to.psm != read.psm || !all_sent || !lies_flat(to)) {
+            return false;
+        }
+    }
+    const int pixel_bits = gsn_psm_bits(key.psm);
+    for (uint64_t id : key.chunks) {
+        const Chunk &c = chunks.at(id);
+        const uint8_t *bytes = c.bytes->data();
+        const VramRect to = sent_to(c.regs);
+        const uint32_t across = to.x < cols ? std::min(to.width_px, cols - to.x) : 0;
+        const uint32_t down = to.y < rows ? std::min(to.height_px, rows - to.y) : 0;
+        for (uint32_t y = 0; y < down; y++) {
+            const size_t from = size_t(y) * to.width_px, at = size_t(to.y + y) * t.width_px + to.x;
+            if (pixel_bits == 32) {
+                memcpy(t.rgba.data() + at, bytes + from * 4, size_t(across) * 4);
+            } else if (pixel_bits == 8) {
+                memcpy(t.indices.data() + at, bytes + from, across);
+            } else if (t.kind == TexelKind::Index8) {
+                for (uint32_t x = 0; x < across; x++) {
+                    t.indices[at + x] = uint8_t(sent_pixel(bytes, pixel_bits, from + x));
+                }
+            } else {
+                for (uint32_t x = 0; x < across; x++) {
+                    t.rgba[at + x] = rgba_of(key.psm, sent_pixel(bytes, pixel_bits, from + x));
+                }
+            }
+        }
+    }
+    for (uint32_t y = 0; past > 0 && y < key.read_rows; y++) {
+        const size_t to = size_t(y) * t.width_px + cols;
+        const size_t from = size_t(y + page_height_px(key.psm)) * t.width_px;
+        if (t.kind == TexelKind::Index8) {
+            memcpy(t.indices.data() + to, t.indices.data() + from, past);
+        } else {
+            memcpy(t.rgba.data() + to, t.rgba.data() + from, size_t(past) * 4);
+        }
+    }
+    return true;
+}
+
+// A texture's levels from its chunks: copied when they are its texels as they stand, else written into VRAM and read
+// back as its format
 std::shared_ptr<const DecodedTexture> TextureStore::State::decode(const TextureKey &key) {
     std::array<VramRect, kMaxLevels> levels;
     for (uint32_t l = 0; l < key.levels; l++) {
-        levels[l] = wrapped({key.level_tbp[l], key.level_tbw[l], key.psm, 0, 0, std::max(1u, (1u << key.tw_log2) >> l),
-                             std::max(1u, (1u << key.th_log2) >> l)});
+        // (the part that is read: the rest of the texture stays zero)
+        levels[l] = wrapped({key.level_tbp[l], key.level_tbw[l], key.psm, 0, 0, std::max(1u, key.read_cols >> l),
+                             std::max(1u, key.read_rows >> l)});
     }
-    write_chunks(key.chunks, std::span<const VramRect>(levels.data(), key.levels));
-
     auto t = std::make_shared<DecodedTexture>();
     t->kind = is_palette(key.psm) ? TexelKind::Index8 : TexelKind::Rgba8;
     t->width_px = 1u << key.tw_log2;
@@ -937,13 +1030,19 @@ std::shared_ptr<const DecodedTexture> TextureStore::State::decode(const TextureK
     } else {
         t->rgba.resize(texels);
     }
+    counts.decodes++;
+    if (copied_from_uploads(key, *t)) {
+        counts.decodes_copied++;
+        return t;
+    }
+    write_chunks(key.chunks, std::span<const VramRect>(levels.data(), key.levels));
     std::vector<uint32_t> row;
     for (uint32_t l = 0; l < key.levels; l++) {
-        uint32_t w = t->level_width(l), h = t->level_height(l);
+        uint32_t w = levels[l].width_px, h = levels[l].height_px;
         row.resize(w);
         for (uint32_t y = 0; y < h; y++) {
             gsn_vram_read_row(scratch.data(), key.psm, key.level_tbp[l], key.level_tbw[l], 0, y, w, row.data());
-            size_t at = t->level_start[l] + size_t(y) * w;
+            size_t at = t->level_start[l] + size_t(y) * t->level_width(l);
             for (uint32_t x = 0; x < w; x++) {
                 if (t->kind == TexelKind::Index8) {
                     t->indices[at + x] = uint8_t(row[x]);
@@ -953,7 +1052,6 @@ std::shared_ptr<const DecodedTexture> TextureStore::State::decode(const TextureK
             }
         }
     }
-    counts.decodes++;
     return t;
 }
 
