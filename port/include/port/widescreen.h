@@ -121,6 +121,17 @@ static inline int port_shape_scale_x(PortShape s, int scale) {
     return x < scale ? scale : x;
 }
 
+#define PORT_GS_PICTURE_W 640 /* the GS picture's pixels across, whatever shape it is shown at */
+
+/* The same for --native-scale auto, which draws the picture for the size it is shown at: the smallest whole number with
+   at least a target pixel for each of the shown_w pixels the window shows across, no less than the scale down and no
+   more than port_shape_scale_x (its answer when the width is not known, 0) */
+static inline int port_shape_scale_x_shown(PortShape s, int scale, int shown_w) {
+    int most = port_shape_scale_x(s, scale), x = (shown_w + PORT_GS_PICTURE_W - 1) / PORT_GS_PICTURE_W;
+
+    return shown_w <= 0 || x > most ? most : x < scale ? scale : x;
+}
+
 /* ---- The HUD's area (port_options.widescreen_hud) ----------------------------------------------------------------
    Where in a wide picture the HUD lays out: the game's gauges, the stats bar and the quick slots against its left and
    right edges (port/platform/gs.c), the minimap, its timers and the frame-rate counter in its corners (the overlay).

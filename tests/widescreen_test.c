@@ -76,6 +76,20 @@ int main(void) {
     check(port_shape_scale_x(port_shape_of(PORT_SHAPE_32_9, 0, 0), 2) == 6, "32:9 at 2x is not 6 across");
     check(port_shape_scale_x(port_shape_of(PORT_SHAPE_32_9, 0, 0), 4) == 6, "32:9 at 4x not held to the frame");
 
+    /* ... and auto's, for the width shown: no wider than the window needs, never stretched across */
+    PortShape deck = port_shape_of(PORT_SHAPE_16_10, 0, 0);
+    check(port_shape_scale_x_shown(deck, 2, 1280) == 2, "1280x800 is not drawn 1280 across");
+    check(port_shape_scale_x_shown(wide, 2, 1920) == 3, "1920x1080 is not drawn 1920 across");
+    check(port_shape_scale_x_shown(wide, 3, 2560) == 4, "2560x1440 is not drawn 2560 across");
+    check(port_shape_scale_x_shown(wide, 2, 1366) == 3, "a window a little over 1280 is stretched across");
+    check(port_shape_scale_x_shown(deck, 2, 0) == port_shape_scale_x(deck, 2), "no window changes the scale across");
+    for (int s = 1; s <= 4; s++) {
+        for (int w = 320; w <= 7680; w += 160) {
+            int x = port_shape_scale_x_shown(wide, s, w);
+            check(x >= s && x <= port_shape_scale_x(wide, s), "auto's scale across outside the scale's own");
+        }
+    }
+
     /* the HUD's areas: names; the edges whole; an area narrower than the picture centred in it, else the edges */
     for (int a = 0; a < PORT_HUD_COUNT; a++) {
         const PortHudArea *area = port_hud_area(a);
