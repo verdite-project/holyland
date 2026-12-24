@@ -1367,6 +1367,17 @@ if(KF4_TESTS)
     add_test(NAME pcr_pull COMMAND pcr_pull_test)
 endif()
 
+# The GS's packets sent several together to the renderer's thread (port/gs/pc/gif_packets.h)
+add_executable(gif_packets_test tests/gif_packets_test.cpp)
+target_include_directories(gif_packets_test PRIVATE port/gs/pc)
+set_target_properties(gif_packets_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(gif_packets_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME gif_packets COMMAND gif_packets_test)
+endif()
+
 # The synchronization2 layer's choices: the loader's variable, its value, which GPUs need the layer (port/gs/pc/pcr_sync2.h)
 add_executable(pcr_sync2_test tests/pcr_sync2_test.cpp)
 target_include_directories(pcr_sync2_test PRIVATE port/gs/pc
