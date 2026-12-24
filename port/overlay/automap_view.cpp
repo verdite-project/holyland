@@ -116,6 +116,7 @@ struct Cache {
     int x0, z0, x1, z1;         // what is drawn, in cells (x1 < x0: nothing)
     int py = 0;                 // the height of the level shown
     unsigned walls = 0;         // hidden_walls_key of the markers it was made with
+    unsigned made = 0;          // how many times it has been made (what is drawn from it is kept by this)
 } cache;
 
 // ---- The cells ------------------------------------------------------------------------------------------
@@ -291,6 +292,39 @@ void hide_doorways(const PortAutomapPlan *p) {
     }
 }
 
+// Cells of the plan, i across and j down it, both ends in
+struct CellRange {
+    int i0, j0, i1, j1;
+    bool holds(const CellRange &o) const { return i0 <= o.i0 && j0 <= o.j0 && i1 >= o.i1 && j1 >= o.j1; }
+};
+
+CellRange clamped(const PortAutomapPlan *p, const CellRange &r) {
+    return {std::max(r.i0, 0), std::max(r.j0, 0), std::min(r.i1, p->width - 1), std::min(r.j1, p->height - 1)};
+}
+
+// The cells that can show anything: those with a layer seen, and SEEN_MARGIN more all round for what is told of the cells
+// beside them (the walls, the fog's edge, what a hidden doorway is drawn as); the whole plan with the reveal cheat
+const int SEEN_MARGIN = 16;
+
+CellRange cells_seen(const PortAutomapPlan *p) {
+    if (port_automap.reveal)
+        return {0, 0, p->width - 1, p->height - 1};
+    CellRange seen = {p->width, p->height, -1, -1};
+    for (int j = 0; j < p->height; j++) {
+        const uint8_t *row = p->seen + (size_t)j * p->width, *end = row + p->width;
+        const uint8_t *first = std::find_if(row, end, [](uint8_t layers) { return layers != 0; });
+        if (first == end)
+            continue;
+        const uint8_t *last = end - 1;
+        while (*last == 0)
+            last--;
+        seen = {std::min(seen.i0, (int)(first - row)), std::min(seen.j0, j), std::max(seen.i1, (int)(last - row)), j};
+    }
+    if (seen.i1 < 0)
+        return {0, 0, -1, -1};
+    return clamped(p, {seen.i0 - SEEN_MARGIN, seen.j0 - SEEN_MARGIN, seen.i1 + SEEN_MARGIN, seen.j1 + SEEN_MARGIN});
+}
+
 void rebuild_cache(const PortAutomapPlan *p, int py, long long seed_cell) {
     size_t cells = (size_t)p->width * p->height;
     cache.colours.assign(cells, 0);
@@ -303,10 +337,12 @@ void rebuild_cache(const PortAutomapPlan *p, int py, long long seed_cell) {
     cache.z0 = p->height;
     cache.x1 = cache.z1 = -1;
     cache.py = py;
+    cache.made++;
     std::vector<uint8_t> slice = slice_of(p, seed_cell, py);
     std::vector<int8_t> shown(cells, -1);
-    for (int j = 0; j < p->height; j++) {
-        for (int i = 0; i < p->width; i++) {
+    const CellRange may_show = cells_seen(p);
+    for (int j = may_show.j0; j <= may_show.j1; j++) {
+        for (int i = may_show.i0; i <= may_show.i1; i++) {
             size_t cell = (size_t)j * p->width + i;
             const PortAutomapLayer *l = &p->layers[cell * PORT_AUTOMAP_LAYERS];
             // the cell's layer of the slice, if it has one that has been seen
@@ -342,8 +378,8 @@ void rebuild_cache(const PortAutomapPlan *p, int py, long long seed_cell) {
                 shown[cell] = (int8_t)n;
         }
     }
-    for (int j = 0; j < p->height; j++) {
-        for (int i = 0; i < p->width; i++) {
+    for (int j = may_show.j0; j <= may_show.j1; j++) {
+        for (int i = may_show.i0; i <= may_show.i1; i++) {
             size_t cell = (size_t)j * p->width + i;
             ImU32 c = 0;
             int ly = PORT_AUTOMAP_NO_Y;
@@ -521,9 +557,8 @@ ImVec2 cell_corner(const View &v, const PortAutomapPlan *p, int i, int j) {
     return v.at(p->x0 + (float)i * PORT_AUTOMAP_CELL, p->z0 + (float)j * PORT_AUTOMAP_CELL);
 }
 
-// shadow: how far (in pixels) the slice's edges darken the other levels beside them
-void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, ImVec2 c0, ImVec2 c1, float alpha, float shadow) {
-    // the cells in the clip rectangle
+// the cells in the clip rectangle c0-c1, and one more all round
+CellRange cells_in(const PortAutomapPlan *p, const View &v, ImVec2 c0, ImVec2 c1) {
     float wx0 = v.world_x(c0.x), wx1 = v.world_x(c1.x);
     float wz0 = v.world_z(c0.y), wz1 = v.world_z(c1.y);
     if (wx0 > wx1)
@@ -532,10 +567,12 @@ void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, ImVec2 
         std::swap(wz0, wz1);
     int i0 = (int)std::floor((wx0 - p->x0) / PORT_AUTOMAP_CELL) - 1, i1 = (int)std::ceil((wx1 - p->x0) / PORT_AUTOMAP_CELL) + 1;
     int j0 = (int)std::floor((wz0 - p->z0) / PORT_AUTOMAP_CELL) - 1, j1 = (int)std::ceil((wz1 - p->z0) / PORT_AUTOMAP_CELL) + 1;
-    i0 = i0 < 0 ? 0 : i0;
-    j0 = j0 < 0 ? 0 : j0;
-    i1 = i1 >= p->width ? p->width - 1 : i1;
-    j1 = j1 >= p->height ? p->height - 1 : j1;
+    return clamped(p, {i0, j0, i1, j1});
+}
+
+// shadow: how far (in pixels) the slice's edges darken the other levels beside them
+void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, const CellRange &cells, float alpha, float shadow) {
+    const auto [i0, j0, i1, j1] = cells;
     float px = v.s * PORT_AUTOMAP_CELL; // a cell's side in pixels
     for (int j = j0; j <= j1; j++) {
         size_t row = (size_t)j * p->width;
@@ -634,6 +671,79 @@ void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, ImVec2 
         }
     }
 }
+
+// The minimap's cells as they were last drawn, moved with the player: draw_cells' shapes are the same wherever they are
+// on the screen, and walking over a map seen before changes none of them. They are made again when the cells' colours,
+// the scale or the opacity change, or the player nears the end of the cells they were made of.
+class KeptCells {
+public:
+    void draw(ImDrawList *dl, const PortAutomapPlan *p, const View &v, ImVec2 c0, ImVec2 c1, float alpha, float shadow) {
+        const CellRange shown = cells_in(p, v, c0, c1);
+        const Look look = {cache.made, v.s, alpha, shadow, ImGui::GetFontTexUvWhitePixel().x, ImGui::GetFontTexUvWhitePixel().y};
+        if (!(look == look_) || !cells_.holds(shown)) {
+            make(p, look, clamped(p, {shown.i0 - MORE, shown.j0 - MORE, shown.i1 + MORE, shown.j1 + MORE}));
+        }
+        const ImVec2 to = v.at(origin_x_, origin_z_);
+        for (const Piece &piece : pieces_) {
+            dl->PrimReserve((int)piece.corners.size(), (int)piece.points.size());
+            const unsigned first = dl->_VtxCurrentIdx;
+            for (ImDrawIdx corner : piece.corners)
+                *dl->_IdxWritePtr++ = (ImDrawIdx)(first + corner);
+            for (ImDrawVert point : piece.points) {
+                point.pos.x += to.x;
+                point.pos.y += to.y;
+                *dl->_VtxWritePtr++ = point;
+            }
+            dl->_VtxCurrentIdx += (unsigned)piece.points.size();
+        }
+    }
+
+private:
+    static const int MORE = 16; // (cells made beyond those shown, each way: a few seconds' walk)
+    // what the shapes were made with (the font's white texel: every shape's texture is the font's, which can move it)
+    struct Look {
+        unsigned made;
+        float scale, alpha, shadow, white_u, white_v;
+        bool operator==(const Look &o) const {
+            return made == o.made && scale == o.scale && alpha == o.alpha && shadow == o.shadow &&
+                   white_u == o.white_u && white_v == o.white_v;
+        }
+    };
+    // points and the triangles' corners among them: at most as many as ImDrawIdx numbers
+    struct Piece {
+        std::vector<ImDrawVert> points;
+        std::vector<ImDrawIdx> corners;
+    };
+
+    void make(const PortAutomapPlan *p, const Look &look, const CellRange &cells) {
+        look_ = look;
+        cells_ = cells;
+        origin_x_ = p->x0 + (float)(cells.i0 + cells.i1) * 0.5f * PORT_AUTOMAP_CELL;
+        origin_z_ = p->z0 + (float)(cells.j0 + cells.j1) * 0.5f * PORT_AUTOMAP_CELL;
+        ImDrawList shapes(ImGui::GetDrawListSharedData());
+        shapes._ResetForNewFrame();
+        shapes.PushClipRectFullScreen();
+        shapes.PushTexture(ImGui::GetIO().Fonts->TexRef);
+        draw_cells(&shapes, p, View{ImVec2(0.0f, 0.0f), origin_x_, origin_z_, look.scale}, cells, look.alpha, look.shadow);
+        pieces_.clear();
+        for (const ImDrawCmd &cmd : shapes.CmdBuffer) {
+            if (cmd.ElemCount == 0)
+                continue;
+            const ImDrawIdx *corners = shapes.IdxBuffer.Data + cmd.IdxOffset;
+            const ImDrawVert *points = shapes.VtxBuffer.Data + cmd.VtxOffset;
+            Piece piece;
+            piece.corners.assign(corners, corners + cmd.ElemCount);
+            piece.points.assign(points, points + 1 + *std::max_element(corners, corners + cmd.ElemCount));
+            pieces_.push_back(std::move(piece));
+        }
+    }
+
+    Look look_ = {};
+    CellRange cells_ = {0, 0, -1, -1};
+    float origin_x_ = 0.0f, origin_z_ = 0.0f; // (the world's point the shapes' own 0, 0 is)
+    std::vector<Piece> pieces_;
+};
+KeptCells minimap_cells;
 
 // ---- Markers ----------------------------------------------------------------------------------------------
 float text_size_for(float height) {
@@ -1302,7 +1412,7 @@ void draw_minimap(const PortAutomapPlayer &player, ImVec2 g0, ImVec2 g1) {
     v.cx = player.x;
     v.cz = player.z;
     v.s = side / (2.0f * (float)port_automap.minimap_zoom * 100.0f);
-    draw_cells(dl, p, v, lo, hi, alpha, std::fmax(4.0f, side * 0.03f));
+    minimap_cells.draw(dl, p, v, lo, hi, alpha, std::fmax(4.0f, side * 0.03f));
     float r = std::fmax(3.5f, side * 0.022f);
     draw_markers(dl, p, v, lo, hi, false, r, 0.0f);
     draw_player(dl, v, player, std::fmax(5.0f, side * 0.045f));
@@ -1513,7 +1623,7 @@ void draw_full(const PortAutomapPlayer &own, ImVec2 g0, ImVec2 g1) {
     ImVec2 c0(area_x, area_y), c1(area_x + area_w, area_y + area_h);
     float ts = text_size_for(gh);
     dl->PushClipRect(c0, c1, true);
-    draw_cells(dl, p, v, c0, c1, 1.0f, std::fmax(10.0f, std::fmin(20.0f, v.s * PORT_AUTOMAP_CELL * 0.8f)));
+    draw_cells(dl, p, v, cells_in(p, v, c0, c1), 1.0f, std::fmax(10.0f, std::fmin(20.0f, v.s * PORT_AUTOMAP_CELL * 0.8f)));
     float r = std::fmax(7.0f, v.s * 110.0f);
     r = r > gh / 40.0f ? gh / 40.0f : r;
     r = r < 7.0f ? 7.0f : r;
