@@ -63,9 +63,9 @@ struct Material {
     double plastic, legend;  // (how much light each gives back, of what falls on it)
     double ambient;          // (light from everywhere, against the light's 1)
     double gloss, sheen;     // (a sharp highlight's and a broad one's strength)
-    double gloss_power, sheen_power;
+    uint32_t gloss_power, sheen_power;
 };
-constexpr Material material = {0.012, 0.62, 0.45, 0.22, 0.012, 70.0, 6.0};
+constexpr Material material = {0.012, 0.62, 0.45, 0.22, 0.012, 70, 6};
 constexpr std::array<double, 3> light_from = {-0.38, -0.62, 0.69}; // (x right, y down the picture, z toward the eye)
 constexpr std::array<double, 3> eye_at = {0.0, 0.42, 0.91};
 constexpr std::array<double, 3> tint = {1.0, 1.0, 1.04}; // (the plastic's: a little cool)
@@ -85,21 +85,37 @@ uint32_t srgb_byte(double linear) {
     return byte(255 * v);
 }
 
+// The light's directions, the same at every point
+struct Lighting {
+    std::array<double, 3> light, half; // (toward the light; halfway between it and the eye)
+};
+
+Lighting lighting() {
+    const std::array<double, 3> light = normalised(light_from), eye = normalised(eye_at);
+    return {light, normalised({light[0] + eye[0], light[1] + eye[1], light[2] + eye[2]})};
+}
+
+double to_power(double v, uint32_t power) {
+    double out = 1;
+    for (; power != 0; power >>= 1, v *= v) {
+        out = power & 1 ? out * v : out;
+    }
+    return out;
+}
+
 // A shape's colour at a point inside it, linear
-std::array<double, 3> lit(const Shape &shape, float x, float y) {
+std::array<double, 3> lit(const Shape &shape, const Lighting &from, float x, float y) {
     constexpr float e = 0.12f;
     const std::array<double, 3> normal = normalised({-(shape.height(x + e, y) - shape.height(x - e, y)) / (2 * e),
                                                      -(shape.height(x, y + e) - shape.height(x, y - e)) / (2 * e), 1.0});
-    const std::array<double, 3> light = normalised(light_from), eye = normalised(eye_at);
-    const std::array<double, 3> half = normalised({light[0] + eye[0], light[1] + eye[1], light[2] + eye[2]});
     const double ink = shape.legend(x, y);
     const double albedo = material.plastic + (material.legend - material.plastic) * ink;
-    const double facing = std::max(dot(normal, light), 0.0), towards_half = std::max(dot(normal, half), 0.0);
+    const double facing = std::max(dot(normal, from.light), 0.0), towards_half = std::max(dot(normal, from.half), 0.0);
     // (darker where it meets the board: the light it lets past)
     const double occlusion = 0.45 + 0.55 * std::clamp(double(shape.height(x, y)) / (0.6 * shape.tallest()), 0.0, 1.0);
     const double diffuse = albedo * (material.ambient * (0.6 + 0.4 * normal[2]) + facing) * occlusion;
-    const double shine = (material.gloss * (1 - ink * 0.7) * std::pow(towards_half, material.gloss_power) +
-                          material.sheen * std::pow(towards_half, material.sheen_power)) *
+    const double shine = (material.gloss * (1 - ink * 0.7) * to_power(towards_half, material.gloss_power) +
+                          material.sheen * to_power(towards_half, material.sheen_power)) *
                          occlusion;
     return {diffuse * tint[0] + shine, diffuse * tint[1] + shine, diffuse * tint[2] + shine};
 }
@@ -300,13 +316,14 @@ float KeyDrawing::width_u() const {
 }
 
 uint32_t KeyDrawing::texel(float x, float y, float width, float height, double &share) const {
+    static const Lighting from = lighting(); // (the same for every picture)
     std::array<double, 3> sum{};
     double cover = 0, shadow = 0;
     for (uint32_t sy = 0; sy < draw_samples; sy++) {
         for (uint32_t sx = 0; sx < draw_samples; sx++) {
             float px = x + width * (sx + 0.5f) / draw_samples, py = y + height * (sy + 0.5f) / draw_samples;
             if (shape_->outside(px, py) <= 0) {
-                std::array<double, 3> c = lit(*shape_, px, py);
+                std::array<double, 3> c = lit(*shape_, from, px, py);
                 for (uint32_t i = 0; i < 3; i++) {
                     sum[i] += c[i];
                 }
