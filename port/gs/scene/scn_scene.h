@@ -20,6 +20,7 @@
 #include "pcr_blend.h"
 #include "pcr_prim_layout.h"
 #include "scn_group.h"
+#include "scn_order.h"
 
 namespace scn {
 
@@ -101,6 +102,8 @@ struct Draw {
     uint32_t shadow = no_shadow;
     // (program 0x280) one of a pair the scene may draw apart: scn_group.h
     SkinPass skin_pass = SkinPass::none;
+    // (the scenery) what the scene may draw it before or after: scn_order.h
+    SurfaceSort surface = SurfaceSort::none;
     // (pictures between, later slices) the draw it is of: RdDraw's kind and identity
     uint32_t kind = 0, id[3] = {};
 };

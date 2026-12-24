@@ -55,6 +55,8 @@ struct NativeBatch {
     // is of: its RdDraw's kind (RD_KIND_*) and identity (port/include/port/render.h: the owner's EE address, the part, a
     // slot)
     uint32_t kind = 0, id[3] = {};
+    // (a map's scenery and the objects in it) its triangles' places in the world, numbered (surface_triangles.hpp); good for the call
+    std::span<const uint64_t> surface;
 };
 
 // A rectangle of the GS's memory as the display reads it: DISPFB's base (in blocks), width (in 64 pixels),
