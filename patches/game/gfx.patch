@@ -250,7 +250,7 @@ index 9632089b07a8631adfbaad8c3b7755ccc0d01f47..8da8ce93b63513c623713215f4f37f9b
      sprite.prim = 0x156;
      sprite.rgba[3] = sprite.rgba[2] = sprite.rgba[1] = sprite.rgba[0] = 0x80;
 diff --git a/src/game/gfx/movie.c b/src/game/gfx/movie.c
-index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb2c424c82 100644
+index 21ca77cb44b94d7856167204f85a294b52c8d4ab..99233cc4b79025411f66e9d03023515e6b19f1ff 100644
 --- a/src/game/gfx/movie.c
 +++ b/src/game/gfx/movie.c
 @@ -5,36 +5,26 @@
@@ -617,7 +617,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      FlushCache(0);
      dma_id = sceSifSetDma(&dma, 1);
      do {
-@@ -849,10 +842,10 @@ static void MovieAudio_SetInputVolume(int volume) {
+@@ -849,17 +842,21 @@ static void MovieAudio_SetInputVolume(int volume) {
  
  /* Block index of a DMA address in the stream ring; the tag after the last block counts as 0 (getFIFOindex). */
  static int MovieStream_GetBlockIndex(MovieStreamBuffer *stream, u32 address) {
@@ -630,7 +630,19 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
  }
  
  /* Writes D3_CHCR with the DMA controller held (setD3_CHCR). */
-@@ -886,7 +879,7 @@ static int MovieStream_Init(MovieStreamBuffer *stream, u8 *data, MovieDmaTag *ta
+ static void Movie_SetD3Chcr(int chcr) {
+     DIntr();
+     *D_ENABLEW = *D_ENABLER | 0x10000;
+-    *D3_CHCR = chcr;
++    if (chcr & D_CHCR_STR) { /* PC: a start is handed to the controller's thread */
++        port_dma_start(3, chcr);
++    } else {
++        *D3_CHCR = chcr;
++    }
+     *D_ENABLEW = *D_ENABLER & 0xFFFEFFFF;
+     EIntr();
+ }
+@@ -886,7 +883,7 @@ static int MovieStream_Init(MovieStreamBuffer *stream, u8 *data, MovieDmaTag *ta
      int i;
  
      stream->data = data;
@@ -639,7 +651,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      stream->block_count = block_count;
      stream->data_size = block_count * 0x800;
      stream->dma_start = 0;
-@@ -908,12 +901,12 @@ static int MovieStream_Init(MovieStreamBuffer *stream, u8 *data, MovieDmaTag *ta
+@@ -908,12 +905,12 @@ static int MovieStream_Init(MovieStreamBuffer *stream, u8 *data, MovieDmaTag *ta
      sema_param.maxCount = 1;
      stream->sema = CreateSema(&sema_param);
      for (i = 0; i < stream->block_count; i++) {
@@ -656,7 +668,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      Movie_SetD4Chcr(D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN);
      return TRUE;
  }
-@@ -932,12 +925,12 @@ static int MovieStream_Reset(MovieStreamBuffer *stream) {
+@@ -932,12 +929,12 @@ static int MovieStream_Reset(MovieStreamBuffer *stream) {
      stream->saved.d4_qwc = 0;
      stream->saved.d4_chcr = 0;
      for (i = 0; i < stream->block_count; i++) {
@@ -673,7 +685,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      Movie_SetD4Chcr(D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN);
      return TRUE;
  }
-@@ -1007,13 +1000,13 @@ static int MovieStream_AddDma(MovieStreamBuffer *stream) {
+@@ -1007,13 +1004,13 @@ static int MovieStream_AddDma(MovieStreamBuffer *stream) {
      if (read_count > 0) {
          /* the tag that ended the chain becomes an ordinary one */
          last = (stream->dma_start + stream->dma_count - 1 + stream->block_count) % stream->block_count;
@@ -689,7 +701,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
          index = (index + 1) % stream->block_count;
      }
      stream->dma_count += read_count;
-@@ -1065,12 +1058,12 @@ static int MovieStream_RestartDma(MovieStreamBuffer *stream) {
+@@ -1065,12 +1062,12 @@ static int MovieStream_RestartDma(MovieStreamBuffer *stream) {
      s32 index_next;
  
      WaitSema(stream->sema);
@@ -707,7 +719,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
                       ? 0
                       : 3;
          d4_chcr_next = (stream->saved.d4_chcr & 0x0FFFFFFF) | (tag_id << 28) | D_CHCR_STR;
-@@ -1082,10 +1075,10 @@ static int MovieStream_RestartDma(MovieStreamBuffer *stream) {
+@@ -1082,10 +1079,10 @@ static int MovieStream_RestartDma(MovieStreamBuffer *stream) {
          index = MovieStream_GetBlockIndex(stream, stream->saved.d4_madr);
          index_next = MovieStream_GetBlockIndex(stream, d4_madr_next);
          if (index != index_next) {
@@ -722,7 +734,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
                           ? 0
                           : 3;
              d4_chcr_next = (stream->saved.d4_chcr & 0x0FFFFFFF) | (tag_id << 28) | D_CHCR_STR;
-@@ -1234,7 +1227,7 @@ static int MovieStream_PutStamp(MovieStreamBuffer *stream, MovieTimeStamp *stamp
+@@ -1234,7 +1231,7 @@ static int MovieStream_PutStamp(MovieStreamBuffer *stream, MovieTimeStamp *stamp
      if (stream->stamp_count < stream->stamp_capacity) {
          MovieStream_TrimStamps(stream, stamp);
          is_queued = TRUE;
@@ -731,7 +743,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
          slot->pos = stamp->pos;
          slot->pts = stamp->pts;
          stream->stamps[stream->stamp_write].len = stamp->len;
-@@ -1265,7 +1258,7 @@ static int MovieStream_GetStamp(MovieStreamBuffer *stream, MovieTimeStamp *stamp
+@@ -1265,7 +1262,7 @@ static int MovieStream_GetStamp(MovieStreamBuffer *stream, MovieTimeStamp *stamp
      WaitSema(stream->sema);
      stamp_out->pts = -1;
      stamp_out->dts = -1;
@@ -740,7 +752,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      stamp_count = stream->stamp_count;
      stamp_write = stream->stamp_write;
      if (stamp_count > 0) {
-@@ -1308,7 +1301,8 @@ static int MovieVideo_Init(MovieVideoDecoder *decoder, u8 *work_area, int work_a
+@@ -1308,7 +1305,8 @@ static int MovieVideo_Init(MovieVideoDecoder *decoder, u8 *work_area, int work_a
  
  /* Calls sceMpegSetDecodeMode with whatever the argument registers hold (videoDecSetDecodeMode); nothing calls it. */
  void MovieVideo_SetDecodeMode(void) {
@@ -750,7 +762,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
  }
  
  /* Registers the callback that receives one elementary stream of the movie (videoDecSetStream). */
-@@ -1368,7 +1362,7 @@ static int MovieVideo_PutStamp(MovieVideoDecoder *decoder, s64 pts, s64 dts, u8
+@@ -1368,7 +1366,7 @@ static int MovieVideo_PutStamp(MovieVideoDecoder *decoder, s64 pts, s64 dts, u8
  
      stamp.pts = pts;
      stamp.dts = dts;
@@ -759,7 +771,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      stamp.len = len;
      return MovieStream_PutStamp(&movie_decoder.stream, &stamp); // match: the global buffer, not the decoder's own (the same one)
  }
-@@ -1406,8 +1400,8 @@ static int MovieVideo_Flush(MovieVideoDecoder *decoder) {
+@@ -1406,8 +1404,8 @@ static int MovieVideo_Flush(MovieVideoDecoder *decoder) {
      if (first_size + second_size < 4) {
          return 0;
      }
@@ -770,7 +782,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
                                       NULL, 0);
      MovieVideo_EndPut(&movie_decoder, copied);
      MovieStream_Flush(&decoder->stream);
-@@ -1429,6 +1423,7 @@ static void MovieVideo_Main(MovieVideoDecoder *decoder) {
+@@ -1429,6 +1427,7 @@ static void MovieVideo_Main(MovieVideoDecoder *decoder) {
      MovieOut_Reset(&movie_out_buffer);
      MovieVideo_DecodeAll(decoder);
      while (movie_out_buffer.count != 0) {
@@ -778,7 +790,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      }
      MovieVideo_SetState(decoder, MOVIE_VIDEO_STATE_ENDED);
  }
-@@ -1447,7 +1442,7 @@ static int MovieVideo_DecodeAll(MovieVideoDecoder *decoder) {
+@@ -1447,7 +1446,7 @@ static int MovieVideo_DecodeAll(MovieVideoDecoder *decoder) {
          while ((picture = MovieOut_GetWriteSlot(&movie_out_buffer)) == NULL) {
              Movie_Yield();
          }
@@ -787,7 +799,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
              Movie_DebugPrint("sceMpegGetPicture() decode error");
          }
          MovieOut_Commit(&movie_out_buffer);
-@@ -1523,7 +1518,9 @@ static int MovieVideo_CopyTwoAreas(u8 *dest0, s32 dest0_size, u8 *dest1, s32 des
+@@ -1523,7 +1522,9 @@ static int MovieVideo_CopyTwoAreas(u8 *dest0, s32 dest0_size, u8 *dest1, s32 des
  
  /* Sends waiting sound to the IOP; returns 0. */
  static int Movie_PumpAudio(void) {
@@ -798,7 +810,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      return 0;
  }
  
-@@ -1586,18 +1583,23 @@ static MovieOutTag *MovieOut_GetOldestTag(MovieOutBuffer *buffer) {
+@@ -1586,18 +1587,23 @@ static MovieOutTag *MovieOut_GetOldestTag(MovieOutBuffer *buffer) {
  static void MovieOut_DropOldest(MovieOutBuffer *buffer) {
      if (buffer->count > 0) {
          buffer->count--;
@@ -823,7 +835,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
  
      movie_pictures_enabled = 0;
      movie_picture_vblanks = 0;
-@@ -1612,13 +1614,21 @@ static void MovieDisplay_Init(MovieDisplay *display, s32 screen_x, s32 screen_y,
+@@ -1612,13 +1618,21 @@ static void MovieDisplay_Init(MovieDisplay *display, s32 screen_x, s32 screen_y,
      display->picture_height = picture_height;
      display->frame_base[0] = 0;
      display->screen_y = screen_y;
@@ -849,7 +861,16 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      packet = GsPacket_AddPrmodecont(packet, 1);
      packet = GsPacket_AddFrame(packet, display->frame_base[0], ROUND_UP(display->width, 64) / 64, 0, 0);
      packet = GsPacket_AddTest(packet, 0, 0, 0, 0, 0, 0, 0, 0);
-@@ -1635,25 +1645,52 @@ static void MovieDisplay_Init(MovieDisplay *display, s32 screen_x, s32 screen_y,
+@@ -1627,7 +1641,7 @@ static void MovieDisplay_Init(MovieDisplay *display, s32 screen_x, s32 screen_y,
+     packet = GsPacket_AddClamp(packet, 1, 1, 0, 0, 0, 0);
+     *D2_MADR = packet_start;
+     *D2_QWC = 7;
+-    *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY;
++    port_dma_start(2, D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY);
+     sceGsSyncPath(0, 0);
+ }
+ 
+@@ -1635,25 +1649,52 @@ static void MovieDisplay_Init(MovieDisplay *display, s32 screen_x, s32 screen_y,
  static void MovieDisplay_Delete(MovieDisplay *display) {
  }
  
@@ -909,7 +930,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      if (field == 0) {
          screen_rect[0] = display->screen_x << 4;
          screen_rect[1] = display->screen_y << 4;
-@@ -1673,21 +1710,30 @@ static void MovieDisplay_BuildFieldPackets(MovieDisplay *display, u32 packet_sta
+@@ -1673,21 +1714,30 @@ static void MovieDisplay_BuildFieldPackets(MovieDisplay *display, u32 packet_sta
          texture_rect[3] = picture_height << 4;
      }
      if (field == 0) {
@@ -954,7 +975,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      }
      packet = GsPacket_AddDmaTag(packet, 0, 0, 0, 7, 0, 9);
      packet = GsPacket_AddGifTag(packet, 0xE, 1, 0, 0, 0, 1, 8);
-@@ -1701,7 +1747,7 @@ static void MovieDisplay_BuildFieldPackets(MovieDisplay *display, u32 packet_sta
+@@ -1701,7 +1751,7 @@ static void MovieDisplay_BuildFieldPackets(MovieDisplay *display, u32 packet_sta
  static void MovieDisplay_ShowField(MovieDisplay *display, s32 second) {
      s32 frame_base;
  
@@ -963,7 +984,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
          frame_base = display->frame_base[1];
      } else {
          frame_base = display->frame_base[0];
-@@ -1713,14 +1759,14 @@ static void MovieDisplay_ShowField(MovieDisplay *display, s32 second) {
+@@ -1713,25 +1763,25 @@ static void MovieDisplay_ShowField(MovieDisplay *display, s32 second) {
  /* Fills both fields' frame buffers with one color. */
  static void MovieDisplay_Clear(MovieDisplay *display, u32 color) {
      s32 rect[4];
@@ -981,7 +1002,11 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      packet = GS_PACKET_ADD_SCISSOR_32(packet, 0, display->width, 0, display->height << 1);
      packet = GsPacket_AddColorSprite(packet, rect, color);
      GS_PACKET_ADD_SCISSOR_32(packet, 0, display->width - 1, 0, display->height - 1);
-@@ -1731,7 +1777,7 @@ static void MovieDisplay_Clear(MovieDisplay *display, u32 color) {
+     *D2_MADR = packet_start;
+     *D2_QWC = 7;
+-    *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY;
++    port_dma_start(2, D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY);
+     sceGsSyncPath(0, 0);
  }
  
  /* Adds a textured sprite: screen_rect and texture_rect are x, y, width, height. */
@@ -990,7 +1015,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      return GsPacket_AddXyz2(
          GsPacket_AddUv(
              GsPacket_AddXyz2(GsPacket_AddUv(GsPacket_AddPrim(packet, 6, 0, 1, 0, 0, 0, 1, 0, 0), texture_rect[0],
-@@ -1742,7 +1788,7 @@ static int GsPacket_AddTexturedSprite(int packet, s32 *screen_rect, s32 *texture
+@@ -1742,7 +1792,7 @@ static int GsPacket_AddTexturedSprite(int packet, s32 *screen_rect, s32 *texture
  }
  
  /* Adds a sprite of one color over rect (x, y, width, height), color as RGBA bytes. */
@@ -999,7 +1024,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      return GsPacket_AddXyz2(
          GsPacket_AddRgbaq(GsPacket_AddXyz2(GsPacket_AddPrim(packet, 6, 0, 0, 0, 0, 0, 1, 0, 0), rect[0], rect[1], 0),
                            color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF, color >> 24, 0),
-@@ -1751,44 +1797,44 @@ static int GsPacket_AddColorSprite(int packet, s32 *rect, u32 color) {
+@@ -1751,44 +1801,44 @@ static int GsPacket_AddColorSprite(int packet, s32 *rect, u32 color) {
  
  /* Writes a DMA tag at address packet (one doubleword; the other half of its quadword is left alone). Returns the
     address after the quadword. */
@@ -1052,7 +1077,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      u64 low = ((u64)lcm) | (lod_k << 32);
      u64 middle = (((u64)mxl) << 2) | (((u64)mtba) << 9);
      u64 high = ((((u64)mmin) << 6) | (((u64)mmag) << 5)) | (((u64)lod_l) << 19);
-@@ -1797,7 +1843,7 @@ static int GsPacket_AddTex1(s64 packet, u32 lcm, u32 mxl, u32 mmag, u32 mmin, u3
+@@ -1797,7 +1847,7 @@ static int GsPacket_AddTex1(s64 packet, u32 lcm, u32 mxl, u32 mmag, u32 mmin, u3
  }
  
  /* Adds a TEX0_1: the texture's place, size and format. */
@@ -1061,7 +1086,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
                              u32 tcc, u32 tfx, u32 cbp, u32 cpsm, u32 csm, u32 csa, u32 cld) {
      u64 value;
  
-@@ -1806,18 +1852,18 @@ static int GsPacket_AddTex0(s64 packet, u32 tbp0, u32 tbw, u32 psm, u32 tex_widt
+@@ -1806,18 +1856,18 @@ static int GsPacket_AddTex0(s64 packet, u32 tbp0, u32 tbw, u32 psm, u32 tex_widt
  }
  
  /* Adds a PRIM. */
@@ -1083,7 +1108,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      u64 low = ((u64)blue << 16) | ((u64)green << 8);
      u64 high = red | (q_value << 32);
  
-@@ -1825,12 +1871,12 @@ static int GsPacket_AddRgbaq(s64 packet, u32 red, u32 green, u32 blue, u32 alpha
+@@ -1825,12 +1875,12 @@ static int GsPacket_AddRgbaq(s64 packet, u32 red, u32 green, u32 blue, u32 alpha
  }
  
  /* Adds an XYZ2: a vertex, which draws. */
@@ -1098,7 +1123,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      u64 low = fbp | (fbmsk << 32);
      u64 high = ((u64)psm << 24) | ((u64)fbw << 16);
  
-@@ -1838,13 +1884,13 @@ static int GsPacket_AddFrame(s64 packet, u32 fbp, u32 fbw, u32 psm, u64 fbmsk) {
+@@ -1838,13 +1888,13 @@ static int GsPacket_AddFrame(s64 packet, u32 fbp, u32 fbw, u32 psm, u64 fbmsk) {
  }
  
  /* Adds a TEST_1: alpha, destination alpha and depth tests. */
@@ -1114,7 +1139,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      u64 low = scax0 | (scay1 << 48);
      u64 high = ((u64)scay0 << 32) | ((u64)scax1 << 16);
  
-@@ -1852,22 +1898,22 @@ static int GsPacket_AddScissor(s64 packet, u32 scax0, u32 scax1, u32 scay0, u64
+@@ -1852,22 +1902,22 @@ static int GsPacket_AddScissor(s64 packet, u32 scax0, u32 scax1, u32 scay0, u64
  }
  
  /* Adds an XYOFFSET_1. */
@@ -1141,7 +1166,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      u64 low = ((wms << 32) >> 32) | (maxv << 34);
      u64 middle = ((maxu << 32) >> 18) | ((minu << 32) >> 28);
      u64 high = ((wmt << 32) >> 30) | ((minv << 32) >> 8);
-@@ -1876,22 +1922,22 @@ static int GsPacket_AddClamp(s64 packet, u64 wms, u64 wmt, u64 minu, u64 maxu, u
+@@ -1876,22 +1926,22 @@ static int GsPacket_AddClamp(s64 packet, u64 wms, u64 wmt, u64 minu, u64 maxu, u
  }
  
  /* Adds a BITBLTBUF: destination buffer of a transfer. */
@@ -1168,7 +1193,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      return GsPacket_AddReg(packet, GS_REG_TRXDIR, (u64)direction);
  }
  
-@@ -1900,8 +1946,8 @@ static const char field_names[] = "EVEN\0ODD ";
+@@ -1900,10 +1950,10 @@ static const char field_names[] = "EVEN\0ODD ";
  static const char vblank_format[] = "GS_CSR=%s vbct=%d isvb%d\n";
  
  /* Starts the GIF DMA channel on a chain of packets. */
@@ -1177,9 +1202,12 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
 +static void Movie_SendGifChain(void *chain) {
 +    *D2_TADR = MOVIE_DMA_ADDRESS(chain);
      *D2_QWC = 0;
-     *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
+-    *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
++    port_dma_start(2, D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN);
  }
-@@ -1919,24 +1965,31 @@ static int Movie_VblankHandler(int cause) {
+ 
+ /* Vblank handler of the movie player: sends the waiting picture's packets for the field that starts. */
+@@ -1919,24 +1969,31 @@ static int Movie_VblankHandler(int cause) {
              tag = MovieOut_GetOldestTag(&movie_out_buffer);
              if (tag == NULL) {
                  movie_idle_vblanks++;
@@ -1217,7 +1245,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      return 0;
  }
  
-@@ -1946,8 +1999,6 @@ static int Movie_GifDmaHandler(void) {
+@@ -1946,8 +2003,6 @@ static int Movie_GifDmaHandler(void) {
          MovieOut_DropOldest(&movie_out_buffer);
          movie_picture_shown = 0;
      }
@@ -1226,7 +1254,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      return 0;
  }
  
-@@ -1957,6 +2008,7 @@ static void Movie_StartDisplay(s32 field) {
+@@ -1957,6 +2012,7 @@ static void Movie_StartDisplay(s32 field) {
      while (sceGsSyncV(0) == field) {
      }
      movie_idle_vblanks = 0;
@@ -1234,7 +1262,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
      movie_pictures_enabled = 1;
      movie_picture_vblanks = 0;
  }
-@@ -2021,14 +2073,14 @@ static s32 MovieFile_Open(MovieFile *file, char *path) {
+@@ -2021,14 +2077,14 @@ static s32 MovieFile_Open(MovieFile *file, char *path) {
      s32 i;
      char *suffix;
  
@@ -1252,7 +1280,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
              file->is_cd_stream = TRUE;
              for (i = 0; i < name_length; i++) {
                  if (name[i] == '/') {
-@@ -2036,7 +2088,7 @@ static s32 MovieFile_Open(MovieFile *file, char *path) {
+@@ -2036,7 +2092,7 @@ static s32 MovieFile_Open(MovieFile *file, char *path) {
                  }
                  name[i] = toupper(name[i]);
              }
@@ -1261,7 +1289,7 @@ index 21ca77cb44b94d7856167204f85a294b52c8d4ab..764fb1a8d1d96ac568eade87bb3b97eb
              sprintf(full_path, (char *)cd_path_format, name, suffix);
          } else {
              file->is_cd_stream = FALSE;
-@@ -2054,7 +2106,7 @@ static s32 MovieFile_Open(MovieFile *file, char *path) {
+@@ -2054,7 +2110,7 @@ static s32 MovieFile_Open(MovieFile *file, char *path) {
              printf("SifAllocIopHeap Error\n");
              return 0;
          }
@@ -1394,10 +1422,10 @@ index 7e713c82bf342d08c684c940eee9f846d35a9fce..c273360f77d9fd746c04ece28dbc0f63
  
  #endif
 diff --git a/src/game/gfx/packet_buffer.c b/src/game/gfx/packet_buffer.c
-index dcf2a52beaaf10c4a77004b85984e517627efa29..cff45121d8a471d9c3afc263a42d7b3fce6cb593 100644
+index dcf2a52beaaf10c4a77004b85984e517627efa29..b262a69ec61b14a5e6d6999ce30fb60fc85867b5 100644
 --- a/src/game/gfx/packet_buffer.c
 +++ b/src/game/gfx/packet_buffer.c
-@@ -3,26 +3,26 @@
+@@ -3,26 +3,25 @@
  #include "common.h"
  #include <eeregs.h>
  #include <libdma.h>
@@ -1411,9 +1439,10 @@ index dcf2a52beaaf10c4a77004b85984e517627efa29..cff45121d8a471d9c3afc263a42d7b3f
      channel = sceDmaGetChan(1);                 \
      channel->chcr |= D_CHCR_TTE;                \
 -    sceDmaSend(channel, (u32)(packet));         \
+-    while (*D1_CHCR & D_CHCR_STR) {             \
+-    }
 +    sceDmaSend(channel, (packet));              \
-     while (*D1_CHCR & D_CHCR_STR) {             \
-     }
++    port_dma_wait(1);
  
 -void *memset(void *, int, u32);
  int puts(char *);
@@ -1428,7 +1457,7 @@ index dcf2a52beaaf10c4a77004b85984e517627efa29..cff45121d8a471d9c3afc263a42d7b3f
  extern char packet_overflow_message[];   /* a line of 70 '!', printed when a packet overruns the buffer */
  extern u32 *gs_register_list;       /* the register list being built, NULL: none */
  extern int gs_register_count;       /* registers in it */
-@@ -47,7 +47,7 @@ static int gs_send_pending[2];       /* 0x447028 [0] set while the GS reads a bu
+@@ -47,7 +46,7 @@ static int gs_send_pending[2];       /* 0x447028 [0] set while the GS reads a bu
  static void *packet_buffer[2];        /* 0x447030 start of each buffer */
  static void *packet_next;             /* 0x447038 next free quadword */
  static int packet_overflowed;        /* 0x44703C the buffer overflowed: everything after goes to its start */
@@ -1437,7 +1466,7 @@ index dcf2a52beaaf10c4a77004b85984e517627efa29..cff45121d8a471d9c3afc263a42d7b3f
  static int spare_area_size;          /* 0x447044 its size */
  
  /* Lays out the largest packet buffers and uploads the VU1 microprograms. */
-@@ -93,7 +93,7 @@ void Packet_AppendToChain(u32 *packet, u32 *packet_end) {
+@@ -93,7 +92,7 @@ void Packet_AppendToChain(u32 *packet, u32 *packet_end) {
      packet_head = &packet_chain_head[packet_fill_index];
      packet_tail = &packet_chain_tail[packet_fill_index];
      if (packet_overflowed == 0) {
@@ -1446,7 +1475,7 @@ index dcf2a52beaaf10c4a77004b85984e517627efa29..cff45121d8a471d9c3afc263a42d7b3f
              puts(packet_overflow_message);
              while (1) {
              }
-@@ -101,7 +101,7 @@ void Packet_AppendToChain(u32 *packet, u32 *packet_end) {
+@@ -101,7 +100,7 @@ void Packet_AppendToChain(u32 *packet, u32 *packet_end) {
              if (*packet_head != 0) {
                  DmaTag *tail_tag = *packet_tail;
                  tail_tag->id_and_qwc = 0x20000000;
@@ -1455,7 +1484,7 @@ index dcf2a52beaaf10c4a77004b85984e517627efa29..cff45121d8a471d9c3afc263a42d7b3f
                  tail_tag->unk0C = tail_tag->unk08 = 0;
              } else {
                  *packet_head = packet;
-@@ -122,7 +122,7 @@ void Packet_SendChain(void) {
+@@ -122,7 +121,7 @@ void Packet_SendChain(void) {
          if (packet_overflowed == 0) {
              gs_send_pending[0] = 1;
              Packet_BeginGsRegisters();
@@ -1464,23 +1493,40 @@ index dcf2a52beaaf10c4a77004b85984e517627efa29..cff45121d8a471d9c3afc263a42d7b3f
              Packet_EndGsRegisters();
              end_tag = packet_chain_tail[packet_fill_index];
              end_tag->id_and_qwc = 0x70000000;
-@@ -136,8 +136,14 @@ void Packet_SendChain(void) {
+@@ -130,14 +129,18 @@ void Packet_SendChain(void) {
+             end_tag->unk08 = 0;
+             end_tag->unk0C = 0;
+             FlushCache(0);
+-            do {
+-            } while (*D1_CHCR & D_CHCR_STR);
++            port_dma_wait(1);
+             *GS_CSR |= 2;
              FlushCache(0);
              *D1_QWC = 0;
              *D1_MADR = 0;
 -            *D1_TADR = (u32)*chain_head;
+-            *D1_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
 +            *D1_TADR = (int)EE_WORD(*chain_head);
-             *D1_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
++            port_dma_start(1, D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN);
 +            /* PC: --test-dma-wait (tests only): the chain read before the game goes on to change the blocks it
 +               REFs (the next frame's wave UVs and fades), so the PS2 path draws them as the game drew them */
 +            if (port_test_dma_wait()) {
-+                do {
-+                } while (*D1_CHCR & D_CHCR_STR);
++                port_dma_wait(1);
 +            }
          }
      }
  }
-@@ -157,7 +163,7 @@ void Packet_WaitForSend(void) {
+@@ -146,8 +149,7 @@ void Packet_SendChain(void) {
+ void Packet_WaitForSend(void) {
+     if (gs_send_pending[0] != 0) {
+         gs_send_pending[0] = 0;
+-        do {
+-        } while (*D1_CHCR & D_CHCR_STR);
++        port_dma_wait(1);
+         sceGsSyncPath(0, 0);
+         do {
+         } while ((*GS_CSR & 2) == 0);
+@@ -157,7 +159,7 @@ void Packet_WaitForSend(void) {
  /* Lays out the packet buffers in the packet area for the given size (0 = largest). */
  void Packet_LayOutBuffers(int size_index) {
      u32 size;
@@ -1489,7 +1535,7 @@ index dcf2a52beaaf10c4a77004b85984e517627efa29..cff45121d8a471d9c3afc263a42d7b3f
      int half;
  
      packet_fill_index = 0;
-@@ -218,8 +224,8 @@ u32 *Packet_Alloc(int quadwords) {
+@@ -218,8 +220,8 @@ u32 *Packet_Alloc(int quadwords) {
  }
  
  /* Returns the spare area's address and size. */
@@ -1660,7 +1706,7 @@ index 8e5ea08fee4640c973fefc3c3f848c4a5dd20558..f488456f6221b87c07dfa67baacd75a3
          *packet++ = 0;
          Packet_AppendToChain(packet_start, packet);
 diff --git a/src/game/gfx/texture_upload.c b/src/game/gfx/texture_upload.c
-index d8869c0a8b27e662dcaee7efda81a6440c416385..3ca29ea2032057cebc3d03030ec16ff8153c1cc7 100644
+index d8869c0a8b27e662dcaee7efda81a6440c416385..9d07072ed64dd497bc84c825b90ef7f40a8492b3 100644
 --- a/src/game/gfx/texture_upload.c
 +++ b/src/game/gfx/texture_upload.c
 @@ -3,7 +3,9 @@
@@ -1682,7 +1728,32 @@ index d8869c0a8b27e662dcaee7efda81a6440c416385..3ca29ea2032057cebc3d03030ec16ff8
  
  static void Texture_LoadTm2(TextureHeader *header);
  static void Texture_BuildPacket(char **texture, char **packet);
-@@ -110,13 +110,13 @@ static void Texture_BuildPacketTable(char **textures, char **packets) {
+@@ -64,21 +64,18 @@ static void Texture_LoadTm2(TextureHeader *header) {
+     sceGsSetDefLoadImage(&load_image, (u16)(header->tex0 & 0x3FFF), buffer_width, image_format, 0, 0, width, height);
+     FlushCache(0);
+     sceGsExecLoadImage(&load_image, (char *)header + sizeof(TextureHeader));
+-    while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH)) {
+-    }
++    port_dma_wait(2);
+     pixel_format = (header->tex0 >> 20) & 0x3F;
+     if (pixel_format == 0x13 || pixel_format == 0x1B) {
+         sceGsSetDefLoadImage(&load_image, (u16)((header->tex0 >> 37) & 0x3FFF), 1, (u16)((header->tex0 >> 51) & 0xF), 0, 0, 16, 16);
+         FlushCache(0);
+         sceGsExecLoadImage(&load_image, (char *)header + (header->image_size + sizeof(TextureHeader)));
+-        while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH)) {
+-        }
++        port_dma_wait(2);
+     } else if (pixel_format == 0x14 || pixel_format == 0x24 || pixel_format == 0x2C) {
+         sceGsSetDefLoadImage(&load_image, (u16)((header->tex0 >> 37) & 0x3FFF), 1, (u16)((header->tex0 >> 51) & 0xF), 0, 0, 8, 2);
+         FlushCache(0);
+         sceGsExecLoadImage(&load_image, (char *)header + (header->image_size + sizeof(TextureHeader)));
+-        while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH)) {
+-        }
++        port_dma_wait(2);
+     }
+ }
+ 
+@@ -110,13 +107,13 @@ static void Texture_BuildPacketTable(char **textures, char **packets) {
      target_cursor += target->entry_count * sizeof(TextureTableEntry);
      for (i = 0; i < source->entry_count; i++) {
          source_cursor = *textures + source_entry[i].offset;
@@ -1698,7 +1769,7 @@ index d8869c0a8b27e662dcaee7efda81a6440c416385..3ca29ea2032057cebc3d03030ec16ff8
      *packets = target_cursor;
  }
  
-@@ -207,34 +207,54 @@ static void Texture_BuildPacket(char **texture, char **packet) {
+@@ -207,34 +204,54 @@ static void Texture_BuildPacket(char **texture, char **packet) {
      } else {
          total = quadwords + 6;
      }
@@ -1775,7 +1846,7 @@ index d8869c0a8b27e662dcaee7efda81a6440c416385..3ca29ea2032057cebc3d03030ec16ff8
      bytes = cursor;
      memcpy(bytes, (char *)header + sizeof(TextureHeader), size);
      bytes += size;
-@@ -245,7 +265,7 @@ static void Texture_BuildPacket(char **texture, char **packet) {
+@@ -245,7 +262,7 @@ static void Texture_BuildPacket(char **texture, char **packet) {
          tags = (u64 *)bytes;
          tags[0] = 0x1000000000000004;
          tags[1] = 0xE;
@@ -1784,7 +1855,7 @@ index d8869c0a8b27e662dcaee7efda81a6440c416385..3ca29ea2032057cebc3d03030ec16ff8
          tags[3] = 0x50;
          tags[4] = 0;
          tags[5] = 0x51;
-@@ -253,7 +273,7 @@ static void Texture_BuildPacket(char **texture, char **packet) {
+@@ -253,7 +270,7 @@ static void Texture_BuildPacket(char **texture, char **packet) {
          tags[7] = 0x52;
          tags[8] = 0;
          tags[9] = 0x53;
@@ -1793,16 +1864,22 @@ index d8869c0a8b27e662dcaee7efda81a6440c416385..3ca29ea2032057cebc3d03030ec16ff8
          tags[11] = 0;
          bytes += 12 * sizeof(u64);
          clut_offset = header->image_size + sizeof(TextureHeader);   // match: its own variable, as above
-@@ -302,7 +322,7 @@ void Texture_SendTexFlush(void) {
-     while (*D2_CHCR & D_CHCR_STR) {
-     }
+@@ -299,11 +316,10 @@ void Texture_SendTexFlush(void) {
+     *cursor++ = 0x3F;
+     *cursor = 0;
+     FlushCache(0);
+-    while (*D2_CHCR & D_CHCR_STR) {
+-    }
++    port_dma_wait(2);
      *D2_MADR = 0;
 -    *D2_TADR = (int)texflush_packet;
+-    *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
 +    *D2_TADR = (int)EE_WORD(texflush_packet);
-     *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
++    port_dma_start(2, D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN);
  }
  
-@@ -325,7 +345,7 @@ char *Texture_UploadTable(char *base, int upload) {
+ /* Returns 0. */
+@@ -325,7 +341,7 @@ char *Texture_UploadTable(char *base, int upload) {
      entry = (TextureTableEntry *)cursor;
      cursor += header->entry_count * sizeof(TextureTableEntry);
      for (i = 0; i < header->entry_count; i++) {
@@ -1811,7 +1888,7 @@ index d8869c0a8b27e662dcaee7efda81a6440c416385..3ca29ea2032057cebc3d03030ec16ff8
      }
      return cursor;
  }
-@@ -338,10 +358,10 @@ static void *Texture_MoveBasePointers(TextureHeader *header, int tbp_delta, int
+@@ -338,10 +354,10 @@ static void *Texture_MoveBasePointers(TextureHeader *header, int tbp_delta, int
      int cbp;
  
      tbp = ((int) (bits & 0x3FFF) + tbp_delta) & 0x3FFF;
@@ -1824,7 +1901,7 @@ index d8869c0a8b27e662dcaee7efda81a6440c416385..3ca29ea2032057cebc3d03030ec16ff8
      bits |= (u64) ((cbp + cbp_delta) & 0x3FFF) << 37;
      header->tex0 = bits;
      return (char *) header + header->data_offset;
-@@ -361,7 +381,7 @@ static char *Texture_MoveTableBasePointers(char *base, int tbp_delta, int cbp_de
+@@ -361,7 +377,7 @@ static char *Texture_MoveTableBasePointers(char *base, int tbp_delta, int cbp_de
      entry = (TextureTableEntry *)cursor;
      cursor += header->entry_count * sizeof(TextureTableEntry);
      for (i = 0; i < header->entry_count; i++) {

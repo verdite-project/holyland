@@ -969,7 +969,7 @@ void port_gs_post_vsync(void) {
        started so far (dmac.c). */
     head = __atomic_load_n(&queue_head, __ATOMIC_RELAXED);
     while (head - __atomic_load_n(&queue_tail, __ATOMIC_ACQUIRE) >= VSYNC_QUEUE) {
-        port_dmac_wake(); /* the GS is a whole queue behind: let it catch up */
+        port_dmac_wait_work(); /* the GS is a whole queue behind: let it catch up */
     }
     request = &queue[head % VSYNC_QUEUE];
     memcpy(request->privileged, ee_hw_ptr(0x12000000), sizeof(request->privileged));
@@ -1228,7 +1228,7 @@ static void close_gs(void *unused) {
 
 void port_gs_finish(void) {
     while (backend && port_gs_vsync_pending()) {
-        port_dmac_wake();
+        port_dmac_wait_work();
     }
     /* (paraLLEl-GS's shader compiles stopped before exit unloads the driver: issue 340) */
     if (have_gs) {

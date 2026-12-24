@@ -389,18 +389,9 @@ void port_kernel_spend(uint32_t cycles);
 void port_kernel_poll(void);
 
 /* ---- The DMA controller (port/platform/dmac.c) ----------------------------------------------
-   A host thread that plays the EE's DMA controller: a channel the game starts (STR set in its
-   CHCR) is finished, and its STR cleared, as the hardware would. The transfers reach the GS in the
-   order the game started them. */
+   A host thread that plays the EE's DMA controller. The game and the SDK start a channel and wait for it with
+   port_dma_start and port_dma_wait (port/host.h); the transfers reach the GS in the order they were started. */
 void port_dmac_start(void);
-/* (the game's thread, at every call into the host) Queues the channels the game has started since the
-   last call, and wakes the controller: the game may be about to start one. */
-void port_dmac_wake(void);
-/* Waits until a channel's STR is clear. */
-void port_dmac_wait(int channel);
-/* (the kernel) The game's thread sleeps until a vblank is due (1), or runs again (0): the controller naps
-   while it sleeps, as nothing can start a channel then. */
-void port_dmac_game_sleeps(int sleeps);
 /* (the kernel) The channels among `wanted` started since the last call, once their transfers are done:
    their end interrupts are due. */
 uint32_t port_dmac_ends(uint32_t wanted);
@@ -408,11 +399,12 @@ uint32_t port_dmac_ends(uint32_t wanted);
 void port_dmac_post_vsync(void);
 /* (the controller) PATH3 may go on: it was unmasked, or a PATH1 or PATH2 packet ended. */
 void port_gif_path3_poll(void);
-/* The channel's CHCR as the game sees it, and transfers finished so far. */
-volatile int *port_dmac_chcr(int channel);
+/* The channel's transfers finished so far. */
 uint64_t port_dmac_transfers(int channel);
 /* Runs fn(arg) on the controller's thread, which owns the GS, and returns when it has. */
 void port_dmac_call(void (*fn)(void *), void *arg);
+/* (the game's thread) Returns once the controller has finished another piece of the work queued, or has none. */
+void port_dmac_wait_work(void);
 
 /* ---- The IPU's input (port/platform/ipu.c) --------------------------------------------------
    DMA channel 4, which the controller's thread leaves alone: it moves on the game's thread, as the

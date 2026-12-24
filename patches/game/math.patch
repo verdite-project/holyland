@@ -966,10 +966,10 @@ index 8db4d3b35f0afca78ec4cc0751972bd62faf39d9..5eb973285107011da74845e33f1c6e8b
 +
  #endif
 diff --git a/src/game/math/vu0_macro.c b/src/game/math/vu0_macro.c
-index 13e1d348efd476f6eefc4a14098ef531bb7f72b9..8a4fd75352bb84fb40d9838a650eb79b7dcd0b33 100644
+index 13e1d348efd476f6eefc4a14098ef531bb7f72b9..11e2cac346d58043b629b0ce1c4e1171d6d1dd64 100644
 --- a/src/game/math/vu0_macro.c
 +++ b/src/game/math/vu0_macro.c
-@@ -2,206 +2,159 @@
+@@ -2,214 +2,166 @@
     screen, vf5..vf7 and vf8..vf11 for lighting, vf12..vf14 for texture coordinates, vf21.w a scale), and a GIF DMA
     send. Nothing in the game calls any of them. */
  #include "common.h"
@@ -1263,3 +1263,13 @@ index 13e1d348efd476f6eefc4a14098ef531bb7f72b9..8a4fd75352bb84fb40d9838a650eb79b
  }
  
  /* Waits until DMA channel 2 and the GIF are idle, then sends qword_count quadwords from the scratchpad
+    address src_addr to the GIF. */
+ static void Gif_SendFromScratchpad(s32 src_addr, s32 qword_count) {
+-    while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH)) {
+-    }
++    port_dma_wait(2);
+     *D2_QWC = qword_count;
+     *D2_MADR = (src_addr & 0x7FFFFFFF) | 0x80000000;
+-    *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
++    port_dma_start(2, D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN);
+ }
