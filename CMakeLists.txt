@@ -307,7 +307,7 @@ target_include_directories(kf4_port PRIVATE port/gs/shared)
 # native draw's renderer core (port/include/port/render.h): the game's side hands it draws, the PC renderer
 # draws them (docs/port/NATIVE_DRAW.md)
 enable_language(CXX)
-add_library(kf4_render STATIC port/render/render.cpp port/render/block_hash.cpp port/render/vu1_record.cpp port/render/ripple.cpp)
+add_library(kf4_render STATIC port/render/render.cpp port/render/mesh_parts.cpp port/render/block_hash.cpp port/render/vu1_record.cpp port/render/ripple.cpp)
 # (vu1_record.cpp's fast arithmetic sets MXCSR's rounding and reads its flags: the compiler must neither assume the
 # rounding nor move a float operation across those). gcc has no -ffp-exception-behavior: its -ftrapping-math (on by
 # default, stated here) with -frounding-math is its equivalent; vu1_record_test compares the fast way with the exact one
@@ -826,6 +826,10 @@ foreach(target ${KF4_GAME_TARGETS} game_host)
     target_include_directories(${target} PRIVATE ${KF4_SRC}/src/game port/include modding/include)
     target_compile_options(${target} PRIVATE ${KF4_GAME_FLAGS} ${KF4_EE_FLOAT_FLAGS} ${KF4_GAME_ERRORS}
         -include ${CMAKE_SOURCE_DIR}/port/include/port/libm_ps2.h)
+endforeach()
+# (the decomp's files run on the game's threads alone, whose floats round as the VU's: port/include/port/vu_float.h)
+foreach(target ${KF4_GAME_TARGETS})
+    target_compile_definitions(${target} PRIVATE PORT_VU_GAME_THREADS)
 endforeach()
 add_custom_target(game DEPENDS ${KF4_GAME_TARGETS} game_host)
 
@@ -1732,6 +1736,12 @@ if(NOT WIN32)
     target_link_libraries(vu1_record_test PRIVATE m)
 endif()
 add_test(NAME vu1_record COMMAND vu1_record_test)
+
+# Which batches of a mesh the native draws send as one part (port/render/mesh_parts.cpp)
+add_executable(rd_parts_test tests/rd_parts_test.cpp port/render/mesh_parts.cpp)
+target_include_directories(rd_parts_test PRIVATE port/include port/render)
+set_target_properties(rd_parts_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+add_test(NAME rd_parts COMMAND rd_parts_test)
 add_test(NAME vu_matrix COMMAND vu_matrix_test)
 
 # The mesh cache's hash of a block's bytes (port/render/block_hash.cpp)

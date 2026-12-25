@@ -36,8 +36,8 @@ struct RdBatch {
     int32_t past[4] = {0, 0, 0, 0};
 };
 
-// Batches of a mesh of program 0x000 or 0x5A0, one after the other, that are drawn alike: the same registers written
-// before them, the same primitive. A block is cut into batches only because VU1's memory holds 39 vertices of them; the
+// Batches of a mesh of program 0x000, 0x280 or 0x5A0, one after the other, that are drawn alike: the same registers
+// written before them (and before their second passes), the same primitive. A block is cut into batches only because VU1's memory holds 39 vertices of them; the
 // native draws send a part whole.
 struct RdPart {
     uint32_t first_batch, batch_count; // (the first's writes are the part's)
@@ -54,7 +54,7 @@ struct RdMeshData {
     RdMesh id;
     uint32_t key, gen;
     std::vector<RdBatch> batches;
-    std::vector<RdPart> parts;       // (RD_VF_PACKED16 and RD_VF_SILHOUETTE: all its batches; else none)
+    std::vector<RdPart> parts;       // (all its batches; RD_VF_GS_STRIP: none)
     std::vector<int32_t> vertices;
     std::vector<uint8_t> block;      // the block's bytes as parsed (for GS captures: rd_capture_poll)
     uint32_t format;                 // its RdVertexFormat

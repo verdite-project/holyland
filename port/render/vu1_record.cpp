@@ -402,29 +402,6 @@ Vu1Record280 vu1_record_280(const RdDraw &d, const RdCamera &cam) {
     return k;
 }
 
-bool vu1_kicks_280(const int32_t *q, const RdBatch &b, const Vu1Record280 &k, Vu1Kicks280 &p) {
-    if (b.count == 0 || b.count > VU1_BATCH_MOST) {
-        return false;
-    }
-    p.n = b.count;
-    bool clip[VU1_BATCH_MOST];
-    // (the set: ST's w, as ILW loads it)
-    clip_all(clip, p.n, q, 32, false, any_huge(k.vertex[0], 32),
-             [&](const int32_t *v) { return k.vertex[(uint32_t(v[11]) & 0xFFFF) != 0 ? 1 : 0]; });
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < p.n; i++) {
-        count += clip[i];
-    }
-    // ("vertex -1": vertex 0's clip seen again before the loop, by the count, ADC and the tag's w)
-    count += clip[0];
-    bool adc_tag = (uint16_t(b.tag[1] >> 32) & 1) && clip[0];
-    for (uint32_t i = 0; i < p.n; i++) {
-        p.adc[i] = clip[i] || (i >= 1 ? clip[i - 1] : clip[0]) || (i >= 2 && clip[i - 2]) || adc_tag;
-    }
-    p.all_clipped = int16_t(uint16_t(count - p.n)) >= 0;
-    return true;
-}
-
 Vu1Record vu1_record_700(const RdDraw &d, const RdCamera &cam) {
     RdDraw e = d;
     e.point_count = 0;

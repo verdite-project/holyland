@@ -22,31 +22,6 @@ extern "C" {
 
 RdStats rd_stats;
 
-std::vector<RdPart> rd_parts_of(const std::vector<RdBatch> &batches, bool silhouette) {
-    std::vector<RdPart> parts;
-    uint32_t triangles = 0;
-    for (uint32_t i = 0; i < uint32_t(batches.size()); i++) {
-        const RdBatch &b = batches[i];
-        const uint32_t n = uint32_t(b.triangles.size() / 3);
-        const bool alpha_is_one = !silhouette && b.alpha_lo == 0x80 && b.alpha_hi == 0x80;
-        const RdBatch *head = parts.empty() ? nullptr : &batches[parts.back().first_batch];
-        // (an MSCAL writes the draw's FOGCOL: the same again after an MSCAL's part, a change after an MSCNT's)
-        const bool alike = head && b.ad == head->ad && ((b.tag[0] ^ head->tag[0]) >> 47 & 0x7FF) == 0 &&
-                           (b.start == RD_PROGRAM_CONTINUE || head->start != RD_PROGRAM_CONTINUE) &&
-                           parts.back().alpha_is_one == alpha_is_one &&
-                           parts.back().first + parts.back().count == b.first;
-        if (alike) {
-            parts.back().batch_count++;
-            parts.back().count += b.count;
-            parts.back().triangle_count += n;
-        } else {
-            parts.push_back({i, 1, b.first, b.count, triangles, n, alpha_is_one});
-        }
-        triangles += n;
-    }
-    return parts;
-}
-
 namespace {
 
 // ---- Parsing a block ----------------------------------------------------------------------------
@@ -573,7 +548,7 @@ bool parse_mesh(const uint8_t *bytes, uint32_t qwords, RdMeshData &mesh, RdVerte
         }
         at += length + 1;
     }
-    if (fmt == RD_VF_PACKED16 || fmt == RD_VF_SILHOUETTE) {
+    if (fmt != RD_VF_GS_STRIP) {
         mesh.parts = rd_parts_of(mesh.batches, fmt == RD_VF_SILHOUETTE);
     }
     return true;

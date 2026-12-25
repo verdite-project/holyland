@@ -318,13 +318,19 @@ void Drawer::pass_to_pass_barrier(CommandBuffer &c) {
 // The scene's records, table and CLUTs. A material reads the table where its texture is one the store decoded or
 // sampled (u_texels, u_sampled), with its sampler among the scene's sixteen; one that reads a target or its copy, or
 // a picture's layer, keeps its own set 1 and push constants.
-void Drawer::prepare(const Scene &scene) {
-    prepared_ = Prepared();
-    Prepared &p = prepared_;
-    p.first_record.assign(scene.draws.size(), no_record);
-    if (!records_on_) {
-        return;
+std::shared_ptr<const SceneRecords> Drawer::make_records(const Scene &scene) {
+    auto made = std::make_shared<SceneRecords>();
+    made->first_record.assign(scene.draws.size(), no_record);
+    if (records_on_ && !make_records_into(scene, *made)) {
+        // (every draw with its own push constants and set 1)
+        std::fill(made->first_record.begin(), made->first_record.end(), no_record);
+        made->record_count = 0;
     }
+    return made;
+}
+
+// (false: no room for one of its buffers, or nothing drawn from records)
+bool Drawer::make_records_into(const Scene &scene, SceneRecords &p) {
     p.samplers[0] = &device_.get_stock_sampler(StockSampler::NearestClamp);
     uint32_t samplers = 1;
     std::vector<const ImageView *> views;
@@ -388,7 +394,7 @@ void Drawer::prepare(const Scene &scene) {
             p.table = p.table_pool->get_descriptor_set();
         } else {
             p.table_pool.reset();
-            return; // (no table: every draw with its own set 1)
+            return false; // (no table)
         }
     }
     // the CLUTs, 256 colours each, in the scene's order (Scene::cluts holds each once a run of draws)
@@ -399,7 +405,7 @@ void Drawer::prepare(const Scene &scene) {
         info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         p.cluts = device_.create_buffer(info, scene.cluts.data());
         if (!p.cluts) {
-            return;
+            return false;
         }
     }
     // the GIF's primitives' corners, for the draws from the records (one buffer: a run's draws from it)
@@ -410,7 +416,7 @@ void Drawer::prepare(const Scene &scene) {
         info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
         p.vertices = device_.create_buffer(info, scene.vertices.data());
         if (!p.vertices) {
-            return;
+            return false;
         }
     }
     // a record a draw's pass, in the draws' order
@@ -480,8 +486,7 @@ void Drawer::prepare(const Scene &scene) {
         }
     }
     if (records.empty()) {
-        std::fill(p.first_record.begin(), p.first_record.end(), no_record);
-        return;
+        return false;
     }
     BufferCreateInfo info = {};
     info.domain = scene_domain_;
@@ -489,12 +494,47 @@ void Drawer::prepare(const Scene &scene) {
     info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     p.records = device_.create_buffer(info, records.data());
     if (!p.records) {
-        std::fill(p.first_record.begin(), p.first_record.end(), no_record);
-        return;
+        return false;
+    }
+    p.record_count = uint32_t(records.size());
+    counts_.records += records.size();
+    counts_.table_entries += views.size();
+    counts_.table_max = std::max<uint64_t>(counts_.table_max, views.size());
+    counts_.cluts += scene.cluts.size();
+    return true;
+}
+
+// What recording the scene takes: its records and placing, made the first time it is recorded, and the recording's own
+// buffers
+void Drawer::prepare(const Scene &scene) {
+    prepared_ = Prepared();
+    Prepared &p = prepared_;
+    if (!scene.records) {
+        scene.records = make_records(scene);
+    }
+    p.scene = scene.records;
+    if (left_out_) { // (some steps not drawn: a placing of its own, not the scene's)
+        p.placing = make_placing(scene, *p.scene);
+    } else {
+        std::shared_ptr<const ScenePlacing> &kept = picture_ ? scene.picture_placing : scene.placing;
+        if (!kept) {
+            kept = make_placing(scene, *p.scene);
+        }
+        p.placing = kept;
+    }
+    BufferCreateInfo info = {};
+    if (p.placing->vertices != 0) {
+        info.domain = BufferDomain::Device;
+        info.size = VkDeviceSize(p.placing->vertices) * 80; // (scn_placed.h's Placed)
+        info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        p.placed = device_.create_buffer(info, nullptr);
+        if (!p.placed) {
+            p.placing = std::make_shared<ScenePlacing>(); // (none placed)
+        }
     }
     // the runs' commands: a call from the records each at most
-    if (indirect_on_) {
-        info.size = records.size() * sizeof(VkDrawIndirectCommand);
+    if (indirect_on_ && p.scene->record_count != 0) {
+        info.size = VkDeviceSize(p.scene->record_count) * sizeof(VkDrawIndirectCommand);
         info.domain = BufferDomain::LinkedDeviceHost;
         info.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
         p.commands = device_.create_buffer(info, nullptr);
@@ -502,15 +542,11 @@ void Drawer::prepare(const Scene &scene) {
                                          device_.map_host_buffer(*p.commands, MEMORY_ACCESS_WRITE_BIT))
                                    : nullptr;
         if (p.command_map) {
-            p.command_capacity = uint32_t(records.size());
+            p.command_capacity = p.scene->record_count;
         } else {
             p.commands.reset();
         }
     }
-    counts_.records += records.size();
-    counts_.table_entries += views.size();
-    counts_.table_max = std::max<uint64_t>(counts_.table_max, views.size());
-    counts_.cluts += scene.cluts.size();
 }
 
 // (an unblended pass that writes no alpha: its alpha out 1.0 from its record, pcr_common.h's SCN_ALPHA_ONE)
@@ -636,6 +672,10 @@ void Drawer::count_call(const RunKey &key) {
     r.call = key;
 }
 
+void Drawer::count_call_again() {
+    counts_.calls++;
+}
+
 void Drawer::log_scene(const Scene &scene, const Counts &b) {
     const Counts &a = counts_;
     bool picture = std::any_of(scene.passes.begin(), scene.passes.end(), [](const Pass &p) { return p.picture; });
@@ -666,7 +706,6 @@ void Drawer::record(const Scene &scene, CommandBuffer &c, const PictureDraw *pic
     counts_.scenes++;
     counts_.picture_scenes += picture ? 1 : 0;
     prepare(scene);
-    prepare_placing(scene);
     bool after_pass = false;
     full_barrier(c); // (what was submitted before: the targets' last scene, uploads into images)
     place_vertices(c);
@@ -765,7 +804,7 @@ uint32_t Drawer::instance_of(const Draw &d) const {
 }
 
 uint32_t Drawer::first_instance(uint32_t index, const Draw &d) const {
-    const uint32_t job = index < prepared_.job_of.size() ? prepared_.job_of[index] : no_record;
+    const uint32_t job = index < prepared_.placing->job_of.size() ? prepared_.placing->job_of[index] : no_record;
     return job != no_record ? job : instance_of(d);
 }
 
@@ -800,11 +839,11 @@ uint32_t Drawer::PlaceJobs::job_for(uint32_t slot, const Key &key) {
 // but a fused first pass (its own program), its run of vertices with the instance it is drawn with; a run met again
 // (the same draw in another pass: DATE's shadows, the first-draw image) the same job. Laid out by the program's
 // buffers, a dispatch each.
-void Drawer::prepare_placing(const Scene &scene) {
-    Prepared &p = prepared_;
-    p.job_of.assign(scene.draws.size(), no_record);
+std::shared_ptr<const ScenePlacing> Drawer::make_placing(const Scene &scene, const SceneRecords &records) {
+    auto made = std::make_shared<ScenePlacing>();
+    ScenePlacing &p = *made;
     if (!placed_on_ || !place_[0] || !place_[1]) {
-        return;
+        return made;
     }
     using Key = PlaceJobs::Key;
     std::vector<PlaceJobs::Job> &pending = place_jobs_.jobs;
@@ -826,7 +865,7 @@ void Drawer::prepare_placing(const Scene &scene) {
     }
     for (size_t di = 0; di < scene.draws.size(); di++) {
         const Draw &d = scene.draws[di];
-        if ((!drawn.empty() && !drawn[di]) || d.clear || !d.native || p.first_record[di] == no_record ||
+        if ((!drawn.empty() && !drawn[di]) || d.clear || !d.native || records.first_record[di] == no_record ||
             d.native_vertex_count == 0 ||
             scene.materials[d.material].fuse != no_material) {
             continue;
@@ -841,7 +880,7 @@ void Drawer::prepare_placing(const Scene &scene) {
         counts_.place_shared += pending.size() == jobs_before ? 1 : 0;
     }
     if (pending.empty()) {
-        return;
+        return made;
     }
     // (in order of their buffers: a dispatch a program's arena and records)
     std::vector<uint32_t> order(pending.size());
@@ -876,15 +915,15 @@ void Drawer::prepare_placing(const Scene &scene) {
         const PlaceJobs::Job &e = pending[order[i]];
         const uint32_t index = uint32_t(jobs.size() / 4);
         job_at[order[i]] = index;
-        if (p.placings.empty() || p.placings.back().slot != e.slot || p.placings.back().arena != e.key.arena ||
-            p.placings.back().records != e.key.records) {
-            p.placings.push_back({e.slot, e.key.arena, e.key.records, index, 0});
+        if (p.dispatches.empty() || p.dispatches.back().slot != e.slot || p.dispatches.back().arena != e.key.arena ||
+            p.dispatches.back().records != e.key.records) {
+            p.dispatches.push_back({e.slot, e.key.arena, e.key.records, index, 0});
         }
-        p.placings.back().count++;
+        p.dispatches.back().count++;
         jobs.insert(jobs.end(), {e.key.instance, e.key.first, vertices,
                                  split && e.key.count > split ? split : e.key.count});
         for (uint32_t o = split; split && o < e.key.count; o += split) {
-            p.placings.back().count++;
+            p.dispatches.back().count++;
             jobs.insert(jobs.end(), {e.key.instance, e.key.first + (e.slot == 1 ? 2 * o : o), vertices + o,
                                      std::min(split, e.key.count - o)});
         }
@@ -895,15 +934,12 @@ void Drawer::prepare_placing(const Scene &scene) {
     info.size = jobs.size() * sizeof(uint32_t);
     info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     p.jobs = device_.create_buffer(info, jobs.data());
-    info.domain = BufferDomain::Device;
-    info.size = VkDeviceSize(vertices) * 80; // (scn_placed.h's Placed)
-    p.placed = p.jobs ? device_.create_buffer(info, nullptr) : BufferHandle();
-    if (!p.jobs || !p.placed) {
-        p.jobs.reset();
-        p.placed.reset();
-        p.placings.clear();
-        return;
+    if (!p.jobs) {
+        p.dispatches.clear();
+        return made;
     }
+    p.vertices = vertices;
+    p.job_of.assign(scene.draws.size(), no_record);
     for (size_t di = 0; di < scene.draws.size(); di++) {
         if (pending_of[di] != no_record) {
             p.job_of[di] = job_at[pending_of[di]];
@@ -911,22 +947,23 @@ void Drawer::prepare_placing(const Scene &scene) {
     }
     counts_.place_jobs += pending.size();
     counts_.placed_vertices += vertices;
+    return made;
 }
 
 // The jobs' vertices placed (scn_place_*.comp), before the passes' vertex shaders read them
 void Drawer::place_vertices(CommandBuffer &c) {
     const Prepared &p = prepared_;
-    if (p.placings.empty()) {
+    if (p.placing->dispatches.empty()) {
         return;
     }
-    for (const Prepared::Placing &pl : p.placings) {
+    for (const ScenePlacing::Dispatch &pl : p.placing->dispatches) {
         times_.begin(c, pl.slot == 0 ? pcr::GpuWork::native_000 : pcr::GpuWork::native_280);
         uint32_t at = 3 + 3 * pl.slot;
         c.set_program(place_[pl.slot]);
         c.set_storage_buffer(0, 0, picture_ ? *picture_buffer(0) : *zeros_);
         c.set_storage_buffer(0, at, *pl.arena);
         c.set_storage_buffer(0, at + 1, *pl.records);
-        c.set_storage_buffer(1, 0, *p.jobs);
+        c.set_storage_buffer(1, 0, *p.placing->jobs);
         c.set_storage_buffer(1, 1, *p.placed);
         for (uint32_t first = 0; first < pl.count; first += 65535) {
             uint32_t job = pl.first_job + first;
@@ -1007,7 +1044,8 @@ void Drawer::record_pass(const Scene &scene, const Pass &pass, CommandBuffer &c)
 // CLUTs and samplers, set 1's dummies but for the records and the pass's first-draw image, set 2 the scene's table.
 // The same resources again bind nothing (Granite compares them).
 void Drawer::bind_records(const Pass &pass, const Draw &d, CommandBuffer &c) {
-    const Prepared &p = prepared_;
+    const SceneRecords &p = *prepared_.scene;
+    const BufferHandle &jobs = prepared_.placing->jobs, &placed = prepared_.placed;
     for (uint32_t b = 0; b < 3; b++) {
         c.set_storage_buffer(0, b, picture_ ? *picture_buffer(b) : *zeros_);
     }
@@ -1029,8 +1067,8 @@ void Drawer::bind_records(const Pass &pass, const Draw &d, CommandBuffer &c) {
     }
     c.set_storage_buffer(1, trace_binding, *no_trace_);
     c.set_storage_buffer(1, records_binding, *p.records);
-    c.set_storage_buffer(1, jobs_binding, p.jobs ? *p.jobs : *zeros_);
-    c.set_storage_buffer(1, placed_binding, p.placed ? *p.placed : *zeros_);
+    c.set_storage_buffer(1, jobs_binding, jobs ? *jobs : *zeros_);
+    c.set_storage_buffer(1, placed_binding, placed ? *placed : *zeros_);
     c.set_storage_buffer(1, merged_binding, *zeros_);
     c.set_storage_buffer(1, planes_binding, *zeros_);
     c.set_texture(1, 0, dummy_uint_->get_view(), StockSampler::NearestClamp);
@@ -1113,41 +1151,51 @@ static uint32_t call_slot(const Draw &d) {
 // A call joins the open run where the run counting would have it one (count_call: the same state, no clear or draw of
 // its own between, the same pass) and its record is the next: the run's records are the push constants' first plus
 // gl_DrawID
-bool Drawer::joins(const RunKey &key, uint32_t record) const {
+bool Drawer::run_takes(uint32_t record) const {
     const Pending &r = pending_;
     return r.open && !run_.after_clear && prepared_.command_map && prepared_.commands_used < prepared_.command_capacity &&
-           r.count < max_run_ && record == r.first_record + r.count && [&] {
-               RunKey m = r.key;
-               return merge(m, key);
-           }();
+           r.count < max_run_ && record == r.first_record + r.count;
 }
 
-// (the call's state and push constants are the command buffer's: set by the caller where it opens a run)
-void Drawer::add_to_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot,
-                        CommandBuffer &c) {
-    Prepared &p = prepared_;
-    Pending &r = pending_;
-    if (r.open) {
-        // (the run's state, the blend by the source's alpha where the call brings it: set now, the run not yet drawn)
-        RunKey m = r.key;
-        merge(m, key);
-        if (m.blend != r.key.blend) {
-            set_call_state(m, c);
-        }
-        r.key = m;
-    } else {
-        r.open = true;
-        r.key = key;
-        r.first_record = record;
-        r.first_command = p.commands_used;
-        r.count = 0;
-        r.slot = slot;
-        r.first = command;
+std::optional<Drawer::RunKey> Drawer::joined(const RunKey &key, uint32_t record) const {
+    if (!run_takes(record)) {
+        return std::nullopt;
     }
+    RunKey state = pending_.key;
+    if (!merge(state, key)) {
+        return std::nullopt;
+    }
+    return state;
+}
+
+// (the call's state and push constants are the command buffer's: set by the caller)
+void Drawer::open_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot) {
+    Pending &r = pending_;
+    r.open = true;
+    r.key = key;
+    r.first_record = record;
+    r.first_command = prepared_.commands_used;
+    r.count = 0;
+    r.slot = slot;
+    r.first = command;
+    add_command(command);
+}
+
+void Drawer::extend_run(const RunKey &state, const VkDrawIndirectCommand &command, CommandBuffer &c) {
+    // (the blend by the source's alpha where the call brings it: set now, the run not yet drawn)
+    if (state.blend != pending_.key.blend) {
+        set_call_state(state, c);
+    }
+    pending_.key = state;
+    add_command(command);
+}
+
+void Drawer::add_command(const VkDrawIndirectCommand &command) {
+    Prepared &p = prepared_;
     if (p.command_map && p.commands_used < p.command_capacity) {
         p.command_map[p.commands_used++] = command;
     }
-    r.count++;
+    pending_.count++;
 }
 
 void Drawer::flush_run(CommandBuffer &c) {
@@ -1196,7 +1244,7 @@ void Drawer::set_draw_state(const Scene &scene, const Pass &pass, const Draw &d,
     if (!d.native) {
         if (records) {
             // (the scene's corners: the draw's first is its command's first vertex)
-            set_vertex_input(*prepared_.vertices, c);
+            set_vertex_input(*prepared_.scene->vertices, c);
         } else {
             size_t bytes = size_t(d.vertex_count) * sizeof(pcr::Vertex);
             memcpy(c.allocate_vertex_data(0, bytes, sizeof(pcr::Vertex)), scene.vertices.data() + d.first_vertex,
@@ -1249,7 +1297,7 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
     counts_.draws++;
     const Draw &d = scene.draws[index];
     const Material &m = scene.materials[d.material];
-    const uint32_t rec = prepared_.first_record[index];
+    const uint32_t rec = prepared_.scene->first_record[index];
     const uint32_t slot = call_slot(d);
     if (!d.clear && d.native && set == d.material) {
         // (the draw before's material: its state, bindings and constants are the command buffer's; its record, or a
@@ -1257,18 +1305,22 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
         counts_.native_draws++;
         counts_.first_draws += pass.kind == PassKind::first_draw ? 1 : 0;
         counts_.darkened += pass.kind == PassKind::darken ? 1 : 0;
-        const RunKey key = run_.call;
+        const RunKey &key = run_.call;
         const VkDrawIndirectCommand command = {native_corners(d), 1, d.first_triangle * 3,
                                                rec != no_record ? first_instance(index, d) : instance_of(d)};
         if (rec != no_record) {
-            if (!joins(key, rec)) {
-                flush_run(c);
-                set_call_state(key, c); // (the run before may have been blended by its calls: merge)
-                push_record(c, rec);
-            }
             counts_.record_calls++;
+            if (run_takes(rec)) {
+                // (the call before again, which the open run has: its state takes this one as it is)
+                count_call_again();
+                add_command(command);
+                return;
+            }
+            flush_run(c);
+            set_call_state(key, c); // (the run before may have been blended by its calls: merge)
+            push_record(c, rec);
             count_call(key);
-            add_to_run(key, rec, command, slot, c);
+            open_run(key, rec, command, slot);
             return;
         }
         flush_run(c);
@@ -1367,11 +1419,11 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             key.zwrite = false;
         }
         canonical(key);
-        if (records && joins(key, rec + i)) {
+        if (const std::optional<RunKey> state = records ? joined(key, rec + i) : std::nullopt) {
             // (the open run's state is this call's: nothing set)
             counts_.record_calls++;
             count_call(key);
-            add_to_run(key, rec + i, command, slot, c);
+            extend_run(*state, command, c);
             continue;
         }
         flush_run(c);
@@ -1384,7 +1436,7 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
         if (records) {
             push_record(c, rec + i);
             counts_.record_calls++;
-            add_to_run(key, rec + i, command, slot, c);
+            open_run(key, rec + i, command, slot);
             continue;
         }
         push.flags = (m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | ap.mode << pcr::F_PASS_SHIFT;
@@ -1435,7 +1487,7 @@ void Drawer::settle_run(const Pending &r, CommandBuffer &c) {
     while (v < size_t(Program::count) && r.key.program != early_rec_[v] && r.key.program != plain_rec_[v]) {
         v++;
     }
-    if (v == size_t(Program::count) || !depth_reset_rec_[v] || prepared_.own_offset == 0) {
+    if (v == size_t(Program::count) || !depth_reset_rec_[v] || prepared_.scene->own_offset == 0) {
         return; // (not a program of the records: not settled)
     }
     RunKey reset = r.key;
@@ -1457,7 +1509,7 @@ void Drawer::settle_run(const Pending &r, CommandBuffer &c) {
     c.set_depth_compare(VK_COMPARE_OP_ALWAYS);
     // (the reset from the own depth's records too: the same pixels and the own depth, and no plane worked out by each
     // triangle's provoking vertex, which the run's own records would have)
-    push_record(c, r.first_record + prepared_.own_offset);
+    push_record(c, r.first_record + prepared_.scene->own_offset);
     draw_run(r, c);
     own_depth(r, VK_COMPARE_OP_GREATER_OR_EQUAL, c);
 }
@@ -1480,7 +1532,7 @@ void Drawer::own_depth(const Pending &r, VkCompareOp compare, CommandBuffer &c) 
     while (v < size_t(Program::count) && r.key.program != early_rec_[v] && r.key.program != plain_rec_[v]) {
         v++;
     }
-    if (v == size_t(Program::count) || !depth_reset_rec_[v] || prepared_.own_offset == 0) {
+    if (v == size_t(Program::count) || !depth_reset_rec_[v] || prepared_.scene->own_offset == 0) {
         return; // (not a program of the records)
     }
     RunKey own = r.key;
@@ -1496,7 +1548,7 @@ void Drawer::own_depth(const Pending &r, VkCompareOp compare, CommandBuffer &c) 
     set_call_state(own, c);
     c.set_viewport(own.viewport);
     c.set_depth_compare(compare);
-    push_record(c, r.first_record + prepared_.own_offset);
+    push_record(c, r.first_record + prepared_.scene->own_offset);
     draw_run(r, c);
     set_call_state(r.key, c);
     c.set_viewport(r.key.viewport);

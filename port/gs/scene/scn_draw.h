@@ -30,6 +30,7 @@
 #include <stdio.h>
 
 #include <array>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <cstdint>
@@ -41,6 +42,33 @@
 #include "scn_scene.h"
 
 namespace scn {
+
+constexpr uint32_t no_record = 0xFFFFFFFFu;
+
+// A scene's records as the GPU reads them, the same however often and at whatever time it is drawn (Scene::records)
+struct SceneRecords {
+    Vulkan::BufferHandle records, cluts;
+    Vulkan::BindlessDescriptorPoolHandle table_pool;
+    Vulkan::BindlessDescriptorSet table{};
+    std::array<const Vulkan::Sampler *, 16> samplers{};
+    std::vector<uint32_t> first_record; // (by draw: its first pass's record; no_record: its own push constants and set 1)
+    uint32_t record_count = 0;
+    Vulkan::BufferHandle vertices; // (the GIF's primitives' corners, Scene::vertices, for the draws from the records)
+    uint32_t own_offset = 0; // (exact Z's settled decals: record r's own depth at r + own_offset; 0: none)
+};
+
+// Which vertices of a scene are placed, each once (Scene::placing and picture_placing; Drawer::place_vertices)
+struct ScenePlacing {
+    std::vector<uint32_t> job_of; // (by draw, its job; no_record: none, drawn as the PC renderer's shader draws it)
+    Vulkan::BufferHandle jobs;    // (scn_placed.h)
+    uint32_t vertices = 0;        // (those the jobs place)
+    struct Dispatch { // (a program's buffers each)
+        uint32_t slot = 0; // (native_slot: 0x000's 0, 0x280's 1)
+        const Vulkan::Buffer *arena = nullptr, *records = nullptr;
+        uint32_t first_job = 0, count = 0;
+    };
+    std::vector<Dispatch> dispatches;
+};
 
 class Drawer {
 public:
@@ -144,32 +172,17 @@ public:
     }
 
 private:
-    static constexpr uint32_t no_record = 0xFFFFFFFFu;
     static constexpr uint8_t decal_won = 0x2; // (the stencil's bit of a settled decal: pcr_canvas.cpp's)
-    // A scene's records, table and CLUTs (prepare), held until the next scene is recorded (Granite lets go of them once
-    // the GPU is done with the frame)
+    // What recording a scene takes: its records and placing (made once a scene, kept with it), and what each recording
+    // has its own of. Held until the next scene is recorded (Granite lets go of them once the GPU is done with the frame)
     struct Prepared {
-        Vulkan::BufferHandle records, cluts;
-        Vulkan::BindlessDescriptorPoolHandle table_pool;
-        Vulkan::BindlessDescriptorSet table{};
-        std::array<const Vulkan::Sampler *, 16> samplers{};
-        std::vector<uint32_t> first_record; // (by draw: its first pass's record; no_record: its own push constants and set 1)
-        // (3b) the runs' commands, written as the calls are recorded (mapped until the scene is), and the GIF's
-        // primitives' corners (Scene::vertices) for the draws from the records
-        Vulkan::BufferHandle commands, vertices;
+        std::shared_ptr<const SceneRecords> scene;
+        std::shared_ptr<const ScenePlacing> placing;
+        // (3b) the runs' commands, written as the calls are recorded (mapped until the scene is)
+        Vulkan::BufferHandle commands;
         VkDrawIndirectCommand *command_map = nullptr;
         uint32_t command_capacity = 0, commands_used = 0;
-        // (each vertex once: place_vertices) by draw, its job (no_record: none, drawn as the PC renderer's shader
-        // draws it); the jobs (scn_placed.h) and the placed vertices; the dispatches, a program's buffers each
-        std::vector<uint32_t> job_of;
-        Vulkan::BufferHandle jobs, placed;
-        struct Placing {
-            uint32_t slot = 0; // (native_slot: 0x000's 0, 0x280's 1)
-            const Vulkan::Buffer *arena = nullptr, *records = nullptr;
-            uint32_t first_job = 0, count = 0;
-        };
-        std::vector<Placing> placings;
-        uint32_t own_offset = 0; // (exact Z's settled decals: record r's own depth at r + own_offset; 0: none)
+        Vulkan::BufferHandle placed; // (the placed vertices, at the picture's time: scn_placed.h)
     };
     // prepare_placing's jobs, a run of vertices placed by an instance each, and which each draw reads. (Kept from
     // scene to scene for their room alone: a scene has about a thousand.)
@@ -237,12 +250,19 @@ private:
     static bool merge(RunKey &run, const RunKey &key);
     static bool alpha_one(const Material &m, uint32_t pass);
     void prepare(const Scene &scene);
+    std::shared_ptr<const SceneRecords> make_records(const Scene &scene);
+    bool make_records_into(const Scene &scene, SceneRecords &p);
     void count_call(const RunKey &key);
-    // Whether a call of key from record joins the open run; a call into it (a run opened if none is: its state and
-    // push constants already set); the open run drawn
-    bool joins(const RunKey &key, uint32_t record) const;
-    void add_to_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot,
-                    Vulkan::CommandBuffer &c);
+    // (count_call for the call before again: run_.call, whose state the run has)
+    void count_call_again();
+    // Whether the open run can take a call from record, its state aside; the run's state with a call of key in it
+    // (nullopt: the call cannot join); a run opened by a call (none is open: its state and push constants already
+    // set); a call into the open run, its state then `state`; the open run drawn
+    bool run_takes(uint32_t record) const;
+    std::optional<RunKey> joined(const RunKey &key, uint32_t record) const;
+    void open_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot);
+    void extend_run(const RunKey &state, const VkDrawIndirectCommand &command, Vulkan::CommandBuffer &c);
+    void add_command(const VkDrawIndirectCommand &command);
     void flush_run(Vulkan::CommandBuffer &c);
     // The state a draw's calls share (viewport, scissor, the GPU time's interval, bindings, depth compare, blend
     // constants, the GIF's corners) and a call's own (program, depth, blend, write mask), from its key
@@ -286,7 +306,7 @@ private:
     uint32_t instance_of(const Draw &d) const;
     // (each vertex once, scn_placed.h) the scene's jobs (prepare) and their placing, recorded before its passes; a
     // native draw's firstInstance (its job's number, or its instance)
-    void prepare_placing(const Scene &scene);
+    std::shared_ptr<const ScenePlacing> make_placing(const Scene &scene, const SceneRecords &records);
     void place_vertices(Vulkan::CommandBuffer &c);
     uint32_t first_instance(uint32_t index, const Draw &d) const;
     // KF4_SCN_PLACED=0: 0x000's and 0x280's draws as the PC renderer's shaders draw them, each corner its maths whole

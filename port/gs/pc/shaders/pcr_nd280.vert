@@ -1,7 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 // The PC renderer's native draws of program 0x280, the skinned models (port/gs/pc/pcr_native.cpp): a pass of a batch,
-// its triangles those VU1 kicks (the CPU's plan: port/render/vu1_record.cpp), each corner what VU1's program would have
+// or of a part's batches, each corner what VU1's program would have
 // kicked (port/render/shaders/vu1_280_maths.h), given to pcr_prim.frag as a GS primitive's are (pcr_nd000.vert's
 // sibling). The first pass is lit and textured from ST; the second (the sphere-mapped shine) has ST from the sphere
 // matrices and the normal, Q 1, white with vertex 1's alpha.
@@ -9,7 +9,9 @@
 #include "pcr_common.h"
 #include "pcr_exact_z.h"
 
-// the pass's triangles: x, y, z the arena's slots of its corners (two a vertex), w its kick's
+// the pass's triangles: x, y, z the arena's slots of its corners (two a vertex), w its kick's and
+// (bits 28-29) how many of the two kicks before it are its batch's. A triangle VU1 left out (its clip judgement of
+// those) is drawn whole (whole_triangle.h), in the frame as in a picture between
 layout(set = 0, binding = 8, std430) readonly buffer Tris {
     uvec4 tris[];
 };
@@ -102,8 +104,12 @@ void main() {
     uvec4 tri = tris[triangle];
     uint which = uint(gl_VertexIndex) % 3u;
     uint slot = which == 0u ? tri.x : which == 1u ? tri.y : tri.z;
-    uint kick = tri.w & 0x7FFFFFFFu;
-    bool left_out = (tri.w & 0x80000000u) != 0u;
+    uint kick = tri.w & 0x0FFFFFFFu;
+    uint befores = (tri.w >> 28) & 3u;
+    bool left_out = false; // (VU1's ADC: the kick's clip and the two kicks' before it)
+    for (uint i = 0u; i <= befores && !left_out; i++) {
+        left_out = (at_slot(kick - 2u * i).flags & SCN_PLACED_CLIPPED) != 0u;
+    }
     uint record = instance & 0x0FFFFFFFu;
     bool sphere = ((instance >> 29) & 1u) != 0u, gouraud = ((instance >> 30) & 1u) != 0u;
     ivec4 off = draws[record].offset;
@@ -120,10 +126,10 @@ void main() {
 #endif
     uint zref = which == 0u ? c.zframe : at_slot(tri.x).zframe;
     float f = c.f;
-    bool gone = left_out;
+    bool gone = false;
     bool whole = false;
     Whole w0, w1, w2;
-    if (moving) {
+    if (moving || left_out) {
         w0 = whole_of(at_slot(tri.x));
         w1 = whole_of(at_slot(tri.y));
         w2 = whole_of(at_slot(tri.z));
@@ -155,9 +161,8 @@ void main() {
     }
     ivec2 xyg = c.xy;
     if (moving) {
-        int kk = mesh.q[kick * 4u + 4u].x; // (the kick's number in the batch)
-        for (int i = 0; i < 3 && i <= kk && !gone; i++) {
-            gone = (at_slot(kick - 2u * uint(i)).flags & SCN_PLACED_DROP) != 0u;
+        for (uint i = 0u; i <= befores && !gone; i++) {
+            gone = (at_slot(kick - 2u * i).flags & SCN_PLACED_DROP) != 0u;
         }
     }
     ivec2 g = moving ? xyg : ivec2(int(uint(xyg.x) & 0xFFFFu), int(uint(xyg.y) & 0xFFFFu));
@@ -202,10 +207,14 @@ void main() {
 #endif
     uint which = uint(gl_VertexIndex) % 3u;
     uint slot = which == 0u ? tri.x : which == 1u ? tri.y : tri.z;
-    uint kick = tri.w & 0x7FFFFFFFu;
-    bool left_out = (tri.w & 0x80000000u) != 0u; // (VU1 left it out of the frame: drawn in pictures between only)
+    uint kick = tri.w & 0x0FFFFFFFu;
+    uint befores = (tri.w >> 28) & 3u;
     // the instance: the record (bits 0-27), the context whose XYOFFSET (28), the pass (29), IIP (30)
     d = draws[instance & 0x0FFFFFFFu];
+    bool left_out = false; // (VU1's ADC: the kick's clip and the two kicks' before it)
+    for (uint i = 0u; i <= befores && !left_out; i++) {
+        left_out = vu_clipped(kick - 2u * i);
+    }
     bool sphere = ((instance >> 29) & 1u) != 0u, gouraud = ((instance >> 30) & 1u) != 0u;
     ivec2 offset = ((instance >> 28) & 1u) != 0u ? d.offset.zw : d.offset.xy;
     ivec4 X = mesh.q[slot * 4u + 4u];
@@ -225,7 +234,7 @@ void main() {
     // two before it in the batch, the same for all three corners
     int xi = pl.x, yi = pl.y;
     float f = 1.0;
-    bool gone = left_out;
+    bool gone = false;
     bool whole = false;
     Whole w0, w1, w2;
     if ((d.info.y & ND_C_MOVING) != 0) {
@@ -234,6 +243,11 @@ void main() {
         w1 = whole_place(tri.y);
         w2 = whole_place(tri.z);
         whole = left_out || whole_behind(w0, w1, w2);
+    } else if (left_out) {
+        w0 = whole_place_in_frame(tri.x);
+        w1 = whole_place_in_frame(tri.y);
+        w2 = whole_place_in_frame(tri.z);
+        whole = true;
     }
     if (whole) {
         Whole c = which == 0u ? w0 : which == 1u ? w1 : w2;
@@ -283,9 +297,8 @@ void main() {
         z = m.z;
         zfrac = m.zfrac;
         f = m.f;
-        int kk = mesh.q[kick * 4u + 4u].x; // (the kick's number in the batch)
-        for (int i = 0; i < 3 && i <= kk && !gone; i++) {
-            uint k = kick - 2u * uint(i);
+        for (uint i = 0u; i <= befores && !gone; i++) {
+            uint k = kick - 2u * i;
             gone = k == slot ? m.drop : moved(k, vertex_set(k), vu_place(k)).drop;
         }
     }

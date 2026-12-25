@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 extern "C" {
@@ -325,9 +326,37 @@ void test_frame_kept() {
     CHECK(plain.moved_models() > 0 && plain.paired_strips() > 0);
 }
 
+// The table against std::unordered_map: values made, found, counted up and let go, with keys that share slots
+void test_part_table() {
+    struct Crowded {
+        size_t operator()(uint32_t key) const { return key % 7; }
+    };
+    PartTable<uint32_t, uint32_t, Crowded> table, other;
+    uint32_t state = 1;
+    for (int round = 0; round < 40; round++) {
+        std::unordered_map<uint32_t, uint32_t> expected;
+        CHECK(table.find(3) == nullptr);
+        for (int i = 0; i < round * 20; i++) {
+            state = state * 1664525u + 1013904223u;
+            const uint32_t key = (state >> 16) % 500;
+            CHECK(table.at(key)++ == expected[key]++);
+        }
+        CHECK(table.size() == expected.size());
+        other.swap(table);
+        for (uint32_t key = 0; key < 500; key++) {
+            const uint32_t *found = other.find(key);
+            auto it = expected.find(key);
+            CHECK((found != nullptr) == (it != expected.end()));
+            CHECK(!found || it == expected.end() || *found == it->second);
+        }
+        table.clear();
+    }
+}
+
 } // namespace
 
 int main() {
+    test_part_table();
     test_between();
     test_draws();
     test_strips();
