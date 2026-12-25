@@ -41,7 +41,6 @@ void Packet_BeginGsRegisters(void);
 void Packet_AddGsRegister(int reg, s64 value);
 void Packet_EndGsRegisters(void);
 void Packet_AppendToChain(u32 *start, u32 *end);
-int NativeDraw_PartMeshes(ModelPart *part, RdMesh *meshes); /* (native_draw.c) */
 u32 NativeDraw_CurrentCamera(void);
 
 extern f32 world_screen_matrix[16]; /* (what Wobble_DrawRippledModel multiplies by) */
@@ -165,6 +164,29 @@ static u64 word64(const u32 *at) {
     return v;
 }
 
+/* A rippled part's meshes, one a data block (each a strip of its own to the EE: port/render/ripple.hpp); 0 if one
+   cannot be drawn natively or the part's first block does not start program 0x000 */
+static int block_meshes(ModelPart *part, RdMesh *meshes) {
+    ModelPartData *data = EE_PTR(ModelPartData *, part->data_addr);
+    int j;
+
+    if (part->data_count > ND_MAX_MESHES) {
+        return 0;
+    }
+    for (j = 0; j < part->data_count; j++) {
+        u32 qwc = *(u32 *)data & 0xFFFF;
+
+        meshes[j] = rd_mesh_from_block((const u8 *)data + 0x10, qwc, (u32)EE_WORD(data), RD_GEN_HASH, RD_VF_PACKED16);
+        if (meshes[j] == 0) {
+            return 0;
+        }
+        data = (ModelPartData *)((char *)data + (qwc + 1) * 16);
+    }
+    /* (the part's first block starts program 0x000 and its set-up, as the PS2 path's do: else its
+       vertex matrix would be the part's before, which a draw of its own cannot say) */
+    return part->data_count == 0 || rd_mesh_program(meshes[0]) == 0;
+}
+
 /* Wobble_DrawRippledModel's packets, from packet_start to packet_end (the tail it would append), natively:
    its first packet's A+D writes (TEX0_1, TEX1_1, ALPHA_1, CLAMP_1) and RGBAQ (the tint, PACKED, Q 1 as the
    tag leaves it) and its last packet's (CLAMP_1) queued as GS registers, and between them a draw of
@@ -190,7 +212,7 @@ int NativeDraw_RippledModel(ModelInstance *model, u32 *packet_start, u32 *packet
     /* every part's blocks first: drawn one way or the other, whole */
     part = model->parts;
     for (i = 0; i < model->part_count; i++, part++) {
-        if (part->data_count > ND_MAX_MESHES || !NativeDraw_PartMeshes(part, meshes)) {
+        if (!block_meshes(part, meshes)) {
             return 0;
         }
     }
@@ -213,7 +235,7 @@ int NativeDraw_RippledModel(ModelInstance *model, u32 *packet_start, u32 *packet
     for (i = 0; i < model->part_count; i++, part++) {
         u64 value;
 
-        NativeDraw_PartMeshes(part, meshes); /* (found again in the cache) */
+        block_meshes(part, meshes); /* (found again in the cache) */
         vu_matrix_multiply(&d.model[0][0], (const f32 *)model->model_matrix, (const f32 *)part);
         d.id[1] = (u32)i;
         value = rd_draw(&d, meshes, part->data_count);
@@ -392,7 +414,7 @@ const u32 *NativeDraw_WaveOffsets(const ModelInstance *model, const MapDrawRecor
     return mode == PORT_WAVE_UVS_LATE ? s->late : s->now;
 }
 
-/* The meshes of part part_index of a wave record's model (as NativeDraw_PartMeshes), each from a copy of
+/* The meshes of part part_index of a wave record's model (as block_meshes), each from a copy of
    its block with the vertices' own coordinates (model->wave_uvs, in the order Wobble_BuildWaveUvs made
    them: parts, blocks, vertices) and their waves in the ST's w; 0 if one cannot be drawn natively */
 int NativeDraw_WaveMeshes(const ModelInstance *model, int part_index, const ModelPart *part, RdMesh *meshes) {

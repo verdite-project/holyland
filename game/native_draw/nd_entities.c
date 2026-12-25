@@ -28,6 +28,7 @@
 #include "gfx/gs.h"
 #include "math/vu0.h"
 #include "libvu0.h"
+#include "nd_meshes.h"
 #include "port/render.h"
 
 #include <string.h>
@@ -46,8 +47,6 @@ float atan2f(float, float);
 
 extern f32 identity_matrix[16];
 
-/* a part's data blocks at most (ModelPart.data_count's 11 bits), as native_draw.c's */
-#define ND_MAX_MESHES 2048
 
 /* (model.c's wrap_angle: an angle brought back into -pi..pi, for angles above -pi) */
 static inline f32 wrap_angle(f32 angle) {
@@ -61,27 +60,6 @@ static int part_drawn(ModelPart *part) {
         return 0;
     }
     return !(part->scale[0] == 0.0f && part->scale[1] == 0.0f && part->scale[2] == 0.0f);
-}
-
-/* the meshes of a skinned part's data blocks, as Model_DrawSkinned sends them (a DMA REF of each block's
-   qwords after its first); 0 if one cannot be drawn natively or the part does not start program 0x280 */
-static int skinned_part_meshes(ModelPart *part, RdMesh *meshes) {
-    ModelPartData *data = EE_PTR(ModelPartData *, part->data_addr);
-    int j;
-
-    if (part->data_count > ND_MAX_MESHES) {
-        return 0;
-    }
-    for (j = 0; j < part->data_count; j++) {
-        u32 qwc = *(u32 *)data & 0xFFFF;
-
-        meshes[j] = rd_mesh_from_block((const u8 *)data + 0x10, qwc, (u32)EE_WORD(data), RD_GEN_HASH, RD_VF_FLOAT_SKIN);
-        if (meshes[j] == 0) {
-            return 0;
-        }
-        data = (ModelPartData *)((char *)data + (qwc + 1) * 16);
-    }
-    return part->data_count == 0 || rd_mesh_program(meshes[0]) == 0x280;
 }
 
 u32 NativeDraw_CurrentCamera(void);
@@ -187,7 +165,7 @@ static void queue_vu1_state(ModelInstance *model, int last) {
    owner make the draws' identity. 1 if drawn; 0 if a part it would send has a block the core cannot draw,
    and nothing was queued: the caller draws it the PS2 way (a model goes one way or the other, whole). */
 int NativeDraw_Skinned(ModelInstance *model, int kind, const void *owner) {
-    static RdMesh meshes[ND_MAX_MESHES];
+    static RdMesh meshes[ND_MAX_PARTS];
     f32 (*part_matrices)[16] = MODEL_TURN_PART_MATRICES;
     f32 (*part_turns)[16] = MODEL_TURN_PART_TURNS;
     ModelPart *part;
@@ -200,9 +178,12 @@ int NativeDraw_Skinned(ModelInstance *model, int kind, const void *owner) {
     if (model->parts == NULL || model->part_count == 0) {
         return 0; /* (Model_DrawSkinned still queues its first packet: leave it to it) */
     }
+    if (model->part_count > ND_MAX_PARTS) {
+        return 0;
+    }
     part = model->parts;
     for (i = 0; i < model->part_count; i++, part++) {
-        if (part_drawn(part) && !skinned_part_meshes(part, meshes)) {
+        if (part_drawn(part) && !NativeDraw_PartMesh(part, RD_VF_FLOAT_SKIN, 0x280, &meshes[i])) {
             return 0;
         }
     }
@@ -247,13 +228,12 @@ int NativeDraw_Skinned(ModelInstance *model, int kind, const void *owner) {
             continue;
         }
         last = i;
-        skinned_part_meshes(part, meshes); /* (found again in the cache) */
         memcpy(d.model, part_matrices[i], sizeof(d.model));
         memcpy(d.parent, part_matrices[parent], sizeof(d.parent));
         memcpy(d.turn[0], part_turns[i], sizeof(d.turn[0]));
         memcpy(d.turn[1], part_turns[parent], sizeof(d.turn[1]));
         d.id[1] = (u32)i;
-        value = rd_draw(&d, meshes, part->data_count);
+        value = rd_draw(&d, &meshes[i], ND_MESH_COUNT(meshes[i]));
         if (value != 0) {
             Packet_BeginGsRegisters();
             Packet_AddGsRegister(PORT_GS_REG_NATIVE_DRAW, (s64)value);

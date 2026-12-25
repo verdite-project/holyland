@@ -90,6 +90,9 @@ void gsn_upload_begin(GsnUpload *u, uint64_t bitbltbuf, uint64_t trxpos, uint64_
    when no pixel was written. (A transfer that wraps at 4 MB reports 0..511.) */
 int gsn_upload_data(GsnUpload *u, uint8_t *vram, const void *data, size_t bytes, uint32_t *page_lo,
                     uint32_t *page_hi);
+/* Writes count pixels of a transfer begun (gsn_upload_begin), from pixel x of its row y: data is all of the transfer's
+   bytes, and holds them. The transfer is not moved on. */
+void gsn_upload_run(uint8_t *vram, const GsnUpload *u, const void *data, uint32_t x, uint32_t y, uint32_t count);
 
 /* A local->local transfer (TRXDIR 2), pixel by pixel in the order TRXPOS's DIR asks for (bit 0:
    rows from the bottom up; bit 1: each row from right to left), which is what makes an overlapping

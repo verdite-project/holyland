@@ -195,11 +195,18 @@ void clip_all(bool *clip, uint32_t n, const int32_t *q, size_t stride, bool inte
     }
 }
 
+// The vertex matrix in one arithmetic
+template <class A> void vertex_maths(Vu1Record &k, const RdDraw &d, const RdCamera &cam) {
+    for (int col = 0; col < 4; col++) {
+        vu_transform4<A>(&k.vertex[col * 4], &cam.world_screen[0][0], &d.model[0][0] + col * 4);
+    }
+}
+
 // vu1_record_000's maths in one arithmetic: the vertex matrix, the light directions and the point lights
 template <class A> void record_000_maths(Vu1Record &k, const RdDraw &d, const RdCamera &cam) {
     const float *m = &d.model[0][0];
+    vertex_maths<A>(k, d, cam);
     for (int col = 0; col < 4; col++) {
-        vu_transform4<A>(&k.vertex[col * 4], &cam.world_screen[0][0], &m[col * 4]);
         vu_transform4<A>(&k.light_dir[col * 4], &d.light_dir[0][0], &m[col * 4]);
     }
     for (int l = 0; l < 4; l++) {
@@ -221,6 +228,23 @@ template <class A> void record_000_maths(Vu1Record &k, const RdDraw &d, const Rd
 
 } // namespace
 
+// What the record has of the draw as it is: its matrices, and its flags
+static void record_as_drawn(Vu1Record &k, const RdDraw &d, const RdCamera &cam) {
+    memcpy(k.model, d.model, sizeof(k.model));
+    memcpy(k.view, cam.view, sizeof(k.view));
+    memcpy(k.screen, cam.screen, sizeof(k.screen));
+    if (d.flags & RD_DRAW_WAVE_UVS) {
+        memcpy(k.wave, d.parent, sizeof(k.wave));
+        k.info[3] |= VU1_WAVE;
+    }
+    if (d.flags & RD_DRAW_FAR_Z) {
+        k.info[3] |= VU1_FAR;
+    }
+    if (d.flags & RD_DRAW_WHOLE) {
+        k.info[3] |= VU1_WHOLE;
+    }
+}
+
 Vu1Record vu1_record_000(const RdDraw &d, const RdCamera &cam) {
     Vu1Record k;
     memset(&k, 0, sizeof(k));
@@ -236,9 +260,7 @@ Vu1Record vu1_record_000(const RdDraw &d, const RdCamera &cam) {
     if (!done) {
         record_000_maths<Exact>(k, d, cam);
     }
-    memcpy(k.model, d.model, sizeof(k.model));
-    memcpy(k.view, cam.view, sizeof(k.view));
-    memcpy(k.screen, cam.screen, sizeof(k.screen));
+    record_as_drawn(k, d, cam);
     memcpy(k.light_col, d.light_col, sizeof(k.light_col));
     memcpy(k.fog, d.fog, sizeof(k.fog));
     for (int l = 0; l < 4; l++) {
@@ -246,27 +268,25 @@ Vu1Record vu1_record_000(const RdDraw &d, const RdCamera &cam) {
         memcpy(&k.point_col[l * 4], d.point_col[l], 16);
     }
     k.info[0] = std::max(0, std::min(4, int32_t(int16_t(d.point_count))));
-    if (d.flags & RD_DRAW_WAVE_UVS) {
-        memcpy(k.wave, d.parent, sizeof(k.wave));
-        k.info[3] |= VU1_WAVE;
-    }
-    if (d.flags & RD_DRAW_FAR_Z) {
-        k.info[3] |= VU1_FAR;
-    }
-    if (d.flags & RD_DRAW_WHOLE) {
-        k.info[3] |= VU1_WHOLE;
-    }
     return k;
 }
 
+// (no lights and no fog: a shadow's draw has none set, and what is in their places may be anything)
 Vu1Record vu1_record_5a0(const RdDraw &d, const RdCamera &cam) {
-    Vu1Record k = vu1_record_000(d, cam);
-    memset(k.light_dir, 0, sizeof(k.light_dir));
-    memset(k.light_col, 0, sizeof(k.light_col));
-    memset(k.fog, 0, sizeof(k.fog));
-    memset(k.point_pos, 0, sizeof(k.point_pos));
-    memset(k.point_col, 0, sizeof(k.point_col));
-    k.info[0] = 0;
+    Vu1Record k;
+    memset(&k, 0, sizeof(k));
+    bool done = false;
+#if VU1_RECORD_FAST
+    if (vu1_record_fast && !any_huge(&cam.world_screen[0][0], 16) && !any_huge(&d.model[0][0], 16)) {
+        FastMode mode;
+        vertex_maths<Fast>(k, d, cam);
+        done = mode.clean();
+    }
+#endif
+    if (!done) {
+        vertex_maths<Exact>(k, d, cam);
+    }
+    record_as_drawn(k, d, cam);
     return k;
 }
 

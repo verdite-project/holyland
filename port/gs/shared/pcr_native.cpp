@@ -238,9 +238,11 @@ private:
                 counts_.unsupported++;
                 continue;
             }
-            uint32_t base = place(*mesh);
-            for (const RdBatch &b : mesh->batches) {
-                // what the VU1 run kicks before its strip, as the GS gets it (0x5A0's batches have no A+D packet)
+            const Placed at = place(*mesh);
+            for (const RdPart &part : mesh->parts) {
+                // what the VU1 run kicks before its strip, as the GS gets it (0x5A0's batches have no A+D packet): once
+                // for the part, its batches' all the same
+                const RdBatch &b = mesh->batches[part.first_batch];
                 if (b.start != RD_PROGRAM_CONTINUE) {
                     front.write(gs_reg::fogcol, d.fogcol); // (an MSCAL: the set-up kicks FOGCOL, VU1 0x3D)
                 }
@@ -248,28 +250,27 @@ private:
                     front.write(uint32_t(b.ad[i]), b.ad[i + 1]);
                 }
                 front.write(gs_reg::prim, (b.tag[0] >> 47) & 0x7FF);
-                uint32_t n = uint32_t(b.triangles.size() / 3);
-                counts_.batches++;
-                if (n == 0) {
+                counts_.batches += part.batch_count;
+                if (part.triangle_count == 0) {
                     continue;
                 }
                 uint32_t prim = front.prim_in_effect();
                 NativeBatch nb;
                 nb.program = NativeProgram::vu1_000;
                 nb.arena = arena_.buffer;
-                nb.first_triangle = place_triangles(*mesh, b, base);
+                nb.first_triangle = at.triangle + part.first_triangle;
                 nb.triangles = triangles_.buffer;
                 nb.records = records_.buffer;
-                nb.triangle_count = n;
-                nb.first_vertex = base + b.first;
-                nb.vertex_count = b.count;
+                nb.triangle_count = part.triangle_count;
+                nb.first_vertex = at.vertex + part.first;
+                nb.vertex_count = part.count;
                 nb.instance = record | ((prim >> 3) & 1) << 30;
                 // (program 0x000 leaves the mesh's colours' alpha in RGBAQ as it is: vu1_000_maths.h's lit_colour, the
-                // lights' w 1; the batch's least and most are render.cpp's)
-                nb.alpha_is_one = !shadow && b.alpha_lo == 0x80 && b.alpha_hi == 0x80;
+                // lights' w 1)
+                nb.alpha_is_one = part.alpha_is_one;
                 name_picture(nb);
                 canvas.native_batch(front.registers(), prim, nb);
-                counts_.triangles += n;
+                counts_.triangles += part.triangle_count;
             }
         }
         fetched_.clear();
@@ -312,7 +313,7 @@ private:
                 counts_.unsupported++;
                 continue;
             }
-            uint32_t base = place(*mesh);
+            uint32_t base = place(*mesh).vertex;
             for (const RdBatch &b : mesh->batches) {
                 if (b.start != RD_PROGRAM_CONTINUE && b.start != 0x700) {
                     counts_.unsupported++; // (the adapter sends only meshes of 0x700's: rd_mesh_runs_program)
@@ -471,7 +472,7 @@ private:
                 record = put_ripple(k, move);
                 put_record = true;
             }
-            uint32_t base = place(*mesh);
+            uint32_t base = place(*mesh).vertex;
             ripple_adc(mesh->vertices.data(), n, k, adc_);
             counts_.batches++;
             NativeBatch nb;
@@ -693,7 +694,7 @@ private:
                 counts_.unsupported++;
                 continue;
             }
-            uint32_t base = place(*mesh);
+            uint32_t base = place(*mesh).vertex;
             for (const RdBatch &b : mesh->batches) {
                 // what the run kicks: FOGCOL at an MSCAL (the set-up), the A+D packet; then, unless every vertex is
                 // clipped, the strip (PRIM from its tag), and the second pass's A+D packet and strip
@@ -815,57 +816,54 @@ private:
         return first;
     }
 
-    // The mesh's first vertex in the arena (put there the first time it is drawn into this arena)
-    uint32_t place(const RdMeshData &m) {
+    // Where a mesh is in the arena: its first vertex's number, and its parts' first triangle's in the triangles' buffer
+    struct Placed {
+        uint32_t vertex, triangle;
+    };
+
+    // The mesh's place (put there the first time it is drawn into this arena, its parts' triangles with it)
+    Placed place(const RdMeshData &m) {
         auto it = placed_.find(m.id);
         if (it != placed_.end()) {
             return it->second;
         }
-        uint32_t n = uint32_t(m.vertices.size() * sizeof(int32_t) / VERTEX_BYTES);
+        const uint32_t n = uint32_t(m.vertices.size() * sizeof(int32_t) / VERTEX_BYTES);
         if (!arena_.buffer || arena_.used + n > arena_.room) {
-            // (full: a new arena, the meshes put in it again as they are drawn, their triangles too)
-            uint32_t room = std::min(std::max(arena_.room ? arena_.room * 2 : ARENA_FIRST, n), std::max(ARENA_MOST, n));
+            // (full: a new arena, twice the size, the meshes put in it again as they are drawn. As many triangles as
+            // vertices: a kick makes one at most, so the triangles' buffer is never the full one)
+            const uint32_t room = std::max(std::min(arena_.room ? arena_.room * 2 : ARENA_FIRST, ARENA_MOST), n);
             make(arena_, room, VERTEX_BYTES);
+            make(triangles_, room, 16);
             placed_.clear();
-            triangles_placed_.clear();
             counts_.arenas++;
         }
-        uint32_t at = arena_.used;
-        memcpy(arena_.map + size_t(at) * VERTEX_BYTES, m.vertices.data(), size_t(n) * VERTEX_BYTES);
+        const Placed at = {arena_.used, triangles_.used};
+        memcpy(arena_.map + size_t(at.vertex) * VERTEX_BYTES, m.vertices.data(), size_t(n) * VERTEX_BYTES);
         arena_.used += n;
+        if (!m.parts.empty()) {
+            place_triangles(m, at);
+            triangles_.used += m.parts.back().first_triangle + m.parts.back().triangle_count;
+        }
         placed_[m.id] = at;
-
         counts_.meshes_placed++;
         return at;
     }
 
-    // The batch's first triangle in the triangles' buffer (placed there the first time it is drawn into this arena): a
-    // uvec4 each, the arena's numbers of its corners, and of its kick with how many of the two kicks before it are the
-    // batch's (bits 28-29: VU1's clipping looks at those)
-    uint32_t place_triangles(const RdMeshData &m, const RdBatch &b, uint32_t base) {
-        uint64_t key = uint64_t(m.id) << 20 | uint64_t(&b - m.batches.data());
-        auto it = triangles_placed_.find(key);
-        if (it != triangles_placed_.end()) {
-            return it->second;
+    // The triangles of a mesh's batches in the triangles' buffer: a uvec4 each, the arena's numbers of its corners, and
+    // of its kick with how many of the two kicks before it are the batch's (bits 28-29: VU1's clipping looks at those)
+    void place_triangles(const RdMeshData &m, const Placed &at) {
+        uint32_t *out = reinterpret_cast<uint32_t *>(triangles_.map) + size_t(at.triangle) * 4;
+        for (const RdBatch &b : m.batches) {
+            const uint32_t first = at.vertex + b.first;
+            for (size_t i = 0; i + 2 < b.triangles.size(); i += 3) {
+                const uint32_t kick = b.triangles[i + 2];
+                out[0] = first + b.triangles[i];
+                out[1] = first + b.triangles[i + 1];
+                out[2] = first + kick;
+                out[3] = (first + kick) | std::min(kick, 2u) << 28;
+                out += 4;
+            }
         }
-        uint32_t n = uint32_t(b.triangles.size() / 3);
-        if (!triangles_.buffer || triangles_.used + n > triangles_.room) {
-            make(triangles_, std::max(triangles_.room ? triangles_.room * 2 : TRIANGLES_FIRST, n), 16);
-            triangles_placed_.clear();
-        }
-        uint32_t at = triangles_.used;
-        uint32_t *out = reinterpret_cast<uint32_t *>(triangles_.map) + size_t(at) * 4;
-        uint32_t first = base + b.first;
-        for (uint32_t t = 0; t < n; t++) {
-            uint32_t kick = b.triangles[t * 3 + 2];
-            out[t * 4 + 0] = first + b.triangles[t * 3 + 0];
-            out[t * 4 + 1] = first + b.triangles[t * 3 + 1];
-            out[t * 4 + 2] = first + kick;
-            out[t * 4 + 3] = (first + kick) | std::min(kick, 2u) << 28;
-        }
-        triangles_.used += n;
-        triangles_placed_[key] = at;
-        return at;
     }
 
     Device &device_;
@@ -876,8 +874,7 @@ private:
     bool shown_kept_ = false;    // (since the frame's first picture between: the frame shown kept, 0xF2)
     uint32_t shown_kept_fbp_ = 0;
     float picture_t_ = 1.0f;
-    std::unordered_map<RdMesh, uint32_t> placed_;              // a mesh's first vertex in the arena
-    std::unordered_map<uint64_t, uint32_t> triangles_placed_; // a batch's first triangle, by its mesh and number
+    std::unordered_map<RdMesh, Placed> placed_; // the meshes in the arena
     std::vector<std::shared_ptr<const RdMeshData>> fetched_;
     // (the draw being drawn's kind and identity: name_picture gives them to its batches, for the developers' counters)
     uint32_t draw_kind_ = 0, draw_id_[3] = {};

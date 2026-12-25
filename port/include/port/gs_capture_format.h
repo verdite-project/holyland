@@ -121,7 +121,8 @@ typedef struct {
     uint32_t id; /* what ND_DRAWS names it by (unique in the capture) */
     uint32_t key; /* rd_mesh_from_block's key (the block's EE address) */
     uint32_t qwords;
-    uint32_t format; /* RdVertexFormat */
+    uint32_t format; /* RdVertexFormat; bits 16-31: 0, the one block's bytes, or how many blocks these are, one after
+                        another, each behind its length's qword (rd_mesh_from_part) */
 } Kf4GsNdMesh;
 
 typedef struct {

@@ -55,6 +55,11 @@ typedef enum {
 /* block: the block's bytes (its first qword is the VIF stream's first); key: what identifies it
    (its EE address); returns 0 when the block is not something it can draw (rd_mesh_why says why) */
 RdMesh rd_mesh_from_block(const void *block, uint32_t qwords, uint32_t key, uint32_t gen, RdVertexFormat fmt);
+/* A model part's data blocks as one mesh: blocks (1 or more) of them one after another from first, each a qword whose
+   low 16 bits are its length in qwords, then that many (what a DMA REF of it sends). VU1's memory holds 39 vertices of
+   a strip, so a part is cut into hundreds of blocks; drawn natively it is one mesh, hashed, looked up and kept whole
+   (as with RD_GEN_HASH). key: the first block's EE address. 0: a block of it is not something this can draw */
+RdMesh rd_mesh_from_part(const void *first, uint32_t blocks, uint32_t key, RdVertexFormat fmt);
 /* the game wrote the block at key: the next rd_mesh_from_block parses it again (with a caller's gen) */
 void rd_mesh_touch(uint32_t key);
 /* why the last rd_mesh_from_block returned 0 (a constant string) */

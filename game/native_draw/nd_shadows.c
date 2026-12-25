@@ -27,6 +27,7 @@
 #include "map/map.h"
 #include "entity/entity.h"
 #include "gfx/gs.h"
+#include "nd_meshes.h"
 #include "port/render.h"
 
 #include <stdio.h>
@@ -44,33 +45,6 @@ void Packet_EndGsRegisters(void);
 u32 NativeDraw_CurrentCamera(void);
 void NativeDraw_QueueFixedBlock(ModelInstance *model, const void *matrix_a, const void *matrix_b);
 
-#define ND_MAX_MESHES 2048 /* (ModelPart.data_count is 11 bits; as native_draw.c) */
-/* the meshes of all a model's parts, kept from the check that every block parses to the draws (each block
-   hashed once a draw: P2-6); a model of more blocks has its parts' meshes found again part by part */
-#define ND_MODEL_MESHES 8192
-
-/* a part's meshes (its data blocks, as Model_DrawPosed sends them: a DMA REF of each block's qwords after its
-   first) as program 0x5A0's: 0 if one cannot be drawn natively, or the part's first block does not start
-   program 0x5A0 (its MSCAL: Model_SetVu1Program) */
-static int part_meshes(ModelPart *part, RdMesh *meshes) {
-    ModelPartData *data = EE_PTR(ModelPartData *, part->data_addr);
-    int j;
-
-    if (part->data_count > ND_MAX_MESHES) {
-        return 0;
-    }
-    for (j = 0; j < part->data_count; j++) {
-        u32 qwc = *(u32 *)data & 0xFFFF;
-
-        meshes[j] = rd_mesh_from_block((const u8 *)data + 0x10, qwc, (u32)EE_WORD(data), RD_GEN_HASH, RD_VF_SILHOUETTE);
-        if (meshes[j] == 0) {
-            return 0;
-        }
-        data = (ModelPartData *)((char *)data + (qwc + 1) * 16);
-    }
-    return part->data_count == 0 || rd_mesh_program(meshes[0]) == 0x5A0;
-}
-
 /* (--stats' "models declined": native_draw.c's declined) */
 static int declined(ModelInstance *model, const char *why) {
     static int logged;
@@ -87,15 +61,12 @@ static int declined(ModelInstance *model, const char *why) {
    if the caller is to draw it the PS2 way (its draw_parts is not Model_DrawPosed, or a block the core cannot
    draw); owner: the entity's own model, the draws' identity. */
 int NativeDraw_Shadow(ModelInstance *model, const void *owner) {
-    static RdMesh meshes[ND_MODEL_MESHES];
-    static RdMesh scratch[ND_MAX_MESHES];
+    static RdMesh meshes[ND_MAX_PARTS];
     f32 (*matrix_a)[4] = MODEL_DRAW_MATRIX_A;
     f32 (*matrix_b)[4] = MODEL_DRAW_MATRIX_B;
     ModelPart *part;
     RdDraw d;
     EEWord id = 0;
-    int kept = 1; /* every part's meshes are in meshes[], one part after another */
-    u32 used = 0;
     int i;
 
     if (model->draw_parts != Model_DrawPosed) {
@@ -104,18 +75,15 @@ int NativeDraw_Shadow(ModelInstance *model, const void *owner) {
     if (model->parts == NULL || model->part_count == 0) {
         return 1; /* (the PS2 path queues nothing either) */
     }
+    if (model->part_count > ND_MAX_PARTS) {
+        return declined(model, "more parts than this keeps");
+    }
     /* every part's blocks first: a model is drawn one way or the other, whole */
     part = model->parts;
     for (i = 0; i < model->part_count; i++, part++) {
-        RdMesh *into = kept && used + part->data_count <= ND_MODEL_MESHES ? meshes + used : scratch;
-
-        if (into == scratch) {
-            kept = 0;
-        }
-        if (!part_meshes(part, into)) {
+        if (!NativeDraw_PartMesh(part, RD_VF_SILHOUETTE, 0x5A0, &meshes[i])) {
             return declined(model, "a block the core cannot draw as program 0x5A0's");
         }
-        used += part->data_count;
     }
     ModelMatrix_BuildDrawMatrices(model, model->light_block, model->light_block + 0x40, matrix_a, matrix_b);
     NativeDraw_QueueFixedBlock(model, matrix_a, matrix_b);
@@ -137,23 +105,17 @@ int NativeDraw_Shadow(ModelInstance *model, const void *owner) {
         memcpy(d.point_col[i], &linked_point_pool[model->hit_handles[i]].target, 16);
     }
     part = model->parts;
-    used = 0;
     for (i = 0; i < model->part_count; i++, part++) {
         f32 matrix[4][4] __attribute__((aligned(16)));
-        RdMesh *these = kept ? meshes + used : scratch;
         u64 value;
 
-        used += part->data_count;
         if (MODEL_PART_FLAG_WORD(part) & MODEL_PART_BIT40) {
             continue;
-        }
-        if (!kept) {
-            part_meshes(part, scratch); /* (found again in the cache) */
         }
         Matrix_Multiply(matrix, model->model_matrix, part);
         memcpy(d.model, matrix, sizeof(d.model));
         d.id[1] = (u32)i;
-        value = rd_draw(&d, these, part->data_count);
+        value = rd_draw(&d, &meshes[i], ND_MESH_COUNT(meshes[i]));
         if (value != 0) {
             Packet_BeginGsRegisters();
             Packet_AddGsRegister(PORT_GS_REG_NATIVE_DRAW, (s64)value);

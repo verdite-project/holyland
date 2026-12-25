@@ -13,6 +13,7 @@
 #include "button_pictures_data.h"
 #include "key_letters.h"
 #include "key_pictures.h"
+#include "rows_apart.h"
 
 namespace pcr {
 namespace {
@@ -127,7 +128,7 @@ struct CellTerms {
 CellTerms cell_terms() {
     CellTerms out;
     out.texels.resize(size_t(data::cell) * data::cell);
-    for (uint32_t y = 0; y < data::cell; y++) {
+    each_row_apart(data::cell, [&](uint32_t y) {
         for (uint32_t x = 0; x < data::cell; x++) {
             Terms &sum = out.texels[size_t(y) * data::cell + x];
             for (uint32_t sy = 0; sy < fit_samples; sy++) {
@@ -139,15 +140,15 @@ CellTerms cell_terms() {
                 }
             }
         }
-    }
+    });
     const uint32_t n = data::cell * k;
     out.finer.resize(size_t(n) * n);
-    for (uint32_t fy = 0; fy < n; fy++) {
+    each_row_apart(n, [&](uint32_t fy) {
         for (uint32_t fx = 0; fx < n; fx++) {
             Terms t = shading_terms((fx + 0.5) / k, (fy + 0.5) / k);
             std::copy(t.begin(), t.end(), out.finer[size_t(fy) * n + fx].begin());
         }
-    }
+    });
     return out;
 }
 
@@ -283,7 +284,7 @@ void draw_round_button(const data::Button &button, const Cell &cell, const CellT
     if (!body) {
         return;
     }
-    for (uint32_t fy = 0; fy < data::cell * k; fy++) {
+    each_row_apart(data::cell * k, [&](uint32_t fy) {
         for (uint32_t fx = 0; fx < data::cell * k; fx++) {
             const std::array<float, terms> &t = shared.finer[size_t(fy) * data::cell * k + fx];
             std::array<double, 3> shade{};
@@ -313,7 +314,7 @@ void draw_round_button(const data::Button &button, const Cell &cell, const CellT
             }
             fine[fine_index(cell, fx, fy, fine_width)] = out;
         }
-    }
+    });
 }
 
 // The keyboard's: a key as the PC versions of the late 2000s drew them, seen a little from above: a black cap, its
@@ -325,14 +326,14 @@ void draw_key_at(const Cell &cell, uint32_t x0, uint32_t y0, const KeyDrawing &k
                  uint32_t fine_width) {
     const uint32_t across = uint32_t(std::ceil(key.width_u() * key_unit)) * k;
     const float step = 1.0f / k;
-    for (uint32_t fy = 0; fy < data::cell * k; fy++) {
+    each_row_apart(data::cell * k, [&](uint32_t fy) {
         for (uint32_t fx = 0; fx < across; fx++) {
             double share = 0;
             uint32_t out = key.texel(float(fx) * step, float(fy) * step, step, step, share);
             out |= byte(cell.background + (double(cell.opaque) - cell.background) * share) << 24;
             fine[size_t(y0 * k + fy) * fine_width + x0 * k + fx] = out;
         }
-    }
+    });
 }
 
 // Where on the hints' sheet each face button's wide key is drawn (FaceButton's order): a row the sheet leaves bare
@@ -602,7 +603,7 @@ bool draw_listed_buttons(size_t picture, std::span<const uint32_t> colours, uint
         fine.size() != size_t(width) * k * height * k) {
         return false;
     }
-    const CellTerms shared = cell_terms();
+    static const CellTerms shared = cell_terms(); // (the same for every picture)
     const bool on_hints = std::string_view(p.name) == hints_picture;
     for (uint32_t b = 0; b < p.button_count; b++) {
         const data::Button &button = data::buttons[p.first_button + b];
