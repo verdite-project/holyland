@@ -1,0 +1,16 @@
+# With --quick-load 0 --saves none and whole-frame menus, the backdrop should still cover
+# the full screen on every reopening. Compare vblanks 480, 562 and 686 at 4x (#411).
+100 CROSS 4
+270 SQUARE 7
+326 SQUARE 7
+382 SQUARE 7
+450 CIRCLE 5
+520 CIRCLE 5
+541 CIRCLE 5
+561 CIRCLE 5
+582 CIRCLE 5
+602 CIRCLE 5
+623 CIRCLE 5
+643 CIRCLE 5
+664 CIRCLE 5
+684 CIRCLE 5
