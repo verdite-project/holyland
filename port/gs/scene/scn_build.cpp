@@ -654,6 +654,7 @@ public:
         store_.forget();
         colour_.clear();
         depth_.clear();
+        let_go_.clear();
         for (const auto &kv : textures_) {
             texture_gone(vram_diag::Site::gpu_texture, kv.second.image_bytes);
         }
@@ -4064,6 +4065,9 @@ private:
         draw_all_held(); // (into the images of the scale they were drawn at, blitted below)
         scale_ = pending_scale_;
         last_scanout_ = {};
+        // The targets let go are the old scale's size. One come back after the change was drawn and copied into past its
+        // edges, and NVIDIA lost the device: the menu opened again within LET_GO_VBLANKS of closing it (issue 411)
+        let_go_.clear();
         for (auto *list : {&colour_, &depth_}) {
             for (auto &s : *list) {
                 ImageHandle image = make_target_image(s->width(), s->height, s->depth, s->psm);
