@@ -5369,8 +5369,10 @@ private:
                      ? F_SMOOTH_2D
                      : 0;
         // (the depth: exact Z, the fragment stage's, decals tested with the top fine part of their whole Z; else Z / zmax
-        // at each pixel, clamped by the depth clamp to the viewport's 0 to 1)
-        flags |= exact_z_ ? F_EXACT_Z | (is_decal(b) ? F_DECAL : 0) : F_PIXEL_CLAMP;
+        // at each pixel, clamped by the depth clamp to the viewport's 0 to 1. A draw that neither tests nor writes Z
+        // asks for neither: it is no exact Z's draw, and a layer over the frame may be drawn lean, lean_layer)
+        m.ztest = zte && !(ztst == 1 && !zwrite);
+        flags |= !exact_z_ ? F_PIXEL_CLAMP : m.ztest ? F_EXACT_Z | (is_decal(b) ? F_DECAL : 0) : 0;
         // (the lava over its shading layers: pcr_common.h's PCR_SURFACE_TIE_MARGIN)
         if (surface_tie(b)) {
             flags |= F_SCN_SURFACE_TIE;
@@ -5394,7 +5396,6 @@ private:
         push.table = 0xFFFFu;
         push.trace_xy = no_trace;
         push.plane_at = no_plane;
-        m.ztest = zte && !(ztst == 1 && !zwrite);
         m.zcompare = ztst == 0   ? VK_COMPARE_OP_NEVER
                      : ztst == 1 ? VK_COMPARE_OP_ALWAYS
                      : ztst == 2 ? VK_COMPARE_OP_GREATER_OR_EQUAL
