@@ -34,6 +34,15 @@ constexpr uint32_t jobs_binding = 11, placed_binding = 12; // (set 1's: scn_plac
 constexpr uint32_t vertex_input_count = pcr::vertex_input_count;
 constexpr uint32_t scn_alpha_one = 0x1; // (pcr_common.h's SCN_ALPHA_ONE)
 
+// On MoltenVK the interpolated depth written when settling a decal disagrees with the exact plane
+// used to test the next layer. The ground beside the lava in map 063 shows moving horizontal bands.
+// Keep the same plane and fragment depth for both passes, removing only the decal's tie advantage.
+#ifdef __APPLE__
+constexpr bool exact_settle = true;
+#else
+constexpr bool exact_settle = false;
+#endif
+
 uint32_t native_slot(pcr::NativeProgram program) {
     return program == pcr::NativeProgram::vu1_000   ? 0
            : program == pcr::NativeProgram::vu1_280 ? 1
@@ -492,9 +501,10 @@ bool Drawer::make_records_into(const Scene &scene, SceneRecords &p) {
         records.reserve(2 * records.size());
         for (uint32_t i = 0; i < p.own_offset; i++) {
             pcr::PrimPush own = records[i];
-            // (no plane worked out: the GPU's own depth)
-            own.flags = (own.flags & ~(pcr::F_DECAL | pcr::F_EXACT_Z | pcr::F_SCN_SURFACE_TIE | pcr::F_SCN_CORNER_DEPTH)) |
-                        pcr::F_SCN_OWN_DEPTH;
+            own.flags &= ~(pcr::F_DECAL | pcr::F_SCN_SURFACE_TIE | pcr::F_SCN_CORNER_DEPTH);
+            if (!exact_settle) {
+                own.flags = (own.flags & ~pcr::F_EXACT_Z) | pcr::F_SCN_OWN_DEPTH;
+            }
             records.push_back(own);
         }
     }
@@ -1485,8 +1495,8 @@ bool Drawer::settles(const Pass &pass, const Material &m, uint32_t record) const
 // before: this clears every bit it set, and a depth surface's stencil is cleared with it), and after the run its calls
 // are drawn twice more with no colour: where the bit is set the depth reset (the first fragment there writes its own
 // depth, ALWAYS, and clears the bit); then the decal's own depth, tested GEQUAL, so that each of those pixels ends with
-// the nearest of the run's fragments' there (elsewhere it lost, and loses again). Its own depth is the GPU's
-// interpolated one, not the shader's
+// the nearest of the run's fragments' there (elsewhere it lost, and loses again). The fast path uses the GPU's
+// interpolated depth
 // (PCR_F_SCN_OWN_DEPTH, the records at own_offset: pcr_common.h), so that both passes are tested before their shader,
 // which does nothing (pcr_depth_reset.frag); the viewport's depth range 0 to the largest Z's depth, so that its clamp is
 // the exact depth's. (Settled as the PC renderer does it, the own depth the shader's, map 063 took 3.53 ms of GPU a
@@ -1519,19 +1529,20 @@ void Drawer::settle_run(const Pending &r, CommandBuffer &c) {
     // is the depth it writes farther than what is there: 1.4 ms a picture there, as the own pass's nearer writes at
     // the same pixels cost a few tenths.)
     reset.viewport.minDepth = 0.0f;
-    reset.viewport.maxDepth = r.key.program == plain_rec_[v] ? 0.0f : own_depth_most_;
+    // With exact settling, reset all winning pixels to far. An interpolated first fragment could
+    // otherwise prevent the exact depth from winning the following GEQUAL test.
+    reset.viewport.maxDepth = exact_settle || r.key.program == plain_rec_[v] ? 0.0f : own_depth_most_;
     set_call_state(reset, c);
     c.set_viewport(reset.viewport);
     c.set_depth_compare(VK_COMPARE_OP_ALWAYS);
-    // (the reset from the own depth's records too: the same pixels and the own depth, and no plane worked out by each
-    // triangle's provoking vertex, which the run's own records would have)
+    // Use the same records for the reset and the depth pass so both cover the same pixels.
     push_record(c, r.first_record + prepared_.scene->own_offset);
     draw_run(r, c);
     own_depth(r, VK_COMPARE_OP_GREATER_OR_EQUAL, c);
 }
 
 // A run of program 0x280's decals with its depth given first (pcr_canvas.cpp's decal_depth_first): its calls drawn with
-// no colour and their own depth (settle_run's: the GPU's, the records at own_offset), GEQUAL, so that each pixel holds
+// no colour and their own depth (settle_run's records at own_offset), GEQUAL, so that each pixel holds
 // the nearer of what was there and the run's own depth; then the run itself (after this), tested with the top fine part
 // (a tie with the surface under it passes, as on the GS) and writing no depth. No stencil, one draw more a run, not
 // two. Unlike the GS (and the settle), where the decals overlap themselves their farther part is not drawn under the
@@ -1541,8 +1552,8 @@ void Drawer::own_depth_first(const Pending &r, CommandBuffer &c) {
     own_depth(r, VK_COMPARE_OP_GREATER_OR_EQUAL, c);
 }
 
-// A run's calls drawn again with no colour and their own depth. Where they discard nothing, by the GPU's depth, tested
-// before a shader that does nothing; else by own_cut_rec_, the same depth at the pixels the run's shader kept alone.
+// Draw the run again with no colour. The fast path uses an empty shader or own_cut_rec_ for
+// cutouts. Exact settling reuses the material shader with the decal depth override removed.
 void Drawer::own_depth(const Pending &r, VkCompareOp compare, CommandBuffer &c) {
     size_t v = 0;
     while (v < size_t(Program::count) && r.key.program != early_rec_[v] && r.key.program != plain_rec_[v]) {
@@ -1552,14 +1563,18 @@ void Drawer::own_depth(const Pending &r, VkCompareOp compare, CommandBuffer &c) 
         return; // (not a program of the records)
     }
     RunKey own = r.key;
-    own.program = r.key.program == plain_rec_[v] ? own_cut_rec_[v] : depth_reset_rec_[v];
+    // The original program already computes exact Z and respects the material's alpha test.
+    // Keep its viewport as well. Only the interpolated path needs the 16-bit depth range.
+    if (!exact_settle) {
+        own.program = r.key.program == plain_rec_[v] ? own_cut_rec_[v] : depth_reset_rec_[v];
+        own.viewport.minDepth = 0.0f;
+        own.viewport.maxDepth = own_depth_most_;
+    }
     own.ztest = own.zwrite = true;
     own.blend = false;
     own.mask = 0;
     own.stencil = RunKey::Stencil::off;
     own.zcompare = compare;
-    own.viewport.minDepth = 0.0f;
-    own.viewport.maxDepth = own_depth_most_;
     canonical(own);
     set_call_state(own, c);
     c.set_viewport(own.viewport);
