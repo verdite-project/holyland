@@ -324,7 +324,7 @@ static void read_controls(const cJSON *controls) {
                             read_bool(controls, "invert_y", 0));
     port_controls_set_mouse_lead(read_bool(controls, "instant_mouse_look", 0));
     port_twin_stick_set(read_bool(controls, "twin_stick", 0));
-    port_twin_stick_set_view_speed((int)read_number(controls, "stick_turn_speed", PORT_TWIN_STICK_VIEW_SPEED_MIN,
+    port_twin_stick_set_view_speed((int)read_number(controls, "stick_turn_speed", PORT_TWIN_STICK_VIEW_SPEED_DEFAULT,
                                                     PORT_TWIN_STICK_VIEW_SPEED_MIN, PORT_TWIN_STICK_VIEW_SPEED_MAX));
     port_right_stick_set_invert_x(read_bool(controls, "invert_stick_x", 0));
     port_right_stick_set_invert_y(read_bool(controls, "invert_stick_y", 0));

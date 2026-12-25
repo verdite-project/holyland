@@ -1037,7 +1037,8 @@ void set_twin_stick(int on) {
 }
 
 // (percent of the game's top speeds, as port_twin_stick_view_speed)
-const Choice stick_turn_speeds[] = {{"1x (Original)", 100}, {"1.5x", 150}, {"2x", 200}, {"2.5x", 250}, {"3x", 300}};
+const Choice stick_turn_speeds[] = {{"0.5x", 50}, {"0.75x", 75}, {"1x (Original)", 100},
+                                      {"1.5x", 150}, {"2x", 200}, {"2.5x", 250}, {"3x", 300}};
 int get_stick_turn_speed() {
     return port_twin_stick_view_speed();
 }

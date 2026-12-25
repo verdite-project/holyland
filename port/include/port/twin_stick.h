@@ -6,7 +6,7 @@
    The speeds stay the game's: a stick at full throw walks, turns and looks at the top speeds the
    d-pad and L2 / R2 reach (Player_Move's top_speed, top_turn, top_look: weight, ailments, water and
    running all still apply), and less in proportion. The right stick's turn and look are those times the
-   Stick Turn Speed (port_twin_stick_view_speed: 1x, the game's, unless the player opts in to up to 3x). Turning and looking are direct, with no easing: the
+   Stick Turn Speed (port_twin_stick_view_speed: 0.5x to 3x, 1x by default). Turning and looking are direct, with no easing: the
    stick asks for a speed and gets it, and the view stops when the stick is let go. Pushing the right
    stick up looks up (the PS2's right stick is the other way round). Walking is direct too; released,
    the game slows the player as it always has. With twin-stick off (the PS2's controls, Verdite1's
@@ -52,9 +52,10 @@ int port_twin_stick_setting(void);
 void port_twin_stick_set(int on);
 
 /* Stick Turn Speed (settings.json "controls": "stick_turn_speed", the Controls tab): the right stick's top turn and
-   look speeds in percent of the game's, PORT_TWIN_STICK_VIEW_SPEED_MIN (the game's, the default) to _MAX; a value
+   look speeds in percent of the game's, PORT_TWIN_STICK_VIEW_SPEED_MIN to _MAX (100 by default); a value
    outside is clamped. The d-pad, keys and the PS2's layout keep the game's speeds. */
-#define PORT_TWIN_STICK_VIEW_SPEED_MIN 100
+#define PORT_TWIN_STICK_VIEW_SPEED_MIN 50
+#define PORT_TWIN_STICK_VIEW_SPEED_DEFAULT 100
 #define PORT_TWIN_STICK_VIEW_SPEED_MAX 300
 int port_twin_stick_view_speed(void);
 void port_twin_stick_set_view_speed(int percent);
