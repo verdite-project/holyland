@@ -1,0 +1,8 @@
+{
+  "id": "ferry",
+  "name": "The Lava Ferry",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of objects that move: a raft lies by the lava where the game begins, and carries who steps on it to the other end.",
+  "game": "holyland"
+}

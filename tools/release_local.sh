@@ -15,7 +15,7 @@
 #
 # Run again after a failure: a tag already at HEAD is kept, and the Linux tools are cached (out/toolchain-linux-*).
 #
-# Needs: podman; wine with Inno Setup at $ISCC_EXE (default ~/.wine/drive_c/InnoSetup/ISCC.exe); llvm-mingw's Linux
+# Needs: podman; SCons for python3 (libverdot); wine with Inno Setup at $ISCC_EXE (default ~/.wine/drive_c/InnoSetup/ISCC.exe); llvm-mingw's Linux
 # build at $LLVM_MINGW (default the one in out/llvm-mingw-linux/); gh, logged in; the release key at
 # $RELEASE_SIGNING_KEY_FILE (default ~/.config/holyland-release/release-signing-key.pem) or in $RELEASE_SIGNING_KEY.
 #
@@ -42,6 +42,7 @@ REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
 
 say "checks"
 command -v podman >/dev/null || fail "no podman"
+python3 -c "import SCons" 2>/dev/null || fail "no SCons for python3 (libverdot's Windows build: pip install --user scons)"
 command -v wine >/dev/null && [ -f "$ISCC_EXE" ] || fail "no Inno Setup in Wine at $ISCC_EXE"
 [ -n "$LLVM_MINGW" ] && [ -x "$LLVM_MINGW/bin/x86_64-w64-mingw32-clang" ] || fail "no llvm-mingw (set LLVM_MINGW)"
 HAVE_KEY=1
@@ -97,13 +98,26 @@ DIST="$WORK/dist"
 rm -rf "$ROOT/out/release-$NEW"
 mkdir -p "$DIST"
 
-say "the AppImage, on Ubuntu 22.04"
 podman build -q -t holyland-release-linux -f packaging/linux/Containerfile packaging/linux >/dev/null
+# libverdot (Godot for mods' scripts, third_party/verdot/tools/build_runtime.py): Linux's on Ubuntu 22.04 like the game, Windows' with
+# llvm-mingw; kept in out/verdot-release/ between releases, and built again only when what it is made from changed
+export VERDOT_DIR="$ROOT/out/verdot-release"
+say "libverdot for Linux, on Ubuntu 22.04"
+podman run --rm --userns=keep-id --security-opt label=disable -v "$ROOT:$ROOT" -w "$ROOT" -e HOME="$WORK/home" \
+    holyland-release-linux bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory "*" &&
+        python3 third_party/verdot/tools/build_runtime.py --system linux --out out/verdot-release --jobs 8'
+newest="$(objdump -T "$VERDOT_DIR/linux/libverdot.so" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+[ "$(printf '%s\nGLIBC_2.35\n' "$newest" | sort -V | tail -1)" = GLIBC_2.35 ] || fail "libverdot needs $newest"
+say "libverdot for Windows"
+PATH="$LLVM_MINGW/bin:$PATH" python3 third_party/verdot/tools/build_runtime.py --system windows --out "$VERDOT_DIR" --jobs 8 \
+    || fail "libverdot for Windows (SCons: pip install scons)"
+
+say "the AppImage, on Ubuntu 22.04"
 tools_id="$(cat packaging/toolchain.lock packaging/fetch.sh packaging/linux/toolchain.sh packaging/linux/build-sdl3.sh \
     packaging/linux/libxml2-stub/* | sha256sum | cut -c1-16)"
 # (label=disable: the tree is not relabelled for the container; keep-id: what it writes is the owner's)
 podman run --rm --userns=keep-id --security-opt label=disable -v "$ROOT:$ROOT" -w "$ROOT" \
-    -e HOME="$WORK/home" -e HOLYLAND_VERSION -e OUT="$WORK/linux" -e APPIMAGE_EXTRACT_AND_RUN=1 \
+    -e HOME="$WORK/home" -e HOLYLAND_VERSION -e OUT="$WORK/linux" -e APPIMAGE_EXTRACT_AND_RUN=1 -e VERDOT_DIR \
     -e HOLYLAND_TOOLCHAIN_CACHE="$ROOT/out/toolchain-linux-$tools_id" \
     holyland-release-linux bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory "*" &&
         packaging/linux/build-appimage.sh'

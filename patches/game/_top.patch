@@ -33,19 +33,20 @@ index 19a0849cff5caa66c35a874b66837e6edf51cbd3..e08d71208b309dbd90d96fe0423a038f
  #ifndef NULL
  #define NULL ((void *)0)
 diff --git a/src/game/main.c b/src/game/main.c
-index 3f0568a1aceb94838d92be7376359d6377be4c3a..31e681e951171d941593a2d78feb7a51b461e134 100644
+index 3f0568a1aceb94838d92be7376359d6377be4c3a..2065e1edb53cdb8d38741428bab3df2d016dab03 100644
 --- a/src/game/main.c
 +++ b/src/game/main.c
-@@ -6,6 +6,8 @@
+@@ -6,6 +6,9 @@
  #include "ui/title.h"
  #include "ui/menu_screens.h"
  #include "core/timer.h"
 +#include <stdlib.h>
 +#include <libgraph.h>
++#include "port/mod_title.h" /* PC: a mod's own title */
  
  extern GameStatus game_status;
  extern PlayerState player_state;
-@@ -15,7 +17,6 @@ extern u32 frame_counter;          /* the frame counter */
+@@ -15,7 +18,6 @@ extern u32 frame_counter;          /* the frame counter */
  
  void System_Init(void);
  void Display_Init(void);
@@ -53,7 +54,7 @@ index 3f0568a1aceb94838d92be7376359d6377be4c3a..31e681e951171d941593a2d78feb7a51
  void Vram_Clear(int, int);
  int SoundDriver_Init(void);
  void SoundDriver_ReleaseAll(void);
-@@ -37,7 +38,6 @@ void Packet_Init(void);
+@@ -37,11 +39,12 @@ void Packet_Init(void);
  void Wobble_ResetOscillators(void);
  void Game_ProjectHazeLayers(void);
  int Timer_GetTicks(void);
@@ -61,3 +62,48 @@ index 3f0568a1aceb94838d92be7376359d6377be4c3a..31e681e951171d941593a2d78feb7a51
  int TitleMenu_Run(void);
  void Movie_PlayOpening(void);
  void GameLoop_ResetSystems(int);
+ void GameLoop_Run(int);
++int Quick_StartAtPlace(void); /* PC: (game/quicksave.c) */
++int port_mods_start_map(void); /* PC: (port/platform/mods.c) */
+ void Movie_PlayEnding(void);
+ 
+ /* Sets everything up, then loops for ever: the intro, the title screen, one game. */
+@@ -74,7 +77,9 @@ int main(void) {
+     Wobble_ResetOscillators();
+     Hud_Load();
+     Game_ProjectHazeLayers();
+-    Menu_Run(4);
++    if (!Quick_StartAtPlace()) { /* PC: --teleport MAP@X,Y,Z: straight into play (game/quicksave.c) */
++        Menu_Run(4);
++    }
+     sceGsSyncV(0);
+     sceGsSyncV(0);
+     Vram_Clear(0, 0x4000);
+@@ -86,13 +91,16 @@ int main(void) {
+             Vram_Clear(0, 0x4000);
+             if (TitleMenu_Run() == 0) {
+                 Menu_Run(5);
+-                Movie_PlayOpening();
++                if (port_mods_start_map() < 0 && !port_title_of_mod()->skips_opening) { /* PC: a mod's own start has not the game's opening */
++                    Movie_PlayOpening();
++                }
+             }
+             sceGsSyncV(0);
+             Vram_Clear(0, 0x4000);
+         }
+         GameLoop_ResetSystems(0x263);
+-        GameLoop_Run(save_loaded != 0 ? saved_map_tag : 0x63);
++        /* PC: a mod may have new games start on another map (port/include/port/mods.h) */
++        GameLoop_Run(save_loaded != 0 ? saved_map_tag : port_mods_start_map() >= 0 ? port_mods_start_map() : 0x63);
+         SoundDriver_ReleaseAll();
+         Sound_Init();
+         if (player_state.death_timer != 0) {
+@@ -106,7 +114,7 @@ int main(void) {
+             } while (Menu_Run(1) == 0);
+             sceGsSyncV(0);
+             Vram_Clear(0, 0x4000);
+-        } else if (game_status.bits10 & 1) {
++        } else if ((game_status.bits10 & 1) && !port_title_of_mod()->skips_ending) { /* PC: a mod may skip it */
+             Movie_PlayEnding();
+         }
+     }

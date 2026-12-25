@@ -1,0 +1,34 @@
+# Boot to a new game: tools/boot_test.py plays this with --input.
+# <vblank> <buttons> [vblanks held, default 6]
+100 CROSS 4     # the notice that there is nowhere to save (--saves none)
+300 START 4     # skip the logos
+400 START 4     # Press Start
+500 CROSS 4     # New Game (the cursor starts on it)
+740 START 4     # skip the opening movie (from its eleventh picture on, as on the PS2)
+# the opening's messages
+700 CROSS 4
+800 CROSS 4
+900 CROSS 4
+1000 CROSS 4
+1100 CROSS 4
+1200 CROSS 4
+1300 CROSS 4
+1400 CROSS 4
+# before the smith: down to his face, spoken to, "I will look for it", past his answer
+1900 ry=0 45
+1980 CROSS 4
+2100 CROSS 4
+2220 CROSS 4
+2300 CROSS 4
+# with the hammer
+2500 CROSS 4
+2620 CROSS 4
+2700 CROSS 4
+# to trade: his goods, the first, Buy; the rest ends the talk's words early
+2900 CROSS 4
+3020 CROSS 4
+3100 CROSS 4
+3180 CROSS 4
+3260 CROSS 4
+3340 CROSS 4
+3420 CROSS 4

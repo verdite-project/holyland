@@ -358,7 +358,7 @@ int port_card_save_held_in(const PortCardSave *save) {
         return -1;
     }
     for (index = 0; index < PORT_SAVE_COUNT && held < 0; index++) {
-        if (port_save_read(index, record, data, PORT_SAVE_DATA_MAX, &size) == PORT_SAVE_OK && size == save->size &&
+        if (port_save_read(index, record, data, PORT_SAVE_DATA_MAX, &size, NULL, NULL) == PORT_SAVE_OK && size == save->size &&
             memcmp(data, save->data, size) == 0) {
             held = index;
         }
@@ -387,7 +387,7 @@ int port_card_save_slot(const PortCardSave *save) {
 int port_card_save_import(const PortCardSave *save) {
     int slot = port_card_save_slot(save);
 
-    if (slot < 0 || !port_save_write(slot, save->record, save->data, save->size)) {
+    if (slot < 0 || !port_save_write(slot, save->record, save->data, save->size, NULL, 0)) {
         return -1;
     }
     return slot;

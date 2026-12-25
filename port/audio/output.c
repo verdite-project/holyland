@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "csl.h"
 #include "port/audio.h"
 #include "port/debug.h"
 #include "port/platform.h"
@@ -44,6 +45,8 @@ void fsiopsnd_resume_ticks(uint64_t now);
 #define CHUNK_FRAMES 512
 /* The driver's tick in SPU2 frames: 614448 EE cycles / 3072 = 200 + 1/64 */
 #define TICK_FRAMES_X64 12801u
+#define TICKS_PER_SECOND 240.0f
+#define LONGEST_FADE_S 3600.0F
 
 static int initialised;
 static int device_clock;      /* the IOP side runs on the sound device's clock */
@@ -107,6 +110,24 @@ static void wav_header(uint8_t header[44], uint32_t frames) {
     wav_put32(header + 40, bytes);
 }
 
+/* ---- Sounds that are not the game's ------------------------------------------------------------- */
+static PortAudioFileMixer file_mixer; /* (under the lock) */
+
+void port_audio_set_file_mixer(PortAudioFileMixer mix) {
+    file_mixer = mix;
+}
+
+static void mix_files(int16_t *samples, int frames) {
+    if (file_mixer != NULL) {
+        file_mixer(samples, frames);
+    }
+}
+
+void port_audio_fade_music(int level, float seconds) {
+    /* (a longer fade is no fade; and it fits an int) */
+    modmidi_fade_level(level, (int)((seconds < LONGEST_FADE_S ? seconds : LONGEST_FADE_S) * TICKS_PER_SECOND));
+}
+
 /* ---- The player's volume -------------------------------------------------------------------------- */
 void port_audio_set_volume(float gain) {
     device_gain = gain <= 0.0f ? 0 : gain >= 1.0f ? 0x10000 : (int32_t)(gain * 65536.0f + 0.5f);
@@ -164,6 +185,7 @@ static void device_callback(void *user, SDL_AudioStream *stream, int wanted, int
             count = (int)((tick_due_x64 - now_x64 + 63u) / 64u);
         }
         spu2_render(chunk, count);
+        mix_files(chunk, count);
         port_debug_audio_frames(chunk, count); /* F12's last 20 seconds (port/debug/debug.c) */
         apply_volume(chunk, count);
         SDL_PutAudioStreamData(stream, chunk, count * 4);
@@ -351,6 +373,7 @@ void port_audio_sync(uint64_t now) {
         int count = left < CHUNK_FRAMES ? (int)left : CHUNK_FRAMES;
 
         spu2_render(chunk, count);
+        mix_files(chunk, count);
         port_debug_audio_frames(chunk, count);
         output(chunk, count);
     }
@@ -382,6 +405,7 @@ void port_audio_state(PortStateIo *io) {
     PORT_STATE(io, state_device_clock);
     PORT_STATE(io, state_frame_offset);
     PORT_STATE(io, state_tick_due_x64);
+    modmidi_state(io);
     if (!io->loading) {
         return;
     }

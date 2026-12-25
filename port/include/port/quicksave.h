@@ -86,6 +86,8 @@ void port_quick_request_load_file(const char *path);
 /* A teleport (port/include/port/teleport.h): the game's image as it is now, with the map and the
    player's place changed, loaded as a made-up file is. patient: the command line's, which waits. */
 void port_quick_request_teleport(int map, const float position[3], float heading, const char *label, int patient);
+/* A new game started at a place, with no logos, title or opening: asked for before the game runs */
+void port_quick_request_start(int map, const float position[3], float heading);
 
 /* 1 and what slot `slot` holds, or 0 when it is empty or not a quick save */
 int port_quick_info(int slot, PortQuickInfo *info);
@@ -110,6 +112,7 @@ void port_quick_vblank(void);
 #define PORT_QUICK_SAVE 1
 #define PORT_QUICK_LOAD 2
 #define PORT_QUICK_TELEPORT 3 /* port/include/port/teleport.h */
+#define PORT_QUICK_START 4    /* a new game, started at a place without the screens before it (Quick_StartAtPlace) */
 
 /* What is asked for now (PORT_QUICK_) */
 int port_quick_wanted(void);
@@ -130,7 +133,7 @@ uint8_t *port_quick_read(size_t *size, PortQuickInfo *info);
 void port_quick_loaded(int ok);
 /* (the first vblank of play after a load) where the game put the player, checked against the info */
 void port_quick_placed(const PortQuickInfo *now);
-/* (PORT_QUICK_TELEPORT) the map, place and heading asked for */
+/* (PORT_QUICK_TELEPORT, PORT_QUICK_START) the map, place and heading asked for */
 void port_quick_teleport_target(int *map, float position[3], float *heading);
 /* the game took the teleport: its image is in place for the restart, with this info (made_up) */
 void port_quick_teleported(const PortQuickInfo *info);

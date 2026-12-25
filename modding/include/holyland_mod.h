@@ -6,12 +6,17 @@
      {
        "name": "Journal", "version": "1.0", "author": "...", "description": "...",
        "api": 1,
+       "needs": ["journal-pages"], "after": ["better-signs"],
        "plugin": { "windows-x64": "bin/windows-x64/journal.dll", "linux-x64": "bin/linux-x64/journal.so" },
        "settings": [ { "key": "show_all", "label": "Show Everything", "help": "...", "type": "toggle", "default": 0 },
                      { "key": "size", "label": "Size", "type": "choice", "choices": ["Small", "Large"], "default": 0 },
                      { "key": "speed", "label": "Speed", "type": "number", "min": 1, "max": 8, "step": 1, "default": 2 } ],
        "keys": [ { "key": "open", "label": "Open the Journal", "default": "B" } ]
      }
+
+   "needs": mods (by folder name) that must be on for this one to be applied; they are applied before it. "after":
+   mods applied before it when they are there. Otherwise mods are applied in folder name order, and where two change
+   one thing the later one's is used.
 
    Holyland loads the plugin (a .dll on Windows, a .so on Linux) at start when the player has turned the mod on (a mod
    with a plugin starts off) and calls its one export:

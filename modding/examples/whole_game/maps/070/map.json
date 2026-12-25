@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "title": "The Gatehouse",
+  "sounds_of": 99,
+  "settings": {"draw_distance": 0, "fog_color": [15, 15, 20], "start_heading": 0, "start_position": [0, 0, -400], "tint_color": [0, 0, 0, 0]},
+  "rooms": {
+    "Hall": {"fog": 0, "id": 1, "kind": "room", "light": 0},
+    "Passage": {"fog": 0, "id": 2, "kind": "room", "light": 0, "link": 0, "waits": true}
+  },
+  "materials": {},
+  "fogs": [{"color": [14, 14, 18], "far": 4500, "near": 800}],
+  "lights": [
+    {
+      "ambient": [0.3, 0.3, 0.3],
+      "color_1": [0.45, 0.45, 0.4],
+      "color_2": [0, 0, 0],
+      "color_3": [0, 0, 0],
+      "directions_x": [0.282, 1, 0],
+      "directions_y": [-0.941, 0, 0],
+      "directions_z": [-0.188, 0, -1]
+    }
+  ],
+  "links": [{"map": 71, "position": [0, 0, 2575]}],
+  "objects": [
+    {"copy_of": [22, 9], "id": 1, "params": [0, 1, 0, 0, 0, 0, 0, 0], "position": [0, 0, 625], "starts_off": 0},
+    {"copy_of": [22, 231], "id": 2, "position": [600, -110, -200], "rotation": [0, 1.571, 0], "starts_off": 0, "use_script": 20000},
+    {
+      "copy_of": [4, 52],
+      "id": 3,
+      "params": [6, 0, 0, 0, 0, 0, 0, 0],
+      "position": [-450, 0, -400],
+      "rotation": [0, -1.571, 0],
+      "starts_off": 0
+    }
+  ],
+  "enemies": [],
+  "items": [],
+  "script": "script 20000\n    if here.u8[63] != 0 else a1\n    end\n    a1:\n    here.u8[63] = 1\n    wait 30\n    set_map_object_scripted 1 0\n    here.u8[62] = 1\n    signal_map_object 1 1\n    show_notice \"Somewhere a gate gives way.\" 1 0 60\n    end\nscript 20001\n    take_player_control\n    show_message_box \"Worn letters run round the doorway.\\nThe way is opened from within the hall.\" 1 1\n    give_player_control\n    end\nscript 20002\n    if here.u8[61] != 0 else a2\n    end\n    a2:\n    a3:\n    wait 3\n    if player.f32[0] > -150.0000 and player.f32[0] < 150.0000 and player.f32[4] > -300.0000 and player.f32[4] < 10.0000 and player.f32[8] > 350.0000 and player.f32[8] < 550.0000 else a4\n    here.u8[61] = 1\n    run_script 20001 1\n    end\n    a4:\n    jump a3\nscript 32767\n    run_script 20002 1\n    if here.u8[62] == 0 else a5\n    set_map_object_scripted 1 1\n    a5:\n    end\n\n"
+}

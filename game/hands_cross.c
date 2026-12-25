@@ -37,8 +37,8 @@
 #include "hud_packet.h"
 
 extern PlayerState player_state;
-extern u8 item_counts[ITEM_COUNT];
-extern LevelDef item_name_defs[ITEM_COUNT];
+extern u8 item_counts[ITEM_ROOM];
+extern LevelDef item_name_defs[ITEM_ROOM];
 extern char game_options[0x10];
 extern MapDrawState map_draw_state;
 void Widescreen_Mark(int what);
@@ -122,7 +122,7 @@ static int model_key(HandKind kind) {
 
     switch (kind) {
     case HAND_WEAPON:
-        return value > 0 && value < 70 ? MODEL_KEY(0, item_name_defs[ITEM_WEAPON_FIRST + value].file_number) : 0;
+        return value > 0 ? MODEL_KEY(0, item_name_defs[ITEM_WEAPON_FIRST + value].file_number) : 0;
     case HAND_SPELL:
         return value > 0 && value < 91 ? MODEL_KEY(1, value) : 0;
     default:

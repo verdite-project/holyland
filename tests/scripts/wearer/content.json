@@ -1,0 +1,4 @@
+{"format": 1, "items": {
+ "blade": {"like": 151, "name": "Blade", "behaviour": "scripts/told.gd"},
+ "cap": {"like": 251, "name": "Cap", "behaviour": "scripts/told.gd"},
+ "hood": {"like": 251, "name": "Hood", "behaviour": "scripts/told.gd"}}}

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "port/content.h"
 #include "port/hands.h"
 
 static int failed, checked;
@@ -17,6 +18,34 @@ static void check(const char *what, int ok) {
     } else {
         printf("ok   %s\n", what);
     }
+}
+
+/* ---- The mods' items there are: an axe, a herb and a shield, from mods_first on (-1: none) ---- */
+static int mods_first = 400;
+static const char *const mods_items[3] = {"keep/axe", "keep/herb", "keep/buckler"};
+
+int port_content_item_like(int item) {
+    static const int like[3] = {160, 6, 221};
+
+    if (item >= 0 && item < 380) {
+        return item;
+    }
+    return mods_first >= 0 && item >= mods_first && item < mods_first + 3 ? like[item - mods_first] : -1;
+}
+
+const char *port_content_item_name(int item) {
+    return item >= 380 && port_content_item_like(item) >= 0 ? mods_items[item - mods_first] : NULL;
+}
+
+int port_content_item_number(const char *name) {
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        if (mods_first >= 0 && strcmp(name, mods_items[i]) == 0) {
+            return mods_first + i;
+        }
+    }
+    return -1;
 }
 
 static int not_empty(HandKind kind, int value, const void *context) {
@@ -106,6 +135,25 @@ static void text(void) {
     memset(&back, 0xAA, sizeof(back));
     check("read back", hands_parse(line, &back) && memcmp(&state, &back, sizeof(state)) == 0);
     check("no room: nothing", hands_format(&state, small, sizeof(small)) == 0);
+
+    /* mods' items, by name: the number is another at each start */
+    state.hands[HAND_WEAPON].slots[1] = 400 - 150;
+    state.hands[HAND_HOTKEY].slots[1] = HOTKEY_VALUE(HOTKEY_ITEM, 401);
+    state.shield_away = 402 - 220;
+    check("mods' items written by name", hands_format(&state, line, sizeof(line)) > 0 && strstr(line, " keep/axe") != NULL &&
+                                             strstr(line, " keep/herb") != NULL && strstr(line, "shield keep/buckler") != NULL);
+    check("and read back", hands_parse(line, &back) && memcmp(&state, &back, sizeof(state)) == 0);
+    mods_first = 500;
+    check("under other numbers", hands_parse(line, &back) && back.hands[HAND_WEAPON].slots[1] == 500 - 150 &&
+                                     back.hands[HAND_HOTKEY].slots[1] == HOTKEY_VALUE(HOTKEY_ITEM, 501) && back.shield_away == 502 - 220);
+    mods_first = -1;
+    check("their mod gone: those slots empty", hands_parse(line, &back) && back.hands[HAND_WEAPON].slots[1] == 0 &&
+                                                   back.hands[HAND_WEAPON].slots[0] == 12 && back.hands[HAND_HOTKEY].slots[1] == 0 &&
+                                                   back.shield_away == 0);
+    mods_first = 400;
+    check("a herb is no weapon", hands_parse("hands 2 weapon 0 keep/herb 0 spell 0 0 0 hotkey 0 0 0 0 0 0 shield keep/axe", &back) &&
+                                     back.hands[HAND_WEAPON].slots[0] == 0 && back.shield_away == 0);
+    check("a word is no value", !hands_parse("hands 2 weapon 0 axe 0 spell 0 0 0 hotkey 0 0 0 0 0 0 shield 0", &back));
 
     check("the weapon sets mod's", hands_parse("set2 weapon 33 shield 4\n", &back));
     check("its weapon is weapon 2", back.hands[HAND_WEAPON].out == 0 && back.hands[HAND_WEAPON].slots[1] == 33);

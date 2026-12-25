@@ -17,6 +17,7 @@
    port_hands_save_file), and the mods' plugins are told (port_mod_save_file).
 
    Runs on the game's thread. Its state is the program's .bss, so a save state holds it. */
+#include <stdlib.h>
 #include <string.h>
 
 #include "common.h"
@@ -25,7 +26,9 @@
 #include "save/save_card.h"
 #include "port/automap.h"
 #include "port/hands.h"
+#include "port/load_question.h"
 #include "port/mod_api.h"
+#include "port/mod_save.h"
 #include "port/platform.h"
 #include "port/save_files.h"
 
@@ -197,6 +200,8 @@ static s32 do_read_list(void) {
     return 1;
 }
 
+static s32 load_was_left; /* the last load: the player, asked about its mods, went back */
+
 /* What the save list shows of the game being saved (save_card.c's SaveCard_FillSaveInfo): the area's
    name, the player's experience, level, hit and magic points with their maximums, two more words and
    gold, and the play time */
@@ -221,12 +226,16 @@ static void fill_record(SaveInfo *info) {
 static s32 do_save(void) {
     CardRecord *card = &cards[task.card & 1];
     SaveInfo record;
+    const uint8_t *mods;
+    size_t mods_size;
 
     if (!card_usable(task.card) || task.data == NULL) {
         return fail();
     }
     fill_record(&record);
-    if (!port_save_write(task.save, (const uint8_t *)&record, (const uint8_t *)task.data, (size_t)(u32)task.data[0])) {
+    mods = port_mod_section(&mods_size);
+    if (!port_save_write(task.save, (const uint8_t *)&record, (const uint8_t *)task.data, (size_t)(u32)task.data[0],
+                         mods, mods_size)) {
         return fail();
     }
     infos[task.save] = record;
@@ -238,16 +247,33 @@ static s32 do_save(void) {
     return 1;
 }
 
+/* 0 while the player is asked about mods the save has things of that are not on (port/include/port/load_question.h) */
 static s32 do_load(void) {
     CardRecord *card = &cards[task.card & 1];
+    PortLoadAnswer answer = port_load_question_answer();
+    PortModSectionState state;
     SaveInfo record;
-    size_t size;
+    size_t size, mods_size;
+    uint8_t *mods;
 
+    if (answer == PORT_LOAD_WAITING) {
+        return 0;
+    }
+    if (answer == PORT_LOAD_BACK) {
+        load_was_left = 1;
+        return 1;
+    }
     if (!card_usable(task.card) ||
-        port_save_read(task.save, (uint8_t *)&record, (uint8_t *)task.data, (size_t)task.size, &size) !=
-            PORT_SAVE_OK) {
+        port_save_read(task.save, (uint8_t *)&record, (uint8_t *)task.data, (size_t)task.size, &size, &mods,
+                       &mods_size) != PORT_SAVE_OK) {
         card->load_failed = 1;
         return fail();
+    }
+    state = port_mod_section_offer(mods, mods_size);
+    free(mods);
+    if (state != PORT_MOD_SECTION_OK && answer != PORT_LOAD_ANYWAY) {
+        port_load_question_ask(state);
+        return 0;
     }
     port_automap_save_file(task.save + 1, 0);
     port_hands_save_file(task.save + 1, 0);
@@ -372,12 +398,17 @@ s32 SaveCard_StartSave(s32 card, s32 file, s32 *data) {
     return start_task(CARD_TASK_SAVE, card, file);
 }
 
+s32 SaveCard_LoadWasLeft(void) {
+    return load_was_left;
+}
+
 s32 SaveCard_StartLoad(s32 card, s32 file, s32 *data, s32 size) {
     if (task.kind != CARD_TASK_NONE || data == NULL || file < 0 || file >= PORT_SAVE_COUNT) {
         return -1;
     }
     task.data = data;
     task.size = size;
+    load_was_left = 0;
     return start_task(CARD_TASK_LOAD, card, file);
 }
 

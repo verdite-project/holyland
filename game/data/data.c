@@ -5,6 +5,7 @@
 #include "gfx/texture.h"
 #include "ui/link.h"
 #include "ui/menu.h"
+#include "item/item.h"
 
 extern MenuItemList equipped_weapon;
 extern MenuItemList equipped_spell;
@@ -154,7 +155,7 @@ s8 button_choices_shown[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 
 MenuItem common_item_entries[150] __attribute__((aligned(16)));
 
 /* 0x00421A30 */
-MenuItem all_item_entries[380] __attribute__((aligned(16)));
+MenuItem all_item_entries[ITEM_ROOM] __attribute__((aligned(16)));
 
 /* 0x004231F0 */
 MenuItem weapon_entries[70] __attribute__((aligned(16)));
@@ -260,7 +261,7 @@ TradeValue claws_label[4] __attribute__((aligned(16))) = {
 };
 
 /* 0x00426650 */
-TradeValue trade_values_1[380] __attribute__((aligned(16))) = {
+TradeValue trade_values_1[ITEM_ROOM] __attribute__((aligned(16))) = {
     { 0 },
     { .take_value = 2500, .give_value = 500 },
     { .take_value = 2800, .give_value = 100 },
@@ -642,7 +643,7 @@ TradeValue trade_values_1[380] __attribute__((aligned(16))) = {
 };
 
 /* 0x00426C40 */
-TradeValue trade_values_2[380] __attribute__((aligned(16))) = {
+TradeValue trade_values_2[ITEM_ROOM] __attribute__((aligned(16))) = {
     { 0 },
     { .take_value = 1000, .give_value = 200 },
     { .take_value = 2800, .give_value = 100 },
@@ -1024,7 +1025,7 @@ TradeValue trade_values_2[380] __attribute__((aligned(16))) = {
 };
 
 /* 0x00427230 */
-TradeValue trade_values_3[380] __attribute__((aligned(16))) = {
+TradeValue trade_values_3[ITEM_ROOM] __attribute__((aligned(16))) = {
     { 0 },
     { .take_value = 1000, .give_value = 200 },
     { .take_value = 5000, .give_value = 500 },
@@ -1406,7 +1407,7 @@ TradeValue trade_values_3[380] __attribute__((aligned(16))) = {
 };
 
 /* 0x00427820 */
-TradeValue trade_values_4[380] __attribute__((aligned(16))) = {
+TradeValue trade_values_4[ITEM_ROOM] __attribute__((aligned(16))) = {
     { 0 },
     { .take_value = 1000, .give_value = 200 },
     { .take_value = 2800, .give_value = 100 },
@@ -1788,7 +1789,7 @@ TradeValue trade_values_4[380] __attribute__((aligned(16))) = {
 };
 
 /* 0x00427E10 */
-TradeValue trade_values_5[380] __attribute__((aligned(16))) = {
+TradeValue trade_values_5[ITEM_ROOM] __attribute__((aligned(16))) = {
     { 0 },
     { 0 },
     { 0 },
@@ -1940,7 +1941,7 @@ TradeValue trade_values_5[380] __attribute__((aligned(16))) = {
 };
 
 /* 0x00428400 */
-TradeValue trade_values_6[380] __attribute__((aligned(16))) = {
+TradeValue trade_values_6[ITEM_ROOM] __attribute__((aligned(16))) = {
     { 0 },
     { .take_value = 2500, .give_value = 500 },
     { .take_value = 2800, .give_value = 100 },

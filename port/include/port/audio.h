@@ -35,6 +35,14 @@ int port_audio_device_clock(void);
 /* The player's volume, 0 to 1 (the settings overlay): scales what the sound device plays, not the
    sound the game makes, nor --audio-dump */
 void port_audio_set_volume(float gain);
+/* The game's own music under what the game gives it: 0 (none) to 0x80 (all, as at the start), reached over `seconds`. A mod's music
+   takes its place (port/verdot/mod_sounds.cpp). Takes no lock: the caller has it. */
+void port_audio_fade_music(int level, float seconds);
+/* Sounds that are not the game's, mods' own files: `mix` adds its next `frames`, left and right in turn, to what the SPU2 made, also
+   without a device. It is called on the thread the sound is made on, which has the lock; set it under the lock */
+#define PORT_AUDIO_RATE_HZ 48000
+typedef void (*PortAudioFileMixer)(int16_t *samples, int frames);
+void port_audio_set_file_mixer(PortAudioFileMixer mix);
 /* The lock over the SPU2, libsd and the driver, taken by the game's calls and by the audio thread */
 void port_audio_lock(void);
 void port_audio_unlock(void);

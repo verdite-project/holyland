@@ -19,6 +19,7 @@
 
 #include "common.h"
 #include "automap_script.h"
+#include "content.h"
 #include "model/model.h"
 #include "script/script.h"
 
@@ -416,7 +417,7 @@ static int command(Run *run, Locals *thread, const u32 **cursor, int depth) {
         store(run, thread, &a[1], i >= 0 ? (w->object_state[i] & MAP_OBJECT_ON) != 0 : 0);
         break;
     case 123: /* ScriptCmd_GetItemCount: input, result (out) */
-        store(run, thread, &a[1], (u32)a[0].value < 380 ? item_counts[a[0].value] : -1);
+        store(run, thread, &a[1], a[0].value >= 0 && a[0].value < Item_Limit() ? item_counts[a[0].value] : -1);
         break;
     case 150: /* ScriptCmd_SetPropSolid: target_id, first (nonzero: solid) */
         i = a[0].value >= 0 && a[0].value < 0x100 ? w->record_by_prop[a[0].value] : -1;

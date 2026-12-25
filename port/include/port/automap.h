@@ -201,6 +201,8 @@ void port_automap_start(void);
 void port_automap_title(void);
 /* (game/automap.c, the first frame in play after the title) 1: a new game, nothing explored yet */
 int port_automap_new_game(void);
+/* (game/automap_guide.c) a creature's name by its param/chr.prm record, in the language played; NULL: none listed */
+const char *Automap_CreatureName(int record);
 
 #ifdef __cplusplus
 }

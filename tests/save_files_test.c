@@ -73,7 +73,7 @@ static int reads_as(int index, int mark, size_t size) {
     size_t got = 0;
 
     make_save(want_record, want_data, size, mark);
-    return port_save_read(index, record, data, sizeof(data), &got) == PORT_SAVE_OK && got == size &&
+    return port_save_read(index, record, data, sizeof(data), &got, NULL, NULL) == PORT_SAVE_OK && got == size &&
            memcmp(record, want_record, sizeof(record)) == 0 && memcmp(data, want_data, size) == 0;
 }
 
@@ -81,7 +81,7 @@ static int write_save(int index, int mark, size_t size) {
     static uint8_t record[PORT_SAVE_RECORD_SIZE], data[PORT_SAVE_DATA_MAX + 1]; /* + 1: the too big write */
 
     make_save(record, data, size, mark);
-    return port_save_write(index, record, data, size);
+    return port_save_write(index, record, data, size, NULL, 0);
 }
 
 /* overwrites one byte of a file */
@@ -134,7 +134,7 @@ static void round_trip(void) {
                                         port_save_record(2, NULL) == PORT_SAVE_EMPTY);
     check("no .tmp left, no .bak for a first save", !exists(2, ".tmp") && !exists(2, ".bak"));
     check("a read into a smaller buffer takes what fits",
-          port_save_read(1, record, small, sizeof(small), &got) == PORT_SAVE_OK && got == 0x15400);
+          port_save_read(1, record, small, sizeof(small), &got, NULL, NULL) == PORT_SAVE_OK && got == 0x15400);
     check("overwritten", write_save(1, 0x22, 0x15400) && reads_as(1, 0x22, 0x15400));
     check("the old save kept as the .bak", exists(2, ".bak"));
     check("no save 0 or 4", port_save_record(-1, NULL) == PORT_SAVE_EMPTY &&
@@ -208,6 +208,127 @@ static void crashes(void) {
     }
     check("a broken .tmp: the .bak becomes the save", port_saves_open(folder) && reads_as(0, 0x42, 0x2000) &&
                                                           !exists(1, ".tmp"));
+}
+
+/* a save as the game's image is, its first word its size, with `mods_size` bytes of a mod section after it */
+#define IMAGE_SIZE 0x15400u
+
+static int write_with_mods(int index, int mark, size_t mods_size) {
+    static uint8_t record[PORT_SAVE_RECORD_SIZE], data[IMAGE_SIZE];
+    uint8_t *mods = malloc(mods_size + 1);
+    int ok;
+
+    make_save(record, data, sizeof(data), mark);
+    data[0] = 0x00, data[1] = 0x54, data[2] = 0x01, data[3] = 0x00;
+    memset(mods, mark, mods_size);
+    ok = port_save_write(index, record, data, sizeof(data), mods, mods_size);
+    free(mods);
+    return ok;
+}
+
+static int reads_with_mods(int index, int mark, size_t mods_size) {
+    static uint8_t record[PORT_SAVE_RECORD_SIZE], data[PORT_SAVE_DATA_MAX];
+    uint8_t *mods = NULL;
+    size_t size = 0, got = 0, i;
+    int ok = port_save_read(index, record, data, sizeof(data), &size, &mods, &got) == PORT_SAVE_OK &&
+             size == IMAGE_SIZE && got == mods_size && (mods != NULL) == (mods_size > 0) && record[0] == mark &&
+             data[4] == (uint8_t)(4 * 7 + mark);
+
+    for (i = 0; ok && i < got; i++) {
+        ok = mods[i] == mark;
+    }
+    free(mods);
+    return ok;
+}
+
+static uint32_t file_version(int number) {
+    char path[600];
+    uint8_t header[12] = {0};
+    FILE *file;
+
+    path_of(path, sizeof(path), number, "");
+    file = fopen(path, "rb");
+    if (file != NULL) {
+        if (fread(header, sizeof(header), 1, file) != 1) {
+            header[8] = 0;
+        }
+        fclose(file);
+    }
+    return header[8];
+}
+
+/* cuts a file to `size` bytes */
+static void cut(int number, long size) {
+    char path[600];
+    char *bytes = malloc((size_t)size);
+    FILE *file;
+
+    path_of(path, sizeof(path), number, "");
+    file = fopen(path, "rb");
+    if (file != NULL && fread(bytes, 1, (size_t)size, file) == (size_t)size) {
+        fclose(file);
+        file = fopen(path, "wb");
+        fwrite(bytes, 1, (size_t)size, file);
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    free(bytes);
+}
+
+static int kept_from_before(const char *name) {
+    char path[700];
+    struct stat st;
+
+    snprintf(path, sizeof(path), "%s/before-mods/%s", folder, name);
+    return stat(path, &st) == 0 && st.st_size == (long)(40 + PORT_SAVE_RECORD_SIZE + IMAGE_SIZE);
+}
+
+static void remove_kept(void) {
+    static const char *names[] = {"save1.kf4save", "save1-2.kf4save", ""};
+    char path[700];
+    size_t i;
+
+    for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        snprintf(path, sizeof(path), "%s/before-mods/%s", folder, names[i]);
+        remove(path); /* (the last: the folder, empty) */
+#ifdef _WIN32
+        _rmdir(path);
+#endif
+    }
+}
+
+static void with_mods(void) {
+    const size_t room = PORT_SAVE_DATA_MAX - IMAGE_SIZE;
+    const long parts[] = {60, 40 + 100, 40 + PORT_SAVE_RECORD_SIZE + 500, 40 + PORT_SAVE_RECORD_SIZE + IMAGE_SIZE + 50};
+    size_t i;
+
+    remove_all();
+    check("a save without mods, its image's size first", write_with_mods(0, 1, 0) && reads_with_mods(0, 1, 0));
+    check("a save with mods over it", write_with_mods(0, 2, 1000) && reads_with_mods(0, 2, 1000));
+    check("the one from before is kept", kept_from_before("save1.kf4save") && !kept_from_before("save1-2.kf4save"));
+    check("once", write_with_mods(0, 3, 1000) && !kept_from_before("save1-2.kf4save"));
+    check("another one's beside it", write_with_mods(0, 4, 0) && write_with_mods(0, 5, 10) &&
+                                         kept_from_before("save1-2.kf4save") && kept_from_before("save1.kf4save"));
+    for (i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        write_with_mods(1, 6, 300);
+        write_with_mods(1, 7, 300);
+        poke(2, "", parts[i]);
+        check("a byte changed: the whole backup is read", reads_with_mods(1, 6, 300));
+        write_with_mods(1, 8, 300); /* (the damaged one goes, the backup stays) */
+        write_with_mods(1, 9, 300);
+        cut(2, parts[i]);
+        check("cut short: the whole backup is read", reads_with_mods(1, 8, 300));
+        remove_all();
+    }
+    check("as much as version 1 has room for", write_with_mods(2, 1, room) && reads_with_mods(2, 1, room) &&
+                                                   file_version(3) == 1);
+    check("a byte more is version 2", write_with_mods(2, 2, room + 1) && reads_with_mods(2, 2, room + 1) &&
+                                          file_version(3) == 2);
+    check("more than there is room for is refused, the save there untouched",
+          !write_with_mods(2, 3, PORT_SAVE_MODS_MAX + 1) && reads_with_mods(2, 2, room + 1));
+    remove_kept();
+    remove_all();
 }
 
 static void no_folder(void) {
@@ -403,7 +524,7 @@ static void card_import(void) {
                                              port_card_save_minutes(&saves.saves[0]) == 31 * 60 + 5);
         check("a card's save is imported", port_saves_import_card(path) == 1);
         check("to the save of its number, record and data as on the card",
-              port_save_read(1, got_record, got_data, sizeof(got_data), &got) == PORT_SAVE_OK && got == sizeof(data) &&
+              port_save_read(1, got_record, got_data, sizeof(got_data), &got, NULL, NULL) == PORT_SAVE_OK && got == sizeof(data) &&
                   memcmp(got_record, record, sizeof(record)) == 0 && memcmp(got_data, data, sizeof(data)) == 0 &&
                   port_save_record(0, NULL) == PORT_SAVE_EMPTY);
         check("a save already imported is known", port_card_save_held_in(&saves.saves[0]) == 1);
@@ -412,14 +533,14 @@ static void card_import(void) {
 
     /* a save of its number is there: the first free save, the one there untouched */
     remove_all();
-    check("another save in slot 2", port_save_write(1, other_record, other_data, sizeof(other_data)));
+    check("another save in slot 2", port_save_write(1, other_record, other_data, sizeof(other_data), NULL, 0));
     check("not held", port_card_save_held_in(&saves.saves[0]) == -1 && port_card_save_slot(&saves.saves[0]) == 0);
     check("goes to the first free save", port_card_save_import(&saves.saves[0]) == 0 && reads_as(1, 9, sizeof(other_data)));
     /* every save taken: nothing replaced */
     remove_all();
-    check("three other saves", port_save_write(0, other_record, other_data, sizeof(other_data)) &&
-                                   port_save_write(1, other_record, other_data, sizeof(other_data)) &&
-                                   port_save_write(2, other_record, other_data, sizeof(other_data)));
+    check("three other saves", port_save_write(0, other_record, other_data, sizeof(other_data), NULL, 0) &&
+                                   port_save_write(1, other_record, other_data, sizeof(other_data), NULL, 0) &&
+                                   port_save_write(2, other_record, other_data, sizeof(other_data), NULL, 0));
     check("no free save", port_card_save_slot(&saves.saves[0]) == -1 && port_card_save_import(&saves.saves[0]) == -1 &&
                               port_saves_import_card(path) == 0);
     check("none replaced", reads_as(0, 9, sizeof(other_data)) && reads_as(1, 9, sizeof(other_data)) &&
@@ -468,6 +589,7 @@ int main(int argc, char **argv) {
     round_trip();
     damage();
     crashes();
+    with_mods();
     card_import();
     no_folder();
     remove_all();

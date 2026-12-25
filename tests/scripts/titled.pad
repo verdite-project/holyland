@@ -1,0 +1,13 @@
+# <vblank> <buttons> [vblanks held, default 6]: a title without logos before it, and a new game without the opening
+100 CROSS 4     # the notice that there is nowhere to save (--saves none)
+400 START 4     # Press Start
+500 CROSS 4     # New Game
+# the opening's messages
+700 CROSS 4
+800 CROSS 4
+900 CROSS 4
+1000 CROSS 4
+1100 CROSS 4
+1200 CROSS 4
+1300 CROSS 4
+1400 CROSS 4

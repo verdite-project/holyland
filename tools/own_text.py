@@ -52,7 +52,7 @@ SOURCES = [
     ("launcher/res/updating.rml", "shown"),
     ("launcher/res/update_failed.rml", "shown"),
 ]
-MARKED_DIRS = ["game", "port/include", "port/platform", "port/overlay", "port/ui", "port/sdk", "launcher", "port/gs/scene"]
+MARKED_DIRS = ["game", "port/include", "port/platform", "port/overlay", "port/ui", "port/sdk", "launcher", "port/gs/scene", "port/verdot"]
 
 MARKERS = ("port_own_text", "own_text_in", "OWN_WORD", "own_format", "port_own_format", "port_own_glyphs", "Smith_InfoWord")
 # calls whose literals are never shown to the player

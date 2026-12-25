@@ -1,8 +1,14 @@
 diff --git a/src/game/effect/effect.c b/src/game/effect/effect.c
-index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aaf38c0b2c 100644
+index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..bb9d0e5ca7fef2ace3f7f70087628a4f1bae1430 100644
 --- a/src/game/effect/effect.c
 +++ b/src/game/effect/effect.c
-@@ -7,13 +7,12 @@
+@@ -1,4 +1,5 @@
+ #include "effect/effect.h"
++#include "port/content.h"
+ #include "core/file.h"
+ #include "gfx/gs.h"
+ #include "core/game.h"
+@@ -7,13 +8,12 @@
  #include "core/memory.h"
  #include "player/player.h"
  #include "gfx/screen.h"
@@ -21,7 +27,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
  char *Texture_UploadTable(char *base, int upload);
  void Texture_SendTexFlush(void);
  void Vector_Copy(void *dst, void *src);
-@@ -31,7 +30,7 @@ AreaNode *Map_FindRecordAt(f32 *point, f32 margin);
+@@ -31,7 +31,7 @@ AreaNode *Map_FindRecordAt(f32 *point, f32 margin);
  void ModelMatrix_Build(ModelInstance *, Vector4 *, Vector4 *, f32 *);
  void ModelMatrix_BuildPartLocal(ModelInstance *, ModelPart *, ModelPart *);
  void DrawList_Add(ModelInstance *, s32, s32);
@@ -30,7 +36,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
  void Sound_StopTracked(s8 handle);
  void Model_SetUpPosed(ModelInstance *, char **, char **);
  int Wobble_ModelUsesTextures(ModelInstance *model, int first, int last);
-@@ -39,13 +38,15 @@ u32 *Map_GetSlotPacket(int, int);
+@@ -39,13 +39,15 @@ u32 *Map_GetSlotPacket(int, int);
  
  extern GameStatus game_status;
  extern MapSlot map_slots[2];
@@ -45,11 +51,11 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
  extern FxTableEntry fx_table[];
 +/* PORT: an effect with no magic has effect_param 0xFFFF, and retail still reads its fx_table entry, 17 MB
 +   past the table's 0x100 entries (0x402DA8 on the PS2): game RAM. An entry past the table is read there. */
-+#define FX_TABLE_ENTRY(param) ((u32)(param) < 0x100 ? &fx_table[param] : EE_RAM_AT(FxTableEntry *, 0x402DA8) + (param))
++#define FX_TABLE_ENTRY(param) ((u32)(param) < FX_TABLE_ROOM ? &fx_table[param] : EE_RAM_AT(FxTableEntry *, 0x402DA8) + (param))
  extern PlayerState player_state;
  extern Vector4 origin_point;
  extern int current_map_slot;
-@@ -60,8 +61,8 @@ static int effect_count = 0;        /* 0x4468D0 live effects */
+@@ -60,13 +62,13 @@ static int effect_count = 0;        /* 0x4468D0 live effects */
  
  static u32 *effect_texture_packet;  /* 0x4470F8 DMA packet holding the effect textures read back from the GS */
  static char *effect_model_file;     /* 0x4470FC sfx/sfx.dat */
@@ -58,9 +64,17 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
 +static char *effect_model_memory;   /* 0x447100 0x800 bytes of model memory per effect (EFFECT_MODEL_MEMORY_SIZE on the PC) */
 +static EEWord *effect_model_table; /* 0x447104 (char *) the model of each EffectDef.model_index, inside effect_model_file */
  
- /* 0x502260 param/sfx.prm; entries is the view whose bit-field tests stay array reads */
+-/* 0x502260 param/sfx.prm; entries is the view whose bit-field tests stay array reads */
++/* 0x502260 param/sfx.prm, PC: then the mods' effects; entries is the view whose bit-field tests stay array reads */
  static union {
-@@ -82,7 +83,7 @@ void Effect_Init(void) {
+-    EffectDef defs[EFFECT_DEF_COUNT];
+-    EffectTableEntry entries[EFFECT_DEF_COUNT];
++    EffectDef defs[PORT_CONTENT_EFFECT_ROOM];
++    EffectTableEntry entries[PORT_CONTENT_EFFECT_ROOM];
+ } effect_table;
+ static ModelInstance effect_models[EFFECT_COUNT];    /* 0x54A260 one model per effect */
+ static Vector4 effect_light_block[8];                /* 0x574260 */
+@@ -82,7 +84,7 @@ void Effect_Init(void) {
      char unused_buffer[0x2C0];
      char *buffer;
      int handle;
@@ -69,7 +83,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      int i;
      int key;
      EffectDef *def;
-@@ -98,10 +99,10 @@ void Effect_Init(void) {
+@@ -98,10 +100,10 @@ void Effect_Init(void) {
      effect_texture_packet = (u32 *)buffer;
      buffer += 0x70400;
      effect_model_memory = buffer;
@@ -82,7 +96,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      memset(effect_light_block, 0, sizeof(effect_light_block));
      effect_light_block[7].z = 1.0f;
      effect_light_block[7].y = 1.0f;
-@@ -120,7 +121,7 @@ void Effect_Init(void) {
+@@ -120,12 +122,12 @@ void Effect_Init(void) {
      File_Close(handle);
      table = effect_model_table;
      for (i = 0; i < 0x200; i++) {
@@ -91,7 +105,13 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      }
      Effect_CaptureTextures();
      scale = 0.017453292f;
-@@ -163,7 +164,7 @@ static void Effect_CaptureTextures(void) {
+     def = effect_table.defs;
+-    for (i = 0; i < EFFECT_DEF_COUNT; i++, def = next_def) {
++    for (i = 0; i < port_content_effect_limit(); i++, def = next_def) {
+         next_def = def + 1; // match: the next entry is worked out first
+         keys = def->keys_a;
+         for (key = 0; key < 4; key++, keys++) {
+@@ -163,7 +165,7 @@ static void Effect_CaptureTextures(void) {
      packet += 2;
      *(u64 *)packet = 0xE;
      packet += 2;
@@ -100,7 +120,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      packet += 2;
      *packet++ = 0x50;
      *packet++ = 0;
-@@ -197,7 +198,7 @@ void Effect_DebugFreeAllButPlayer(void) {
+@@ -197,7 +199,7 @@ void Effect_DebugFreeAllButPlayer(void) {
  
      for (i = 0; i < EFFECT_SLOT_COUNT; i++, slot++) {
          if (slot->flags & EFFECT_SLOT_LIVE) {
@@ -109,7 +129,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
              if (!(slot->flags & EFFECT_SLOT_LIVE)) {
                  continue;
              }
-@@ -213,7 +214,7 @@ void Effect_DebugFreeAllButPlayer(void) {
+@@ -213,7 +215,7 @@ void Effect_DebugFreeAllButPlayer(void) {
  
      for (i = 0; i < EFFECT_COUNT; i++, effect = (EffectActor *)((char *)effect + sizeof(EffectActor))) {
          if (effect->flags & EFFECT_FLAG_LIVE) {
@@ -118,7 +138,16 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
              if (!(effect->flags & EFFECT_FLAG_LIVE)) {
                  continue;
              }
-@@ -299,7 +300,7 @@ int Effect_StartSpawner(int effect_id, void *position, void *rotation, void *own
+@@ -275,7 +277,7 @@ int Effect_StartSpawner(int effect_id, void *position, void *rotation, void *own
+     int slot_index;
+     u64 placement;
+ 
+-    if ((u32)effect_id >= EFFECT_DEF_COUNT) {
++    if (effect_id < 0 || effect_id >= port_content_effect_limit()) { /* PC: the mods' effects too */
+         return -1;
+     }
+     def = &effect_table.defs[effect_id];
+@@ -299,7 +301,7 @@ int Effect_StartSpawner(int effect_id, void *position, void *rotation, void *own
      EFFECT_SLOT_FLAG_PARTS(slot)->level = def->max_level;
      EFFECT_SLOT_FLAG_PARTS(slot)->start_delay_frames = def->spawn_start_delay;
      slot->owner_entity = owner_entity;
@@ -127,7 +156,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      EFFECT_SLOT_FLAG_PARTS(slot)->frames_to_firing = 0;
      slot->owner_effect = NULL;
      slot->start_position = NULL;
-@@ -358,8 +359,8 @@ void Effect_UpdateAll(void) {
+@@ -358,8 +360,8 @@ void Effect_UpdateAll(void) {
          slot = effect_slots;
          for (i = 0; i < EFFECT_SLOT_COUNT; i++, slot++) {
              if (slot->flags & EFFECT_SLOT_LIVE) {
@@ -138,7 +167,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
                      Effect_RunSpawner(slot);
                      if (!effect_slots) { // match: tests the pool's address, which is never null
                          break;
-@@ -391,7 +392,7 @@ void Effect_UpdateAll(void) {
+@@ -391,7 +393,7 @@ void Effect_UpdateAll(void) {
                          Effect_SpawnFromEffect(effect->def->frame_spawn_effects[key], effect);
                      }
                  }
@@ -147,7 +176,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
              }
          }
      }
-@@ -405,7 +406,7 @@ void Effect_UploadTextures(void) {
+@@ -405,7 +407,7 @@ void Effect_UploadTextures(void) {
      GsDraw_QueueFlush();
      first_word = cursor = Packet_Alloc(2);
      *cursor++ = effect_texture_packet[0] | 0x30000000;
@@ -156,7 +185,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      *cursor++ = 0;
      *cursor = 0;
      Packet_AppendToChain(first_word, cursor + 1);
-@@ -438,8 +439,7 @@ void Effect_DrawAll(int pass) {
+@@ -438,8 +440,7 @@ void Effect_DrawAll(int pass) {
          placement = EFFECT_DEF_FLAGS(effect->def) & 0x600000;
          model = effect->model;
          if (placement == 0 || placement == 0x600000) {
@@ -166,7 +195,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
                  effect->map_record = (char *)Map_FindRecordAt((f32 *)&effect->model->position, 0.0f);
              }
              if (effect->map_record == NULL && effect->owner_entity == (Entity *)&player_state && ((PlayerState *)effect->owner_entity)->map_index != 0xFFFF) {
-@@ -484,15 +484,15 @@ void Effect_DrawAll(int pass) {
+@@ -484,15 +485,15 @@ void Effect_DrawAll(int pass) {
          for (part_index = 0; part_index < model->part_count; part_index++, part++) {
              ModelMatrix_BuildPartLocal(model, part, part);
          }
@@ -187,7 +216,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
              DrawList_Add(model, ((EffectTableEntry *)effect->def)->placement, pass);
          }
          if (pass == 0 && effect->frame >= effect->def->keyframe_end) {
-@@ -514,7 +514,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
+@@ -514,7 +515,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
          EFFECT_SLOT_VIEW(slot)->start_delay_frames--;
          return;
      }
@@ -196,7 +225,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      if (def->spawn_interval != 0) {
          u8 timer = EFFECT_SLOT_VIEW(slot)->frames_to_firing--;
  
-@@ -545,7 +545,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
+@@ -545,7 +546,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
          effect->frame = 0;
          effect->start_position = slot->start_position;
          effect->model = &effect_models[index];
@@ -205,7 +234,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
          effect->owner_entity = slot->owner_entity;
          effect->target = slot->owner_effect;
          effect->effect_param = slot->effect_param;
-@@ -555,12 +555,12 @@ static void Effect_RunSpawner(EffectSlot *slot) {
+@@ -555,12 +556,12 @@ static void Effect_RunSpawner(EffectSlot *slot) {
          effect->reserved_frames = 4; /* frames the actor stays reserved once it is freed */
          effect->target_entity = 0;
          Effect_SetupModel(index);
@@ -222,7 +251,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
          }
          if (EFFECT_FLAG_PARTS(effect)->sound_track > 0) {
              effect_sound_count++;
-@@ -569,7 +569,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
+@@ -569,7 +570,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
          if (placement == 0 || placement == 0x600000) {
              effect->map_record = (char *)Map_FindRecordAt((f32 *)&effect->model->position, 0.0f);
          }
@@ -231,7 +260,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      }
      if (--EFFECT_SLOT_VIEW(slot)->level == 0) {
          Effect_FreeSpawner(slot);
-@@ -699,8 +699,8 @@ static void Effect_SetupModel(int index) {
+@@ -699,8 +700,8 @@ static void Effect_SetupModel(int index) {
          }
      }
      model->model_flags |= 0x1800;
@@ -242,7 +271,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      Model_SetUpPosed(model, &file_cursor, &memory);
      model->draw = effect_draw_hooks[((EffectTableEntry *)effect->def)->placement][effect->def->draw_hook_index];
      model->model_flags |= 0x800;
-@@ -712,15 +712,15 @@ static void Effect_SetupModel(int index) {
+@@ -712,15 +713,15 @@ static void Effect_SetupModel(int index) {
              map = 1;
          } else if ((MapObject *)effect->owner_entity >= map_slot_objects[0] && (MapObject *)effect->owner_entity <= &map_slot_objects[1][0x1FF]) {
              map = (u8)((MapObject *)effect->owner_entity)->state_flags & 1;
@@ -261,7 +290,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
      }
  }
  
-@@ -739,7 +739,7 @@ static void Effect_FindModelRecord(ModelInstance *model, int unused_arg1, int re
+@@ -739,7 +740,7 @@ static void Effect_FindModelRecord(ModelInstance *model, int unused_arg1, int re
      for (part_index = 0; part_index < part_total; part_index++, part++) {
          int record_count = part->data_count;
  
@@ -270,7 +299,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
          for (record_index = 0; record_index < record_count; record_index++, record += 0x10) {
              if ((((ModelPartRecord *)record)->id_word & 0x3FFF) == record_id) {
                  *(UnalignedQword *)model->found_record = *(UnalignedQword *)&((ModelPartRecord *)record)->id_word;
-@@ -768,7 +768,7 @@ void Effect_OffsetAll(void *offset) {
+@@ -768,7 +769,7 @@ void Effect_OffsetAll(void *offset) {
      if (effect_slot_count > 0) {
          for (i = 0; i < EFFECT_SLOT_COUNT; i++, slot++) {
              if (slot->flags & EFFECT_SLOT_LIVE) {
@@ -279,7 +308,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
                      Vector_Add(&slot->position, &slot->position, offset);
                  }
              }
-@@ -908,8 +908,8 @@ void Effect_FreePlayerWeaponKinds(void) {
+@@ -908,8 +909,8 @@ void Effect_FreePlayerWeaponKinds(void) {
      effect = effect_pool;
      for (i = 0; i < EFFECT_SLOT_COUNT && effect_slot_count > 0; i++, slot++) {
          if ((slot->flags & EFFECT_SLOT_LIVE) &&
@@ -290,7 +319,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
              slot->owner_entity == (Entity *)&player_state) {
              Effect_FreeSpawner(slot);
          }
-@@ -933,14 +933,14 @@ void Effect_FreePlayerMagic(void) {
+@@ -933,14 +934,14 @@ void Effect_FreePlayerMagic(void) {
      effect = effect_pool;
      for (i = 0; i < EFFECT_SLOT_COUNT && effect_slot_count > 0; i++, slot++) {
          if ((slot->flags & EFFECT_SLOT_LIVE) && slot->owner_entity == (Entity *)&player_state && slot->effect_param != 0 &&
@@ -308,7 +337,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
              effect->def != &effect_table.defs[0x282] && effect->def != &effect_table.defs[0x284]) {
              Effect_Free(effect);
          }
-@@ -976,7 +976,7 @@ int Effect_IsDefRangeInUse(int first_def, int last_def) {
+@@ -976,7 +977,7 @@ int Effect_IsDefRangeInUse(int first_def, int last_def) {
      slot = effect_slots;
      for (i = 0; i < EFFECT_SLOT_COUNT && effect_slot_count > 0; i++, slot++) {
          if (slot->flags & EFFECT_SLOT_LIVE) {
@@ -317,7 +346,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
                  return 1;
              }
          }
-@@ -993,12 +993,12 @@ int Effect_IsDefRangeInUse(int first_def, int last_def) {
+@@ -993,12 +994,12 @@ int Effect_IsDefRangeInUse(int first_def, int last_def) {
  }
  
  /* GS values for the model draw hooks below (effect_draw_hooks, picked by Effect_SetupModel) */
@@ -334,7 +363,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
  #define EFFECT_TEST_COLOUR_ON_TOP 0x33001       /* TEST_1: colour only, depth test ALWAYS */
  #define EFFECT_TEST_CUTOUT_DEPTH 0x5000D        /* TEST_1: pixels with alpha above 0, depth test GEQUAL */
 diff --git a/src/game/effect/effect.h b/src/game/effect/effect.h
-index aaa845d5a1d3ac421addaa54b8b7bccd46548933..4bf944aa47909949adc66fd5380bd347574333ca 100644
+index aaa845d5a1d3ac421addaa54b8b7bccd46548933..f9c0f1c4fbbfbae20534897a46119ef4055ded33 100644
 --- a/src/game/effect/effect.h
 +++ b/src/game/effect/effect.h
 @@ -8,6 +8,8 @@
@@ -499,6 +528,16 @@ index aaa845d5a1d3ac421addaa54b8b7bccd46548933..4bf944aa47909949adc66fd5380bd347
  
  #define EFFECT_SLOT_VIEW(slot) ((EffectSlotView *)(slot))
  
+@@ -1033,6 +1059,9 @@ typedef struct {
+     u8 instant_kill_chance_percent; /* 0x27 chance of an instant kill, in percent */
+ } FxTableHitCheck;
+ 
++/* PC: the rows fx_table has room for: the disc's 256, then mods' magic (PORT_CONTENT_MAGIC_ROOM, port/content.h) */
++#define FX_TABLE_ROOM 1024
++
+ /* fx_table[]: a table entry of 0x110 bytes, indexed by effect id (Attack_LaunchMagicEffect) */
+ typedef struct {
+     char pad00[0x34];
 diff --git a/src/game/effect/effect_handlers.c b/src/game/effect/effect_handlers.c
 index b838114fb1a612a884cf66b295fbcdea0816f8d7..84e8135d897b6c5a437b9b921a6fc8bee0b6a311 100644
 --- a/src/game/effect/effect_handlers.c

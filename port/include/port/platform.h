@@ -282,6 +282,11 @@ typedef struct PortFiber PortFiber;
 PortFiber *port_fiber_main(void);
 /* A fiber that will run entry(arg) when first switched to. entry must not return. */
 PortFiber *port_fiber_create(size_t stack_size, void (*entry)(void *), void *arg);
+/* A fiber of the host's own beside the EE threads' (mods' scripts, port/verdot.h): it runs in the host's float mode and
+   is in no save state. One at most. */
+PortFiber *port_fiber_create_host(size_t stack_size, void (*entry)(void *), void *arg);
+/* The fiber running now */
+PortFiber *port_fiber_running(void);
 /* Frees a fiber that is not running. */
 void port_fiber_delete(PortFiber *fiber);
 /* Saves the running fiber in from and runs to. */
@@ -754,6 +759,11 @@ const char *port_disc_name_at(uint32_t lsn, uint32_t *first_lsn);
    at sectors past the disc's end; KF4.DAT's table, read by the game, is changed to point there. The data is
    copied. 1, or 0 when there is no such member. A second call for the same member replaces the first. */
 int port_disc_replace_member(const char *name, const void *data, uint32_t size);
+/* The same for a member the disc need not have ("045.map"). There may be any number of those: they are in no table, the
+   game finds them with port_disc_added_member. 0 when the name is longer than 51 bytes. */
+int port_disc_add_member(const char *name, const void *data, uint32_t size);
+/* An added member that the disc does not have: 1 and its first sector and size, or 0 */
+int port_disc_added_member(const char *name, uint32_t *lsn, uint32_t *size);
 
 /* ---- The log --------------------------------------------------------------------------------
    port_log writes one line to the state log (--log), port_event the same with the vblank count,

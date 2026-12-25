@@ -9,6 +9,7 @@
 static int requested;
 static int spell_level = 3;
 static char message[320] = "";
+static const char *gifts;
 
 void port_cheat_request(int cheats) {
     requested |= cheats;
@@ -32,6 +33,14 @@ int port_cheat_take(void) {
 
     requested = 0;
     return cheats;
+}
+
+void port_cheat_give(const char *list) {
+    gifts = list;
+}
+
+const char *port_cheat_gifts(void) {
+    return gifts;
 }
 
 int port_cheat_pending(void) {

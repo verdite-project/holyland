@@ -280,6 +280,21 @@ static void make_mods(const char *root) {
         snprintf(path, sizeof(path), "%s/d-code/mod.json", root);
         write_file(path, manifest, strlen(manifest));
     }
+    /* "after" and "needs": aa-after is applied after c-signs, e-needs not at all (zz-gone is not there) */
+    {
+        static const char *const manifests[][2] = {{"f-other", "{ \"game\": \"zeptar\" }"},
+                                                   {"g-ours", "{ \"game\": \"holyland\" }"},
+                                                   {"aa-after", "{ \"after\": [\"c-signs\"] }"},
+                                                   {"e-needs", "{ \"needs\": [\"zz-gone\"], \"after\": [\"zz-gone\"] }"}};
+        int i;
+
+        for (i = 0; i < 4; i++) {
+            snprintf(path, sizeof(path), "%s/%s", root, manifests[i][0]);
+            make_dir(path);
+            snprintf(path, sizeof(path), "%s/%s/mod.json", root, manifests[i][0]);
+            write_file(path, manifests[i][1], strlen(manifests[i][1]));
+        }
+    }
     /* comes first, so b-files's MSG/M0001.TM2 (another spelling of the same file) and a-text's message 2 are used, and
        its own message 5 */
     snprintf(path, sizeof(path), "%s/0-clash", root);
@@ -325,6 +340,15 @@ static unsigned char *game_reads(const char *name, uint32_t *size) {
         }
     }
     free(toc);
+    /* not in the table: one a mod added, which the game asks for by name (core/file.c) */
+    if (port_disc_added_member(name, &dat_lsn, size)) {
+        data = malloc((*size + 2047) / 2048 * 2048);
+        if (data != NULL && !port_disc_read(dat_lsn, (*size + 2047) / 2048, data)) {
+            free(data);
+            data = NULL;
+        }
+        return data;
+    }
     return NULL;
 }
 
@@ -333,6 +357,8 @@ static void test_disc(const char *base) {
     uint32_t size = 0, lsn = 0, found_size = 0;
     unsigned char *data;
     unsigned codes[16];
+    char name[16];
+    int i;
 
     snprintf(disc, sizeof(disc), "%s/disc", base);
     snprintf(mods, sizeof(mods), "%s/mods", base);
@@ -372,6 +398,28 @@ static void test_disc(const char *base) {
     CHECK(data != NULL && size == 3 && data[0] == 'x');
     free(data);
     CHECK(!port_disc_replace_member("no/such.file", "x", 1));
+    /* members the disc does not have: changed again in place; the disc's are found as before */
+    CHECK(port_disc_add_member("045.map", "forty-five", 10) && port_disc_add_member("046.map", "46", 2));
+    CHECK(port_disc_add_member("045.MAP", "45", 2) && port_disc_replace_member("046.map", "again", 5));
+    data = game_reads("045.map", &size);
+    CHECK(data != NULL && size == 2 && memcmp(data, "45", 2) == 0);
+    free(data);
+    data = game_reads("046.map", &size);
+    CHECK(data != NULL && size == 5 && memcmp(data, "again", 5) == 0);
+    free(data);
+    CHECK(port_disc_find_member("045.map", &lsn, &found_size) && found_size == 2);
+    CHECK(port_disc_add_member("msg/m0001.tm2", "old", 3)); /* (one the disc has: replaced) */
+    data = game_reads("msg/m0001.tm2", &size);
+    CHECK(data != NULL && size == 3 && data[0] == 'o');
+    free(data);
+    CHECK(!port_disc_add_member("a/name/longer/than/the/table/has/room/for/in/a/row.bin", "x", 1));
+    for (i = 47; i < 3000 && port_disc_add_member((snprintf(name, sizeof(name), "new%d", i), name), "x", 1); i++) {
+    }
+    CHECK(i == 3000); /* as many as there are (they are in no table) */
+    data = game_reads("new2999", &size);
+    CHECK(data != NULL && size == 1 && data[0] == 'x');
+    free(data);
+    CHECK(port_disc_add_member("045.map", "still", 5));
     /* a size whose sectors would wrap to none, and none at all: refused, not copied */
     CHECK(!port_disc_replace_member("msg/m0001.tm2", "x", 0xFFFFFFFFu));
     CHECK(!port_disc_replace_member("msg/m0001.tm2", "x", 0));
@@ -379,7 +427,13 @@ static void test_disc(const char *base) {
     {
         PortMod *coded = port_mods_by_id("d-code");
 
-        CHECK(port_mods_count() == 5); /* 0-clash, a-text, b-files, c-signs, d-code (not _off) */
+        CHECK(port_mods_count() == 9); /* 0-clash, a-text, b-files, c-signs, aa-after, d-code, e-needs, f-other, g-ours (not _off) */
+        CHECK(port_mods_by_id("f-other") != NULL && port_mods_by_id("f-other")->other_game && !port_mods_by_id("f-other")->applied);
+        CHECK(port_mods_by_id("g-ours") != NULL && !port_mods_by_id("g-ours")->other_game && port_mods_by_id("g-ours")->applied);
+        CHECK(strcmp(port_mods_get(3)->id, "c-signs") == 0 && strcmp(port_mods_get(4)->id, "aa-after") == 0);
+        CHECK(port_mods_by_id("aa-after") != NULL && port_mods_by_id("aa-after")->applied);
+        CHECK(port_mods_by_id("e-needs") != NULL && port_mods_by_id("e-needs")->on && !port_mods_by_id("e-needs")->applied &&
+              strcmp(port_mods_by_id("e-needs")->missing, "zz-gone") == 0);
         CHECK(coded != NULL && !coded->on && !coded->applied && coded->has_plugin && coded->api == 1);
         CHECK(coded != NULL && strcmp(coded->name, "Coded") == 0 && strcmp(coded->version, "2.1") == 0);
         CHECK(coded != NULL && coded->setting_count == 2 && coded->settings[0].value == 1 &&
@@ -390,7 +444,7 @@ static void test_disc(const char *base) {
     /* overlaps: 0-clash loses a file to b-files and a message to a-text; d-code is off, so its message 0 is none */
     {
         PortModOverlap o[8];
-        int n = port_mods_overlaps("0-clash", o, 8), i;
+        int n = port_mods_overlaps("0-clash", o, 8);
         int files_lost = 0, texts_lost = 0;
 
         CHECK(n == 2);

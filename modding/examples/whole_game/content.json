@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "items": {"ember": {"like": 47, "name": "Last Ember", "text": "It is warm still, and it is the only thing down here that is."}},
+  "creatures": {"keeper": {"like": 107, "thinks": true}}
+}

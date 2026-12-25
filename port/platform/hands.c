@@ -19,6 +19,8 @@
 #include "port/platform.h"
 #include "port/settings.h"
 
+#define HANDS_LINE 2048 /* (hands_format: ten values, each a name of a mod's at most) */
+
 PortHandsOptions port_hands = {0, 0, 1, 1.0f, PORT_HANDS_BOTTOM_LEFT, PORT_HANDS_LAYOUT_CROSS, PORT_HANDS_CARDS_TALL};
 const char *const port_hands_corner_names[PORT_HANDS_CORNER_COUNT] = {
     [PORT_HANDS_BOTTOM_LEFT] = "bottom left",
@@ -215,7 +217,7 @@ static void folder(char *out, size_t size) {
 }
 
 static int write_hands(const char *name) {
-    char dir[1024], path[1200], temp[1300], line[256];
+    char dir[1024], path[1200], temp[1300], line[HANDS_LINE];
     FILE *file;
     int ok;
 
@@ -243,7 +245,7 @@ static int write_hands(const char *name) {
 /* The hands from the file in `sub` (hands, or weapon_sets: the mod this one replaces); 0, and the hands left
    alone, when it is not there or not one. Nothing is made to read. */
 static int read_file(const char *sub, const char *name) {
-    char path[1200], line[256];
+    char path[1200], line[HANDS_LINE];
     FILE *file;
     int ok;
 
@@ -265,7 +267,7 @@ static int read_hands(const char *name) {
 }
 
 static void start(void) {
-    char line[256];
+    char line[HANDS_LINE];
 
     if (started) {
         return;

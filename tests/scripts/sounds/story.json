@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "events": [
+    {"when": "game_begun", "do": [{"do": "warp", "map": 0}]},
+    {"when": "map_entered", "map": 0, "do": [
+      {"do": "play", "file": "bell.ogg"}, {"do": "wait", "seconds": 4}, {"do": "mark", "name": "calm"}]}],
+  "music": [{"map": 0, "if": [{"is": "marked", "name": "calm", "not": true}], "file": "music/hum.wav", "fade": 0.25}]
+}

@@ -24,6 +24,10 @@ void port_cheat_request(int cheats);
 void port_cheat_set_spell_level(int level);
 int port_cheat_spell_level(void);
 
+/* Things handed to the player once, the first moment in play (--give): "my-mod/axe,23*5,+my-mod/helm": mods' items by
+   name (port/content.h), the game's own by number, how many, + to hold or wear it at once. Kept, not copied. */
+void port_cheat_give(const char *list);
+
 /* The last thing the cheats did or why they waited, for the overlay */
 const char *port_cheat_message(void);
 
@@ -33,6 +37,8 @@ int port_cheat_take(void);
 /* The cheats asked for, left as they are */
 int port_cheat_pending(void);
 void port_cheat_set_message(const char *text);
+/* --give's list, NULL: none (or already given) */
+const char *port_cheat_gifts(void);
 
 #ifdef __cplusplus
 }

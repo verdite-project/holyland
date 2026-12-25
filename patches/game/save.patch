@@ -157,10 +157,17 @@ index 2cc1a97e562d71a6ad1ad96c98fffa4e393db04f..1f8d850cd02783e45f5c76072c063c65
  /* Starts the memory card library and clears both task records. Returns -1 when the library does not start. */
  s32 SaveCard_Init(void);
 diff --git a/src/game/save/save_state.c b/src/game/save/save_state.c
-index 00e03a400f8d732528b8f3699a51eb9cf2e5d7cb..f952145c60302b0d29f2228f0191b749ef5ae188 100644
+index 00e03a400f8d732528b8f3699a51eb9cf2e5d7cb..5bab1b479c0fed1f60bf5170822bdc1706d40b4e 100644
 --- a/src/game/save/save_state.c
 +++ b/src/game/save/save_state.c
-@@ -9,14 +9,6 @@
+@@ -3,20 +3,13 @@
+ #include "map/map.h"
+ #include "entity/entity.h"
+ #include "player/player.h"
++#include "item/item.h"
+ 
+ /* 0x349680 the options; Game_SetDefaultOptions sets their defaults, the code names single bytes of them:
+    [0] stereo (1) or mono, [1] music_volume, [2] sfx_volume, [3] a level the options screen draws as a third bar
     but has no line for, [5] head_bob_option, [6] rumble_option, [7] the picture option of a menu screen,
     [8] menu_backdrop_option (0 to 2), [9] hud_option, [0xA] brightness_option */
  u8 game_options[0x10] = { 0 };
@@ -175,7 +182,7 @@ index 00e03a400f8d732528b8f3699a51eb9cf2e5d7cb..f952145c60302b0d29f2228f0191b749
  
  /* 0x349690 a 0x80-by-0x40 byte grid the map scripts, NPCs and set-ups record their state in: one row of 0x40
     per map number, byte 0 of a row counting the visits. The single bytes the code names, each set by its
-@@ -36,24 +28,12 @@ asm(".globl music_volume\nmusic_volume = game_options + 1\n"
+@@ -36,24 +29,12 @@ asm(".globl music_volume\nmusic_volume = game_options + 1\n"
     - dark_sorcerer_fight_started (map 110 [0xC]): set when the player comes through the door to the Dark
       Sorcerer, which wakes him */
  u8 map_script_flags[0x2000] = { 0 };
@@ -200,7 +207,7 @@ index 00e03a400f8d732528b8f3699a51eb9cf2e5d7cb..f952145c60302b0d29f2228f0191b749
  
  /* 0x34B6D0 the state a group of entities shares (EntityController.entity_group_index picks one) */
  EntityGroupRecord entity_group_state[0x32] = { { 0 } };
-@@ -67,7 +47,6 @@ u8 recollection_pages[50] = { 0 };
+@@ -67,7 +48,6 @@ u8 recollection_pages[50] = { 0 };
  /* 0x34C518 0x400 bytes of story values a save keeps whole (block 15 of the script variables); the f32
     map_record_height at +0xC is a record's height */
  u8 story_values[0x400] = { 0 };
@@ -208,7 +215,20 @@ index 00e03a400f8d732528b8f3699a51eb9cf2e5d7cb..f952145c60302b0d29f2228f0191b749
  
  /* 0x34C918 a bit per map tag: the maps visited (Game_IsMapVisited, Game_MarkMapVisited) */
  u8 map_visited_flags[0x10] = { 0 };
-@@ -114,4 +93,3 @@ DefinitionByteSet trade_stock_5 = { { 0 } };
+@@ -97,10 +77,10 @@ u16 spell_experience[6][5] = { { 0 } };
+ u8 spell_levels[6][5] = { { 0 } };
+ 
+ /* 0x3679A0 what has been gained per weapon, a LevelRecord each */
+-LevelRecord weapon_level_records[70] = { { 0 } };
++LevelRecord weapon_level_records[ITEM_WEAPON_ROOM] = { { 0 } };
+ 
+ /* 0x3682F0 what has been gained per worn item, a LevelRecord each */
+-LevelRecord worn_item_level_records[160] = { { 0 } };
++LevelRecord worn_item_level_records[ITEM_WORN_ROOM] = { { 0 } };
+ 
+ /* 0x369830 how many of each item the player has, one byte per item definition */
+ DefinitionByteSet item_counts = { { 0 } };
+@@ -114,4 +94,3 @@ DefinitionByteSet trade_stock_5 = { { 0 } };
  
  /* 0x36A130 the save image; the play time save_play_time is at +8 */
  u8 save_image[0x20000] = { 0 };

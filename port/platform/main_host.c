@@ -192,6 +192,11 @@
        --mods DIR        the folder of mods: replacement game files and text, one folder each (by default
                          mods in the data folder; port/include/port/mods.h); "none": no mods. A run with
                          --headless or --input has none unless --mods names a folder (or KF4_READ_SETTINGS=1)
+       --map-export MAP:DIR
+                         write the map editor's files of a map (99:DIR), of which maps there are (list:DIR) or of
+                         a kind of creature (creature12:DIR) into the folder, and exit: the game's data, not to be shared
+       --check-maps      make the mods' maps, say what is wrong with them, and exit: 1 when one was left out
+       --verdot-watch    once a second, look for mods' scripts changed on disk, and reload them (Verdot's Play Here)
        --record-input F  write what the pad and keyboard send as a pad script, to replay with --input
                          with the turns mouse look, the run key and twin-stick give the game (the
                          sound follows the game's clock); replay from the same start: --clock,
@@ -206,10 +211,16 @@
        --quick-load [VBLANK:]SLOT|FILE,...
                          load a quick save on the title screen, or in play once the run reaches VBLANK;
                          several, in vblank order, are loaded one after another
+       --give [+]ITEM[*COUNT],...
+                         once in play, the player is given these (port/cheats.h): items by number, mods' by
+                         "<mod>/<name>"; + puts it in hand or on
        --teleport [VBLANK:]MAP[:PLACE]
                          once in play (from VBLANK), put the player in that map at its PLACE-th place
                          (0, the map's start, when left out; VBLANK:MAP:PLACE with a vblank), keeping
                          the game's progress, as the menu's Cheats > Teleport does (port/platform/teleport.c)
+       --teleport MAP@X,Y,Z[,HEADING]
+                         start a new game there at once, with no title or opening: on the floor under that
+                         point of the map (the map file's units, radians)
        --gs-capture-at VBLANK[:N],...
                          write a GS frame capture of N vblanks (2 when left out) from these vblanks,
                          for kf4-gsreplay (port/debug/gs_capture.c; F9 does the same)
@@ -234,6 +245,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "port/verdot.h"
 #include "port/antialias.h"
 #include "port/screen_shader.h"
 #include "port/automap.h"
@@ -250,6 +262,8 @@
 #include "port/play_priority.h"
 #include "port/thread_name.h"
 #include "port/version.h"
+#include "port/map_export.h"
+#include "port/mod_title.h"
 #include "port/mods.h"
 #include "port/mod_api.h"
 #include "port/frame_profiler.h"
@@ -339,12 +353,12 @@ static void usage(const char *program) {
             "usage: %s --disc <image.iso|image.chd|folder> [--fast] [--door-speed N] [--game-speed N] [--frames N] [--input FILE] [--log FILE|-]\n"
             "          [--clock YYYY-MM-DDTHH:MM:SS] [--headless] [--no-gs] [--ps2-scanout] [--host-dir DIR]\n"
             "          [--dump-frames N,N,...] [--dump-dir DIR] [--stats]\n"
-            "          [--audio-dump FILE] [--no-audio] [--saves DIR|none] [--import-card FILE] [--mods DIR|none]\n"
+            "          [--audio-dump FILE] [--no-audio] [--saves DIR|none] [--import-card FILE] [--mods DIR|none] [--map-export MAP|list:DIR] [--check-maps] [--verdot-watch]\n"
             "          [--record-input FILE] [--state-save-at VBLANK[:SLOT|:FILE],...]\n"
             "          [--state-load [VBLANK:]SLOT|FILE] [--quick-save-at VBLANK[:SLOT|:FILE],...]\n"
             "          [--quick-load [VBLANK:]SLOT|FILE,...] [--widescreen[=SHAPE]] [--widescreen-hud-centred] [--fov N]\n"
             "          [--gs-capture-at VBLANK[:N],...] [--profile-at VBLANK:SECONDS:FILE] [--flash-recorder off|on|SECONDS[,HEIGHT]] [--myus-necklace] [--no-hit-jolt] [--auto-loot-gold] [--extended-stats] [--automap] [--automap-cheats] [--hands] [--show-fps] [--invincible] [--cinematic-camera] [--enemies-ignore] [--cheats LIST] [--fpu-round zero|nearest]\n"
-            "          [--teleport [VBLANK:]MAP[:PLACE]] [--renderer scene|pc|gs]\n"
+            "          [--give [+]ITEM[*COUNT],...] [--teleport [VBLANK:]MAP[:PLACE]|MAP@X,Y,Z[,HEADING]] [--renderer scene|pc|gs]\n"
             "          [--presenter vulkan|sdl] [--native-scale auto|1-4] [--native-widescreen] [--no-native-widescreen]\n"
             "          [--antialias off|fxaa|smaa|smaa_t2x] [--flicker-filter]\n"
             "          [--screen-shader off|scanlines|crt|crt_curved|crt_hyllian|retro]\n"
@@ -375,6 +389,8 @@ static void parse_clock(const char *text) {
 
 static const char *gs_capture_at; /* --gs-capture-at (port/debug/gs_capture.c) */
 static const char *import_card;   /* --import-card: a memory card image whose saves are copied in (port/platform/card_import.c) */
+static int check_maps;            /* --check-maps: the mods' maps are made, then the program ends */
+static const char *map_export;    /* --map-export: the map editor's files are written instead of playing (port/map_export.h) */
 
 /* --flash-recorder off|on|SECONDS[,HEIGHT] */
 static int parse_flash_recorder(const char *value) {
@@ -525,6 +541,14 @@ static void parse_options(int argc, char **argv) {
         if (strcmp(option, "--native-widescreen") == 0 || strcmp(option, "--no-native-widescreen") == 0) {
             port_options.native_widescreen = strcmp(option, "--native-widescreen") == 0;
             port_options.native_widescreen_forced = 1;
+            continue;
+        }
+        if (strcmp(option, "--check-maps") == 0) {
+            check_maps = 1;
+            continue;
+        }
+        if (strcmp(option, "--verdot-watch") == 0) {
+            port_verdot_watch_scripts();
             continue;
         }
         if (strcmp(option, "--invincible") == 0) {
@@ -868,6 +892,8 @@ static void parse_options(int argc, char **argv) {
             port_options.saves = value;
         } else if (strcmp(option, "--import-card") == 0) {
             import_card = value;
+        } else if (strcmp(option, "--map-export") == 0) {
+            map_export = value;
         } else if (strcmp(option, "--mods") == 0) {
             port_options.mods = value;
         } else if (strcmp(option, "--controls") == 0) {
@@ -887,6 +913,8 @@ static void parse_options(int argc, char **argv) {
             if (!parse_cheats(value)) {
                 usage(argv[0]);
             }
+        } else if (strcmp(option, "--give") == 0) {
+            port_cheat_give(value);
         } else if (strcmp(option, "--teleport") == 0) {
             port_options.teleport = value;
         } else if (strcmp(option, "--gs-capture-at") == 0) {
@@ -1297,9 +1325,22 @@ int main(int argc, char **argv) {
                                           ? port_options.language
                                           : system_language());
     port_disc_fixes_apply(); /* another release's data made the USA release's where it is not language */
+    if (map_export != NULL) {
+        exit(port_map_export(map_export) ? 0 : 1);
+    }
+    if (check_maps) {
+        port_mods_turn_all_on(port_options.mods);
+    }
     port_mods_open(port_options.mods); /* replacement files and text, read in place of the disc's */
+    port_mod_title_open();
+    if (check_maps) {
+        exit(port_mods_map_problems() != 0);
+    }
     port_state_take_build_id(); /* (before the plugins' hooks change the game's code: port/include/port/savestate.h) */
     port_mod_plugins_load(); /* the mods' plugins (port/include/port/mod_api.h) */
+    if (port_verdot_start()) { /* the mods' scripts (port/include/port/verdot.h) */
+        atexit(port_verdot_stop);
+    }
     open_save_folder();
     port_kernel_init();
     port_dmac_start();

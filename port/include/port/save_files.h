@@ -12,14 +12,20 @@
 
    The file, every header number little-endian (written byte by byte, never as a C struct):
      0   "KF4SAVE\0"
-     8   u32 format version (1)
+     8   u32 format version: 1, or 2 when the data is more than PORT_SAVE_DATA_MAX (which only a build that knows
+         version 2 reads)
      12  u32 header size (40): what follows the header is the record, then the data
      16  u32 the record's size (0x180)
-     20  u32 the data's size (the save image's first word; at most PORT_SAVE_DATA_MAX)
+     20  u32 the data's size: the save image's (its first word), and the mod section's when there is one
      24  u32 0
      28  u32 0
      32  u64 FNV-1a hash of the record and the data
-     40  the record, then the data, as the game's memory holds them
+     40  the record, then the image, as the game's memory holds them, then what mods added to the save (the mod
+         section: port/mod_save.h), only when there is any: a build without mods, or an older one, reads the image and
+         leaves the rest
+
+   The first time a save with a mod section is to replace one without, that one is copied to before-mods/ in the save
+   folder, under its name (save1.kf4save, save1-2.kf4save ...; none there is ever replaced), and only then replaced.
 
    A write never harms the save it replaces: the new file is written beside it (saveN.kf4save.tmp) and
    flushed to the disk, the old one becomes saveN.kf4save.bak, then the new one takes its name. A crash
@@ -39,6 +45,7 @@ extern "C" {
 #define PORT_SAVE_COUNT 3
 #define PORT_SAVE_RECORD_SIZE 0x180u
 #define PORT_SAVE_DATA_MAX 0x20000u
+#define PORT_SAVE_MODS_MAX 0x1000000u /* 16 MB */
 
 typedef enum {
     PORT_SAVE_EMPTY,   /* no file */
@@ -61,13 +68,15 @@ const char *port_saves_folder(void);
 PortSaveState port_save_record(int index, uint8_t record[PORT_SAVE_RECORD_SIZE]);
 
 /* Reads save `index`: its record and its data (at most `capacity` bytes go to `data`; *size is the
-   data's whole size). Returns PORT_SAVE_OK, or why not. */
+   image's whole size). mods, unless NULL: its mod section, malloc'd (free it), NULL when it has none, and its size.
+   Returns PORT_SAVE_OK, or why not. */
 PortSaveState port_save_read(int index, uint8_t record[PORT_SAVE_RECORD_SIZE], uint8_t *data, size_t capacity,
-                             size_t *size);
+                             size_t *size, uint8_t **mods, size_t *mods_size);
 
-/* Writes save `index` from the record and `size` bytes of data. Returns 1 when the new save is on the
+/* Writes save `index` from the record, `size` bytes of image and the mod section (mods_size 0: none). Returns 1 when the new save is on the
    disk under its name, 0 when not (the save it replaces, if any, is then as it was). */
-int port_save_write(int index, const uint8_t record[PORT_SAVE_RECORD_SIZE], const uint8_t *data, size_t size);
+int port_save_write(int index, const uint8_t record[PORT_SAVE_RECORD_SIZE], const uint8_t *data, size_t size,
+                    const uint8_t *mods, size_t mods_size);
 
 /* The last thing a read or write did, for the log and the overlay */
 const char *port_saves_message(void);

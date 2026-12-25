@@ -7,3 +7,6 @@
 	# (CMake writes Holyland's patches into Granite's source at every configure: cmake/granite_*.cmake. Those edits
 	# are not commits; git still shows the submodule moved to another commit.)
 	ignore = dirty
+[submodule "third_party/verdot"]
+	path = third_party/verdot
+	url = https://github.com/verdite-project/verdot.git

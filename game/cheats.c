@@ -16,9 +16,12 @@
      cap (the crystals and fruits). */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "common.h"
 #include "item/item.h"
+#include "content.h"
+#include "port/content.h"
 #include "core/game.h"
 #include "map/map.h"
 #include "player/player.h"
@@ -40,6 +43,8 @@ extern GameDefinition item_name_defs[];
 
 void Player_RecomputeStats(void);
 void Player_PickChargingMagic(void);
+void Player_LoadArmModels(void);
+int File_IsLocked(void);
 const char *Quick_WhyNotInPlay(void);
 
 /* An item the menus never list (LevelDef.state bit 1) */
@@ -67,8 +72,8 @@ static int learn_spells(void) {
 static int add_equipment(void) {
     int item, added = 0;
 
-    for (item = ITEM_WEAPON_FIRST; item < ITEM_COUNT; item++) {
-        if (!unlisted(item) && item_counts[item] == 0) {
+    for (item = ITEM_WEAPON_FIRST; item < Item_Limit(); item++) {
+        if (Item_IsEquipment(item) && !unlisted(item) && item_counts[item] == 0) {
             item_counts[item] = 1;
             added++;
         }
@@ -79,11 +84,11 @@ static int add_equipment(void) {
 static int add_items(void) {
     int item, added = 0;
 
-    for (item = 1; item < ITEM_WEAPON_FIRST; item++) {
+    for (item = 1; item < Item_Limit(); item++) {
         const ItemCommonDef *def = &item_common_defs[item];
         int most = (def->flags >> 1) & 1 ? 1 : 99;
 
-        if (def->type == ITEM_KEY_TYPE || unlisted(item)) {
+        if (Item_IsEquipment(item) || def->type == ITEM_KEY_TYPE || unlisted(item)) {
             continue;
         }
         if (item_counts[item] < most) {
@@ -138,6 +143,54 @@ static void test_ailments(void) {
     }
 }
 
+static void hold_or_wear(int item) {
+    if (Item_IsWeapon(item)) {
+        player_state.weapon = ITEM_WEAPON_INDEX(item);
+    } else if (Item_IsWorn(item)) {
+        player_state.equipment[Item_Kind(item) - ITEM_KIND_SHIELD] = ITEM_WORN_INDEX(item);
+    }
+    Player_RecomputeStats();
+    Player_LoadArmModels();
+}
+
+/* One of --give's: "+my-mod/axe*2" */
+static void give(const char *gift) {
+    char name[128];
+    int item, worn = *gift == '+';
+    size_t length = strcspn(gift + worn, "*,");
+    long count = gift[worn + length] == '*' ? strtol(gift + worn + length + 1, NULL, 10) : 1;
+
+    snprintf(name, sizeof(name), "%.*s", (int)length, gift + worn);
+    item = port_content_item_number(name);
+    if (item <= 0) {
+        port_event("give: there is no item \"%s\"", name);
+        return;
+    }
+    if (Item_IsEquipment(item) || count < 1) {
+        count = 1;
+    }
+    item_counts[item] = (u8)(count < 99 ? count : 99);
+    if (worn) {
+        hold_or_wear(item);
+    }
+    port_event("give: %s is item %d, %d carried%s", name, item, item_counts[item], worn ? ", in use" : "");
+}
+
+static void give_gifts(void) {
+    static int given;
+    const char *gift = port_cheat_gifts();
+
+    if (given || gift == NULL || Quick_WhyNotInPlay() != NULL || File_IsLocked()) {
+        return;
+    }
+    given = 1;
+    while (gift != NULL) {
+        give(gift);
+        gift = strchr(gift, ',');
+        gift = gift != NULL ? gift + 1 : NULL;
+    }
+}
+
 static void trim_spaces(char *text) {
     size_t n = strlen(text);
 
@@ -171,6 +224,7 @@ void Cheat_Poll(void) {
     size_t at = 0;
 
     test_ailments();
+    give_gifts();
     if (port_cheat_pending() == 0) {
         return;
     }

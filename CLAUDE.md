@@ -98,6 +98,8 @@ Test scripts in `tools/` (see `tools/README.md`): `boot_test.py`, `frame_test.py
   the first-start setup in the same window (`setup_pages.cpp`, shown once per `SETUP_VERSION`; `KF4_SETUP=1` forces it),
   drawn by the Vulkan presenter (`port/platform/present_vk_ui.cpp`): `docs/port/PLAYER_UI.md`, with the plan to
   retire ImGui. The launcher's window uses the same RmlUi code on SDL's renderer (`launcher/window.h`).
+- `port/map_file/`: a map's file (`NNN.map`) taken apart, mods' changes to it (`maps/NNN.json`), and the export for the map
+  editor, Verdot: a repository of its own, the submodule `third_party/verdot`.
 - `port/overlay/`: what ImGui still draws over the game (the automap's views, the extended stats), the settings file
   (`settings.c`); the developers' ImGui window (Shift+F1) was removed on 2026-11-24 (teleport is in Cheats).
 - `launcher/`: **Holyland**, the launcher players get (its own CMake project, `cd launcher && cmake --preset

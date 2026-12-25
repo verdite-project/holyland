@@ -13,6 +13,7 @@
 #include "core/game.h"
 #include "map/map.h"
 #include "item/item.h"
+#include "content.h"
 #include "player/player.h"
 #include "entity/entity.h"
 #include "effect/effect.h"
@@ -31,8 +32,8 @@ extern int current_map_slot;
 extern const PlayerLevelStep player_level_steps[];
 extern u8 spell_levels[6][5];
 extern u16 spell_experience[6][5];
-extern LevelRecord weapon_level_records[70];
-extern LevelRecord worn_item_level_records[160];
+extern LevelRecord weapon_level_records[ITEM_WEAPON_ROOM];
+extern LevelRecord worn_item_level_records[ITEM_WORN_ROOM];
 extern GameDefinition item_name_defs[];
 extern PlayerItemDef weapon_defs[];
 extern LevelRecordDef worn_defs[];
@@ -59,14 +60,14 @@ extern SpritePacket *main_parts, *status_parts, *equip_parts, *item_parts, *reco
 
 static void item_name(int item, char *out, size_t size) {
     out[0] = 0;
-    if (item >= 0 && item < ITEM_COUNT) {
+    if (item >= 0 && item < Item_Limit()) {
         port_game_text((const u16 *)&item_name_defs[item], 0x30 / 2, out, size);
     }
 }
 
 static void spell_name(int id, char *out, size_t size) {
     out[0] = 0;
-    if (id > 0 && id < 0x100) {
+    if (id > 0 && id < FX_TABLE_ROOM) {
         port_game_text((const u16 *)&fx_table[id], 0x34 / 2, out, size);
     }
 }
@@ -411,8 +412,8 @@ int port_stats_sample(PortStatsSnapshot *out) {
     out->damage_to_mp = p->damage_to_mp_percent;
     out->drain_curse = p->worn_drain_active != 0;
     /* Attack_HitPlayer */
-    out->fire_taken_percent = (u8)(p->equipment[EQUIP_SHIELD] - 1) <= 1 ? 120 : 100;
-    if ((u8)(p->equipment[EQUIP_BOOT] - 0x6A) <= 1) {
+    out->fire_taken_percent = (u16)(p->equipment[EQUIP_SHIELD] - 1) <= 1 ? 120 : 100;
+    if ((u16)(p->equipment[EQUIP_BOOT] - 0x6A) <= 1) {
         out->fire_taken_percent += 20;
     }
 
@@ -757,8 +758,8 @@ static void describe_carried(PortStatsMenu *m, int item) {
             /* the menu does not use them (Menu_UpdateUseItem); a weapon shoots while there is one of its
                PlayerItemDef.ammo_item_index (Player_UpdateActions) */
             name[0] = 0;
-            for (i = 0; i < ITEM_WORN_FIRST - ITEM_WEAPON_FIRST; i++) {
-                if (weapon_defs[i].ammo_item_index == item && shooters++ == 0) {
+            for (i = 0; i < Item_Limit() - ITEM_WEAPON_FIRST; i++) {
+                if (Item_IsWeapon(ITEM_WEAPON_FIRST + i) && weapon_defs[i].ammo_item_index == item && shooters++ == 0) {
                     item_name(ITEM_WEAPON_FIRST + i, name, sizeof(name));
                 }
             }
@@ -895,7 +896,7 @@ static void describe_equipment(PortStatsMenu *m, int item) {
 
     bonuses = &scratch;
     bonuses->effect_count = 0;
-    if (item >= ITEM_WORN_FIRST) {
+    if (Item_IsWorn(item)) {
         int index = ITEM_WORN_INDEX(item);
 
         if (item == ITEM_SHIELD_NONE || item == ITEM_HELM_NONE || item == ITEM_ARMOR_NONE || item == ITEM_GAUNTLET_NONE ||
@@ -903,7 +904,7 @@ static void describe_equipment(PortStatsMenu *m, int item) {
             return;
         }
         record = &worn_item_level_records[index];
-        wears = item < ITEM_RING_NONE; /* Attack_WearArmorFromHit: shield, helm, armour, gloves, boots */
+        wears = Item_Kind(item) < ITEM_KIND_RING; /* Attack_WearArmorFromHit: shield, helm, armour, gloves, boots */
         for (i = 0; i < 6; i++) {
             int rate = worn_defs[index].worn_ailment_defence[i];
 
@@ -1033,9 +1034,9 @@ static void sample_menu(PortStatsMenu *m) {
     } else if (menu_screen == PORT_STATS_MENU_STATUS) {
         ailment_icons(m, status_parts, status_part_count);
     }
-    if (cursor != NULL && cursor->item_number >= 0 && cursor->item_number < ITEM_COUNT) {
+    if (cursor != NULL && cursor->item_number >= 0 && cursor->item_number < Item_Limit()) {
         m->item = cursor->item_number;
-        if (m->item < ITEM_WEAPON_FIRST) {
+        if (!Item_IsEquipment(m->item)) {
             describe_carried(m, m->item);
         } else {
             describe_equipment(m, m->item);

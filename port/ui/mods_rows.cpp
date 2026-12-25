@@ -136,9 +136,9 @@ std::string name_of(const char *id) {
     return mod != nullptr ? mod->name : id;
 }
 
-// "3 files (msg/m0034.tm2 and 2 more)", "12 messages or names", or both joined with "and"
+// "3 files (msg/m0034.tm2 and 2 more)", "12 messages or names", "2 fields of the game's items", joined with "and"
 std::string overlap_parts(const PortModOverlap &o) {
-    std::string files, texts;
+    std::string files, texts, fields;
     if (o.files == 1) {
         files = port_own_format("1 file (%s)", o.example);
     } else if (o.files > 1) {
@@ -147,8 +147,15 @@ std::string overlap_parts(const PortModOverlap &o) {
     if (o.texts > 0) {
         texts = o.texts == 1 ? port_own_text("1 message or name") : port_own_format("%d messages or names", o.texts);
     }
-    return files.empty() || texts.empty() ? files + texts
-                                          : port_own_format("%s and %s", files.c_str(), texts.c_str());
+    if (o.item_fields > 0) {
+        fields = o.item_fields == 1 ? port_own_text("1 field of the game's items")
+                                    : port_own_format("%d fields of the game's items", o.item_fields);
+    }
+    std::string out;
+    for (const std::string *part : {&files, &texts, &fields}) {
+        out = out.empty() || part->empty() ? out + *part : port_own_format("%s and %s", out.c_str(), part->c_str());
+    }
+    return out;
 }
 
 // The game files and text this mod changes that other mods change too (port_mods_overlaps), and whose are used
@@ -197,9 +204,9 @@ std::string version_by(const char *version, const char *author) {
 std::string about(const PortMod *mod) {
     std::string text = mod->description;
     add_line(text, version_by(mod->version, mod->author));
-    if (mod->has_plugin) {
+    if (mod->has_plugin || mod->has_scripts) {
         add_line(text, code_warning);
-        if (!mod->plugin[0]) {
+        if (mod->has_plugin && !mod->plugin[0]) {
             add_line(text, "Its code isn't available for this system, so only its files and text are used.");
         }
     }
@@ -208,6 +215,13 @@ std::string about(const PortMod *mod) {
         keys += (keys.empty() ? "" : ", ") + std::string(mod->keys[k].label);
     }
     add_line(text, keys.empty() ? keys : port_own_format("Keys: %s.", keys.c_str()));
+    if (mod->other_game) {
+        add_line(text, "This mod is for another game.");
+    }
+    if (mod->on && mod->missing[0] != 0) {
+        const PortMod *needed = port_mods_by_id(mod->missing);
+        text += "\n" + port_own_format("It needs %s, which is not on.", needed != nullptr ? needed->name : mod->missing);
+    }
     text += overlapping(mod);
     text += shared_hooks(mod);
     return text;
@@ -220,6 +234,12 @@ const char *standing(const PortMod *mod) {
     }
     if (mod->update_waiting) {
         return "Updates on restart";
+    }
+    if (mod->other_game) {
+        return "For another game";
+    }
+    if (mod->on && mod->missing[0] != 0) {
+        return "Needs another mod"; // (its page says which)
     }
     if (mod->on != mod->applied) {
         return mod->on ? "On after restart" : "Off after restart";
@@ -244,7 +264,7 @@ std::string size_text(long long bytes) {
 std::string package_about(const PortModPackage &p) {
     std::string text = p.description;
     add_line(text, version_by(p.version, p.author));
-    if (p.has_plugin) {
+    if (p.has_plugin || p.has_scripts) {
         add_line(text, code_warning);
     }
     add_line(text, port_own_format("Size: %s.", size_text(p.bytes).c_str()));
@@ -299,7 +319,7 @@ const char *note_at(size_t n) {
     case Part::mod_entry:
         return slots[n].mod == state.installed_mod ? state.message.c_str() : "";
     case Part::mod_on:
-        if (mod != nullptr && mod->on != mod->applied) {
+        if (mod != nullptr && mod->on != mod->applied && mod->missing[0] == 0 && !mod->other_game) {
             return mod->on ? "Restart Holyland to turn it on." : "Restart Holyland to turn it off.";
         }
         return "";
@@ -826,7 +846,7 @@ std::string waiting_changes() {
     std::string changes;
     for (int m = 0; m < port_mods_count(); m++) {
         const PortMod *mod = port_mods_get(m);
-        if (mod->on != mod->applied || mod->removed || mod->update_waiting) {
+        if ((mod->on != mod->applied && mod->missing[0] == 0 && !mod->other_game) || mod->removed || mod->update_waiting) {
             changes += std::string(mod->id) + " " + standing(mod) + "\n";
         }
     }

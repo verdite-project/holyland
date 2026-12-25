@@ -1,0 +1,12 @@
+{
+  "id": "errand",
+  "name": "The Old Man's Errand",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of a script: the old man of the Village Ruins asks for monsters to be killed, counts them and pays. Off, he is as he was.",
+  "game": "holyland",
+  "script": "scripts/main.gd",
+  "settings": [
+    {"key": "wanted", "label": "Monsters to kill", "type": "number", "min": 1, "max": 20, "default": 3}
+  ]
+}

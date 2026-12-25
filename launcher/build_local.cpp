@@ -1,6 +1,7 @@
 // The desktop systems' build (build_strategy.h): the release's source configured with CMake and built with
 // Ninja, with the tools the release ships, as the developers' release preset builds it (CMakePresets.json
 // "release": LTO, no frame pointers), then the game's files kept and the rest removed.
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <system_error>
@@ -48,30 +49,44 @@ std::string run_step(const Platform &platform, const ProcessSpec &spec, BuildPro
     return {};
 }
 
-// The game's Vulkan layers (the game's CMakeLists.txt: vk_layers/ beside kf4, port/gs/pc/pcr_sync2.h), copied into
-// the same folder beside the kept program; "" when it worked or the build made none, else why not
-std::string keep_vulkan_layers(const fs::path &obj, const fs::path &build_dir) {
-    const fs::path layers = obj / "vk_layers";
+// A folder the game's build puts beside kf4 (the game's CMakeLists.txt: vk_layers/, its Vulkan layers; verdot/, the
+// API mods' scripts are written against), copied whole into the same folder beside the kept program; "" when it
+// worked or the build made none, else why not
+std::string keep_folder(const fs::path &obj, const fs::path &build_dir, const char *name) {
+    const fs::path made = obj / name;
     std::error_code error;
-    if (!fs::is_directory(layers, error))
+    if (!fs::is_directory(made, error))
         return {};
-    const fs::path kept = build_dir / "vk_layers";
+    const fs::path kept = build_dir / name;
     fs::create_directories(kept, error);
     if (error)
         return std::string(OWN_WORD("The build folder could not be made.")) + "\n" + kept.u8string() + ": " +
                error.message();
-    for (fs::directory_iterator it(layers, error), end; !error && it != end; it.increment(error)) {
-        if (!it->is_regular_file(error))
-            continue;
-        fs::copy_file(it->path(), kept / it->path().filename(), fs::copy_options::overwrite_existing, error);
+    for (fs::recursive_directory_iterator it(made, error), end; !error && it != end; it.increment(error)) {
+        const fs::path to = kept / fs::relative(it->path(), made, error);
+        if (!error && it->is_directory(error))
+            fs::create_directories(to, error);
+        else if (!error && it->is_regular_file(error))
+            fs::copy_file(it->path(), to, fs::copy_options::overwrite_existing, error);
         if (error)
             return std::string(OWN_WORD("A file of the game could not be copied.")) + "\n" + it->path().u8string() +
                        ": " + error.message();
     }
     if (error)
-        return std::string(OWN_WORD("A file of the game could not be copied.")) + "\n" + layers.u8string() + ": " +
+        return std::string(OWN_WORD("A file of the game could not be copied.")) + "\n" + made.u8string() + ": " +
                error.message();
     return {};
+}
+
+// Godot as a library for mods' scripts, when the release has it (the game's CMakeLists.txt: beside kf4)
+fs::path verdot_library(const fs::path &obj) {
+#ifdef _WIN32
+    const fs::path library = obj / "libverdot.dll";
+#else
+    const fs::path library = obj / "libverdot.so";
+#endif
+    std::error_code error;
+    return fs::is_regular_file(library, error) ? library : fs::path();
 }
 
 std::string path_option(const char *name, const fs::path &path) {
@@ -125,6 +140,9 @@ BuildResult LocalCMakeBuild::build(const Platform &platform, const BuildRequest 
     if (keep.empty())
         return {false, OWN_WORD("The build finished but made no game program.")};
     keep.insert(keep.end(), tools->runtime_files.begin(), tools->runtime_files.end());
+    if (const fs::path library = verdot_library(obj);
+        !library.empty() && std::find(keep.begin(), keep.end(), library) == keep.end()) // (Windows': with the DLLs)
+        keep.push_back(library);
     for (const fs::path &file : keep) {
         fs::path copy = request.build_dir / file.filename();
         fs::copy_file(file, copy, fs::copy_options::overwrite_existing, error);
@@ -134,8 +152,10 @@ BuildResult LocalCMakeBuild::build(const Platform &platform, const BuildRequest 
         // a copy of the release's read-only file stays removable (Windows will not delete a read-only one)
         fs::permissions(copy, fs::perms::owner_write, fs::perm_options::add, error);
     }
-    if (std::string failed = keep_vulkan_layers(obj, request.build_dir); !failed.empty())
-        return {false, failed};
+    for (const char *folder : {"vk_layers", "verdot"}) {
+        if (std::string failed = keep_folder(obj, request.build_dir, folder); !failed.empty())
+            return {false, failed};
+    }
     // the objects are big and never used again. An antivirus may still be reading the new program: a few tries, and
     // what is left after them goes at the next start (session.cpp, remove_old_builds)
     std::string left = remove_tree(obj);

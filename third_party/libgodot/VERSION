@@ -1,0 +1,2 @@
+Godot Engine 4.7.2-stable (third_party/verdot/runtime/godot.lock): core/extension/gdextension_interface.gen.h as gdextension_interface.h,
+and core/extension/libgodot.h with its include changed to that name. The interface the game uses to run libverdot.

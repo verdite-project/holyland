@@ -116,6 +116,11 @@ void refused(const std::string &mods) {
     std::string two_folders = package("two.hlmod", {entry("a/mod.json", hello_json), entry("b/mod.json", hello_json)});
     CHECK(port_mod_package_read(two_folders.c_str(), mods.c_str(), &about) == PORT_MOD_PACKAGE_NOT_A_MOD);
 
+    std::string others = package("others.hlmod", {entry("mod.json", R"({"name": "Maid", "game": "zeptar"})")});
+    CHECK(port_mod_package_install(others.c_str(), mods.c_str(), &about) == PORT_MOD_PACKAGE_OTHER_GAME);
+    CHECK(!fs::exists(fs::path(mods) / "others"));
+    std::string ours = package("ours.hlmod", {entry("mod.json", R"({"name": "Ours", "game": "holyland"})")});
+    CHECK(port_mod_package_read(ours.c_str(), mods.c_str(), &about) == PORT_MOD_PACKAGE_OK);
     std::string newer = package("newer.hlmod", {entry("mod.json", R"({"name": "Later", "api": 99})")});
     CHECK(port_mod_package_install(newer.c_str(), mods.c_str(), &about) == PORT_MOD_PACKAGE_NEWER_API);
     CHECK(!fs::exists(fs::path(mods) / "newer"));

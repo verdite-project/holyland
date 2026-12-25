@@ -187,10 +187,17 @@ index 9a588f29bf8faf3a2c193f5c5fa8ebf9c4ad7203..7c9aa87feec6b946fb176acd99967e9f
  
  /* Start handler of the light kind: makes a light of the colour in its source at
 diff --git a/src/game/map_object/map_object.c b/src/game/map_object/map_object.c
-index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac4252f13d092 100644
+index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..72c2c2db81972d587c475e454b046d35748d29fc 100644
 --- a/src/game/map_object/map_object.c
 +++ b/src/game/map_object/map_object.c
-@@ -9,8 +9,8 @@
+@@ -1,4 +1,6 @@
+ #include "map_object/map_object.h"
++#include "port/map_additions.h" /* PC: objects mods add */
++#include "verdot_game.h" /* PC: mods' scripts */
+ #include "collision/collision.h"
+ #include "effect/effect.h"
+ #include "entity/entity.h"
+@@ -9,8 +11,8 @@
  #include "player/player.h"
  #include "gfx/scroll_texture.h"
  #include "model/model.h"
@@ -200,7 +207,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
  float sinf(float);
  float sqrtf(float);
  float atan2f(float, float);
-@@ -51,9 +51,21 @@ void ModelMatrix_Build(ModelInstance *, Vector4 *, Vector4 *, f32 *);
+@@ -51,9 +53,21 @@ void ModelMatrix_Build(ModelInstance *, Vector4 *, Vector4 *, f32 *);
  int Script_Start(int, int);
  void Vector_Copy(void *, void *);
  void Vector_Add(void *, void *, void *);
@@ -223,7 +230,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
  extern MapSlot map_slots[];
  extern Vector4 map_object_glow_colors[4];
  extern u8 item_counts[];
-@@ -71,7 +83,7 @@ extern int current_map_slot;
+@@ -71,7 +85,7 @@ extern int current_map_slot;
  static s32 sway_frame = 0;                      /* 0x4467A0 counts 0 to 59 */
  static s32 next_sound_channel = 0;              /* 0x4467A4 0 to 31, the next of the channels 0x20 to 0x3F */
  s32 map_objects_started[2] = { 0, 0 };         /* the objects of each map have been started */
@@ -232,7 +239,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
  s32 map_object_counts[2] = { 0, 0 };           /* how many objects each map has */
  
  static s32 glow_item_worn;                      /* 0x447078 Myu's Necklace is worn */
-@@ -105,7 +117,7 @@ void MapObject_InitMap(int map) {
+@@ -105,7 +119,7 @@ void MapObject_InitMap(int map) {
      for (; i < count; i++, object++) {
          MAP_OBJECT_BYTES(object)->step = 0;
          if (object->definition->model_index == 0xFFFF) {
@@ -241,7 +248,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
              object->model->update_bone_points = (void (*)(ModelInstance *))MapObject_UpdateNoBonePoints;
          }
          if (object->source->spawn_flags.bytes[2] != 0) {
-@@ -150,6 +162,9 @@ void MapObject_InitMap(int map) {
+@@ -150,6 +164,9 @@ void MapObject_InitMap(int map) {
                  break;
              case 1:
                  object->model->draw = MapObject_DrawModelWithAlpha;
@@ -251,7 +258,16 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                  break;
              default:
                  object->model->draw = NULL;
-@@ -232,7 +247,7 @@ void MapObject_StartMap(int map) {
+@@ -218,7 +235,7 @@ void MapObject_StartMap(int map) {
+         source = object->source;
+         flag = 0;
+         in_use = ((s32)(source->spawn_flags.flags >> 49) ^ 1) & 1;
+-        if (visited) {
++        if (visited && !MapAdditions_IsNew(map, i)) { /* PC: not for an object a mod added since */
+             in_use = Game_GetObjectActive(tag, i);
+             flag = Game_GetObjectState(tag, i);
+             MAP_OBJECT_BITS(object)->bit18 = Game_GetObjectFlag(tag, i, 0);
+@@ -232,7 +249,7 @@ void MapObject_StartMap(int map) {
          if (Game_GetTriggerItem(tag, object->source->spawn_flags.bytes[2])) {
              flag = 1;
          }
@@ -260,7 +276,23 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
          if (in_use) {
              MapObject_Activate(object);
          } else {
-@@ -314,6 +329,10 @@ static inline s32 map_object_count(s32 map) {
+@@ -257,6 +274,7 @@ void MapObject_UnloadMap(int map) {
+         Game_SetObjectFlag(tag, i, 1, MAP_OBJECT_BITS(object)->bit19);
+         MapObject_StopSound(object);
+     }
++    MapAdditions_Remember(map); /* PC */
+     MapObject_ClearMap(map);
+ }
+ 
+@@ -281,6 +299,7 @@ void MapObject_SaveAllFlags(void) {
+                 Game_SetObjectFlag(tag, i, 0, (u8)MAP_OBJECT_BITS(object)->bit18);
+                 Game_SetObjectFlag(tag, i, 1, (u8)MAP_OBJECT_BITS(object)->bit19);
+             }
++            MapAdditions_Remember(map); /* PC */
+         }
+     }
+ }
+@@ -314,6 +333,10 @@ static inline s32 map_object_count(s32 map) {
      return 0;
  }
  
@@ -271,7 +303,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
  /* Updates the map objects of both maps once a frame: remembers where each was,
     runs the step handler of its kind (map_object_step_handlers) and the kind's every-frame
     handler (map_object_update_hooks), works out whether it is in view, and starts or stops
-@@ -339,6 +358,7 @@ void MapObject_UpdateAll(void) {
+@@ -339,6 +362,7 @@ void MapObject_UpdateAll(void) {
      f32 delta_z;
  
      if (suspended_updates[0] & 8) {
@@ -279,7 +311,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
          return;
      }
      period = 60; // match: the divisor is a variable
-@@ -387,6 +407,8 @@ void MapObject_UpdateAll(void) {
+@@ -387,6 +411,8 @@ void MapObject_UpdateAll(void) {
                      }
                  } else if (record->record_flags & 0x4000000) {
                      object->state_flags |= MAP_OBJECT_IN_VIEW;
@@ -288,7 +320,15 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                  }
              }
              source = object->source;
-@@ -440,6 +462,8 @@ void MapObject_Signal(MapObject *object, int signal) {
+@@ -433,6 +459,7 @@ int MapObject_UseItem(MapObject *object, int item) {
+ void MapObject_Signal(MapObject *object, int signal) {
+     if (object != NULL && !(object->state_flags & MAP_OBJECT_SCRIPTED)) {
+         map_object_signal_hooks[object->definition->kind](object, signal);
++        Verdot_ObjectSignalled(object, signal); /* PC: after the game has done what it does */
+     }
+ }
+ 
+@@ -440,6 +467,8 @@ void MapObject_Signal(MapObject *object, int signal) {
  #define RECORD_FLAGS(object) (((MapDrawRecord *)(object)->map_record)->flags)
  #define RECORD_MAP(object) ((u8)(((MapRecord *)(object)->map_record)->record_flags >> 27) & 1)
  
@@ -297,7 +337,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
  /* Draws the map objects of both maps (or of one, when only_one is set): first
     the jointed ones, then the plain ones. While the player wears item 0x9D the
     objects that allow it are lit with their light blocks blended towards
-@@ -455,7 +479,8 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
+@@ -455,7 +484,8 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
      MapObject *object;
  
      glow_item_was_worn = glow_item_worn;
@@ -307,7 +347,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
      if (glow_item_was_worn != glow_item_worn) {
          glow_frame = 0;
      } else if (glow_item_was_worn != 0) {
-@@ -518,7 +543,7 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
+@@ -518,7 +548,7 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
              continue;
          }
          for (object = jointed_draw_list[map]; object != NULL; object = object->next_in_draw_list) {
@@ -316,7 +356,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                  continue;
              }
              if (mode != 0 && !(RECORD_FLAGS(object) & 0x20)) {
-@@ -535,19 +560,19 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
+@@ -535,19 +565,19 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
              }
              if ((MAP_OBJECT_DEF_WORD(object) & 0x4000) && glow_item_worn != 0) {
                  if ((s8)object->source->spawn_flags.bytes[5] != -1) {
@@ -342,7 +382,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                  }
              }
              if ((s8)object->source->spawn_flags.bytes[4] != -1) {
-@@ -564,7 +589,7 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
+@@ -564,7 +594,7 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
              } else {
                  LinkedPoint_FindHitsForOwner(object->model, ((MapRecordInfo *)object->map_record)->flag_block_bit);
              }
@@ -351,7 +391,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                  DrawList_Add(object->model, 0, mode);
              } else {
                  ModelTexture_SendForModel(object->model);
-@@ -577,7 +602,7 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
+@@ -577,7 +607,7 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
              continue;
          }
          for (object = plain_draw_list[map]; object != NULL; object = object->next_in_draw_list) {
@@ -360,7 +400,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                  continue;
              }
              if (mode != 0 && !(RECORD_FLAGS(object) & 0x20)) {
-@@ -594,19 +619,19 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
+@@ -594,19 +624,19 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
              }
              if ((MAP_OBJECT_DEF_WORD(object) & 0x4000) && glow_item_worn != 0) {
                  if ((s8)object->source->spawn_flags.bytes[5] != -1) {
@@ -386,7 +426,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                  }
              }
              if ((s8)object->source->spawn_flags.bytes[4] == -1) {
-@@ -625,7 +650,7 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
+@@ -625,7 +655,7 @@ void MapObject_DrawAll(int mode, int only_one, int which) {
              } else {
                  LinkedPoint_FindHitsForOwner(object->model, ((MapRecordInfo *)object->map_record)->flag_block_bit);
              }
@@ -395,7 +435,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                  DrawList_Add(object->model, 0, mode);
              } else {
                  ModelTexture_SendForModel(object->model);
-@@ -719,6 +744,7 @@ s16 MapObject_StartAnim(MapObject *object, int anim) {
+@@ -719,6 +749,7 @@ s16 MapObject_StartAnim(MapObject *object, int anim) {
      channel->frame = 0;
      channel->frame_fixed = 0;
      MapObject_StepAnim(object);
@@ -403,7 +443,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
  }
  
  /* Advances a map object's animation one frame, starting the sounds tied to the
-@@ -740,8 +766,9 @@ int MapObject_StepAnim(MapObject *object) {
+@@ -740,8 +771,9 @@ int MapObject_StepAnim(MapObject *object) {
                      Sound_PlayCommonAt(range, anim->sound, &model->position);
                      break;
                  case 1:
@@ -415,7 +455,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
                      break;
                  case 2:
                      Sound_StartTaggedAt((u8)next_sound_channel + 0x20, anim->sound, object->definition->sound_falloff_mode, range, (Vector4Arg *)&model->position);
-@@ -787,7 +814,7 @@ void MapObject_MarkEmptied(MapObject *object) {
+@@ -787,7 +819,7 @@ void MapObject_MarkEmptied(MapObject *object) {
      u8 kind = object->definition->kind;
  
      if ((kind == 3 || kind == MAP_OBJECT_KIND_CHEST || kind == MAP_OBJECT_KIND_CONTAINER) &&
@@ -424,7 +464,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
          object->state_flags |= MAP_OBJECT_EMPTIED;
      }
  }
-@@ -800,7 +827,7 @@ void MapObject_MarkEmptiedById(int map, int object_id) {
+@@ -800,7 +832,7 @@ void MapObject_MarkEmptiedById(int map, int object_id) {
      if (object != NULL) {
          kind = object->definition->kind;
          if ((kind == 3 || kind == MAP_OBJECT_KIND_CHEST || kind == MAP_OBJECT_KIND_CONTAINER) &&
@@ -433,7 +473,7 @@ index 64221aae8f399eaa16b987a25b3ac51dd54b45a6..8138b0b753bf22e6e72e91ea93dac425
              object->state_flags |= MAP_OBJECT_EMPTIED;
          }
      }
-@@ -862,11 +889,11 @@ void MapObject_DrawModel(int *model) {
+@@ -862,11 +894,11 @@ void MapObject_DrawModel(int *model) {
  void MapObject_DrawModelWithAlpha(ModelInstance *model) {
      Packet_BeginGsRegisters();
      if (model->alpha < 128.0f) {

@@ -26,7 +26,7 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 
 echo "==> the game's source and the tools"
-"$ROOT/packaging/payload.sh" "$CONTENT"
+VERDOT_SYSTEM=linux "$ROOT/packaging/payload.sh" "$CONTENT"
 # HOLYLAND_TOOLCHAIN_CACHE (the release workflow): a folder holding the tools toolchain.sh made before,
 # taken as they are when it has them (unpacking LLVM and building SDL2 took 4 minutes there), else filled. Whoever
 # sets it keys it on everything the tools are made from (toolchain.lock, toolchain.sh, build-sdl3.sh).

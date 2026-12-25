@@ -23,6 +23,8 @@
 #endif
 
 #define MAX_FIBERS 64
+/* the host's own fiber beside the EE threads' (port_fiber_create_host): the last slot, never in a save state */
+#define HOST_SLOT (MAX_FIBERS - 1)
 /* each fiber's address space: its stack at the top, a gap that is never committed below it */
 #define FIBER_SLOT_SIZE 0x800000u
 #define FIBER_GAP 0x10000u
@@ -56,6 +58,7 @@ uint32_t port_ee_mxcsr(void) {
 }
 
 static PortFiber host_fiber;
+static PortFiber *running_fiber = &host_fiber;
 static PortFiber fibers[MAX_FIBERS];
 static unsigned char *region;
 static int region_fixed;
@@ -323,28 +326,19 @@ PortFiber *port_fiber_main(void) {
     return &host_fiber;
 }
 
-PortFiber *port_fiber_create(size_t stack_size, void (*entry)(void *), void *arg) {
+PortFiber *port_fiber_running(void) {
+    return running_fiber;
+}
+
+/* A fiber in `slot`, its stack starting in the float mode `mxcsr` */
+static PortFiber *make_fiber(int slot, size_t stack_size, void (*entry)(void *), void *arg, uint32_t mxcsr) {
     PortFiber *fiber;
     unsigned char *top;
     uint64_t *frame;
-    uint32_t mxcsr;
 #if !defined(__aarch64__)
     uint16_t control;
 #endif
-    int slot;
 
-    if (region == NULL) {
-        reserve_region();
-    }
-    stack_size = (stack_size + 0xFFFF) & ~(size_t)0xFFFF;
-    if (stack_size > FIBER_SLOT_SIZE - FIBER_GAP) {
-        PORT_FATAL("an EE thread wants a %u KB stack, more than the PC gives one", (unsigned)(stack_size >> 10));
-    }
-    for (slot = 0; slot < MAX_FIBERS && fibers[slot].used; slot++) {
-    }
-    if (slot == MAX_FIBERS) {
-        PORT_FATAL("more than %d fibers", MAX_FIBERS);
-    }
     commit_stack(slot, stack_size);
     fiber = &fibers[slot];
     fiber->used = 1;
@@ -362,9 +356,8 @@ PortFiber *port_fiber_create(size_t stack_size, void (*entry)(void *), void *arg
     fiber->tsan = __tsan_create_fiber(0);
 #endif
 
-    /* the frame port_fiber_swap pops: the EE's float mode and the host's x87 control word, the fiber
-       in r12, the trampoline */
-    mxcsr = port_ee_mxcsr();
+    /* the frame port_fiber_swap pops: the float mode and the host's x87 control word, the fiber in r12, the
+       trampoline */
 #if !defined(__aarch64__)
     __asm__ volatile("fnstcw %0" : "=m"(control));
 #endif
@@ -395,6 +388,38 @@ PortFiber *port_fiber_create(size_t stack_size, void (*entry)(void *), void *arg
     return fiber;
 }
 
+static size_t whole_stack(size_t stack_size) {
+    stack_size = (stack_size + 0xFFFF) & ~(size_t)0xFFFF;
+    if (stack_size > FIBER_SLOT_SIZE - FIBER_GAP) {
+        PORT_FATAL("a fiber wants a %u KB stack, more than the PC gives one", (unsigned)(stack_size >> 10));
+    }
+    return stack_size;
+}
+
+PortFiber *port_fiber_create(size_t stack_size, void (*entry)(void *), void *arg) {
+    int slot;
+
+    if (region == NULL) {
+        reserve_region();
+    }
+    for (slot = 0; slot < HOST_SLOT && fibers[slot].used; slot++) {
+    }
+    if (slot == HOST_SLOT) {
+        PORT_FATAL("more than %d fibers", HOST_SLOT);
+    }
+    return make_fiber(slot, whole_stack(stack_size), entry, arg, port_ee_mxcsr());
+}
+
+PortFiber *port_fiber_create_host(size_t stack_size, void (*entry)(void *), void *arg) {
+    if (region == NULL) {
+        reserve_region();
+    }
+    if (fibers[HOST_SLOT].used) {
+        PORT_FATAL("a second host fiber");
+    }
+    return make_fiber(HOST_SLOT, whole_stack(stack_size), entry, arg, PORT_MXCSR_HOST);
+}
+
 void port_fiber_delete(PortFiber *fiber) {
     fiber->used = 0;
 }
@@ -405,7 +430,9 @@ void port_fiber_switch(PortFiber *from, PortFiber *to) {
 
     asan_from = from;
     __sanitizer_start_switch_fiber(&fake_stack, to->asan_bottom, to->asan_size);
+    running_fiber = to;
     port_fiber_swap(&from->sp, to->sp);
+    running_fiber = from;
     asan_arrived(fake_stack);
 #else
 #if PORT_TSAN
@@ -415,17 +442,20 @@ void port_fiber_switch(PortFiber *from, PortFiber *to) {
     }
     __tsan_switch_to_fiber(to->tsan, 0);
 #endif
+    running_fiber = to;
     port_fiber_swap(&from->sp, to->sp);
+    running_fiber = from;
 #endif
 }
 
 /* ---- Save states -----------------------------------------------------------------------------
    The fibers as they are, and the live part of each stack, from where it switched away to its top.
-   The host's own fiber is not in a state: a state is taken and loaded on it. */
+   The host's own fibers are not in a state: a state is taken and loaded on the main one, and the other
+   (HOST_SLOT) runs no game code. */
 void port_fiber_state(PortStateIo *io) {
     int slot;
 
-    for (slot = 0; slot < MAX_FIBERS; slot++) {
+    for (slot = 0; slot < HOST_SLOT; slot++) {
         PortFiber *fiber = &fibers[slot];
 
         PORT_STATE(io, fiber->used);

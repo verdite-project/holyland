@@ -13,6 +13,10 @@
 #endif
 
 #include "cJSON.h"
+#include "content_open.h"
+#include "custom_map.h"
+#include "port/content.h"
+#include "map_changes.h"
 #include "port/mods.h"
 #include "port/mods_install.h"
 #include "port/controls.h"
@@ -22,8 +26,10 @@
 #include "port/host.h"
 #include "port/platform.h"
 #include "port/settings.h"
+#include "port/verdot.h"
 #endif
 
+#define CONTENT_MOST_BYTES (16u << 20)  /* of a content.json */
 #define MESSAGE_TABLE_WORDS 0x2000      /* font.txc: 0x2000 32-bit offsets, the first the table's own size */
 #define MESSAGE_TEXT_ROOM 0x5FC00       /* the room font.txc has: from 0x1A0400 to the end of the 2 MB menu heap */
 #define ITEM_RECORD 0x40                /* param/item_nam.prm */
@@ -275,6 +281,7 @@ static int same_member(const char *a, const char *b) {
 }
 
 static const char *mod_id_at(int index); /* (the mod list, below) */
+static int mod_count = -1;          /* -1: not scanned yet */
 
 /* The overlap of earlier with later, made if new (under overlap_lock); NULL when the list is full */
 static PortModOverlap *overlap_of(int earlier, int later) {
@@ -298,8 +305,9 @@ static PortModOverlap *overlap_of(int earlier, int later) {
     return o;
 }
 
-/* `mod` changed something the mods in `before` changed too: counted as a file (member) or a text (member NULL) */
-static void note_overlaps(uint64_t before, int mod, const char *member) {
+/* `mod` changed something the mods in `before` changed too: counted as a file (member) or a text (member NULL). `lost`
+   is what the log says of the earlier mod's, its name after it */
+static void note_overlaps(uint64_t before, int mod, const char *member, const char *lost) {
     int earlier;
 
     pthread_mutex_lock(&overlap_lock);
@@ -315,7 +323,7 @@ static void note_overlaps(uint64_t before, int mod, const char *member) {
             if (o->files++ == 0) {
                 snprintf(o->example, sizeof(o->example), "%s", member);
             }
-            fprintf(stderr, "[mods]   %s replaces the copy from %s, which is not used\n", member, mod_id_at(earlier));
+            fprintf(stderr, "[mods]   %s %s %s\n", member, lost, mod_id_at(earlier));
         }
     }
     pthread_mutex_unlock(&overlap_lock);
@@ -327,7 +335,7 @@ static void file_changed(const char *member, int mod) {
 
     for (i = 0; i < files_changed_count; i++) {
         if (same_member(files_changed[i].member, member)) {
-            note_overlaps(files_changed[i].mods, mod, member);
+            note_overlaps(files_changed[i].mods, mod, member, "is used, not the copy from");
             files_changed[i].mods |= (uint64_t)1 << mod;
             return;
         }
@@ -350,7 +358,7 @@ static void file_changed(const char *member, int mod) {
 
 /* `mod` changed text `id` of a table whose mods are `mods` */
 static void text_changed(uint64_t *mods, int mod) {
-    note_overlaps(*mods, mod, NULL);
+    note_overlaps(*mods, mod, NULL, "");
     *mods |= (uint64_t)1 << mod;
 }
 
@@ -646,6 +654,455 @@ static void apply_text(void) {
     apply_names("param/magic.prm", SPELL_RECORD, SPELL_NAME_WORDS, spells, SPELL_COUNT);
 }
 
+/* maps/NNN.json: each mod's changes to a map (port/map_file/map_changes.h), gathered and applied together once every
+   mod's files/ are in, since they are all made from the disc's map */
+typedef struct {
+    int map, mod;
+    char *json;
+    size_t size;
+} MapChangesFile;
+
+static MapChangesFile *map_files;
+static int map_file_count;
+
+/* maps/NNN/: maps of the mods' own (port/map_file/custom_map.h); the last mod's is used where two have one number */
+typedef struct {
+    int mod;
+    char *json;
+    unsigned char *glb;
+    CustomMap source;     /* (points at the two) */
+    unsigned char *file;  /* what was made of them, NULL: something is wrong with them */
+    size_t size;
+    int in_game;          /* the game has it (from here on: the rest is forgotten once all are in) */
+    char title[128];
+} OwnMap;
+
+static OwnMap own_maps[CUSTOM_MAP_NUMBERS];
+static int map_problems;
+
+int port_mods_map_problems(void) {
+    return map_problems;
+}
+
+static void forget_own_map(OwnMap *map) {
+    free(map->json);
+    free(map->glb);
+    free(map->file);
+    map->json = NULL;
+    map->glb = NULL;
+    map->file = NULL;
+}
+
+static int own_map_folder(const char *name) {
+    return strlen(name) == 3 && strspn(name, "0123456789") == 3 && atoi(name) < CUSTOM_MAP_NUMBERS;
+}
+
+static void gather_own_map(const char *folder, int number, int mod) { /* folder: under 2400 */
+    OwnMap *map = &own_maps[number];
+    size_t json_size = 0, glb_size = 0;
+    char path[2420], member[16];
+    char *json;
+    unsigned char *glb;
+
+    snprintf(path, sizeof(path), "%s/map.json", folder);
+    json = (char *)read_whole(path, &json_size, JSON_MAX_BYTES);
+    snprintf(path, sizeof(path), "%s/map.glb", folder);
+    glb = read_whole(path, &glb_size, MEMBER_MAX_BYTES);
+    if (json == NULL || glb == NULL) {
+        fprintf(stderr, "[mods]   maps/%03d has no map.json and map.glb that can be read; left out\n", number);
+        map_problems++;
+        free(json);
+        free(glb);
+        return;
+    }
+    if (map->json != NULL) {
+        snprintf(member, sizeof(member), "%03d.map", number);
+        note_overlaps(UINT64_C(1) << map->mod, mod, member, "is used, not that from");
+        forget_own_map(map);
+    }
+    map->mod = mod;
+    map->json = json;
+    map->glb = glb;
+    map->source.map = number;
+    map->source.json = json;
+    map->source.json_size = json_size;
+    map->source.glb = glb;
+    map->source.glb_size = glb_size;
+    map->source.mod = mod_id_at(mod);
+}
+
+static void gather_map_changes(const char *folder, int mod) {
+    int count, i;
+    char **names = list_folder(folder, &count);
+
+    for (i = 0; i < count; i++) {
+        const char *name = names[i];
+        MapChangesFile file = {0, mod, NULL, 0}, *grown;
+        char path[2400];
+
+        if (strlen(name) == 8 && strspn(name, "0123456789") == 3 && strcmp(name + 3, ".json") == 0) {
+            snprintf(path, sizeof(path), "%s/%s", folder, name);
+            file.map = atoi(name);
+            file.json = (char *)read_whole(path, &file.size, JSON_MAX_BYTES);
+            grown = file.json ? realloc(map_files, (size_t)(map_file_count + 1) * sizeof(*grown)) : NULL;
+            if (grown != NULL) {
+                map_files = grown;
+                map_files[map_file_count++] = file;
+            } else {
+                fprintf(stderr, "[mods]   cannot read %s\n", path);
+                free(file.json);
+            }
+        } else if (own_map_folder(name)) {
+            snprintf(path, sizeof(path), "%s/%s", folder, name);
+            gather_own_map(path, atoi(name), mod);
+        } else if (name[0] != '.') { /* (Verdot's .gdignore, a system's own hidden files) */
+            fprintf(stderr, "[mods]   maps/%s is neither changes to a map (NNN.json) nor a map (NNN/); left out\n", name);
+        }
+        free(names[i]);
+    }
+    free(names);
+}
+
+/* Map objects' scripts, told by the maps as they are made (MapGame.object_behaviour); the last mod's has the word */
+#define OBJECT_MAPS 256
+typedef struct {
+    int number;
+    char *script; /* "<mod>/<path>" */
+} ObjectBehaviour;
+
+static ObjectBehaviour *object_behaviours;
+static int object_behaviour_count;
+
+static void note_object_behaviour(const char *mod, int map, int object, const char *script) {
+    size_t size = strlen(mod) + 1 + strlen(script) + 1;
+    char *named = malloc(size);
+    int number = map * PORT_MODS_OBJECT_ROWS + object, i;
+    ObjectBehaviour *grown;
+
+    if (named == NULL || map < 0 || map >= OBJECT_MAPS || object < 0 || object >= PORT_MODS_OBJECT_ROWS) {
+        free(named);
+        return;
+    }
+    snprintf(named, size, "%s/%s", mod, script);
+    for (i = 0; i < object_behaviour_count && object_behaviours[i].number != number; i++) {
+    }
+    if (i == object_behaviour_count) {
+        grown = realloc(object_behaviours, (size_t)(object_behaviour_count + 1) * sizeof(*grown));
+        if (grown == NULL) {
+            free(named);
+            return;
+        }
+        object_behaviours = grown;
+        object_behaviours[object_behaviour_count++].script = NULL;
+    }
+    free(object_behaviours[i].script);
+    object_behaviours[i].number = number;
+    object_behaviours[i].script = named;
+}
+
+int port_mods_object_limit(void) {
+    return OBJECT_MAPS * PORT_MODS_OBJECT_ROWS;
+}
+
+const char *port_mods_object_behaviour(int number) {
+    int i;
+
+    for (i = 0; i < object_behaviour_count; i++) {
+        if (object_behaviours[i].number == number) {
+            return object_behaviours[i].script;
+        }
+    }
+    return NULL;
+}
+
+static int add_map_message(const char *text);
+static const MapGame map_game = {read_member, port_content_item_number, add_map_message, port_content_creature_number,
+                                 note_object_behaviour};
+
+/* every mod's changes to `map`, in the mods' order */
+static void apply_map_changes(int map) {
+    MapChanges changes[MAP_CHANGES_MAX];
+    int mods[MAP_CHANGES_MAX], count = 0, i, k;
+    char member[16];
+    uint32_t size;
+    size_t made_size = 0;
+    unsigned char *data, *made;
+
+    for (i = 0; i < map_file_count && count < MAP_CHANGES_MAX; i++) {
+        if (map_files[i].map == map) {
+            MapChanges one = {mod_id_at(map_files[i].mod), map_files[i].json, map_files[i].size, 0, 0, map};
+
+            mods[count] = map_files[i].mod;
+            changes[count++] = one;
+        }
+    }
+    snprintf(member, sizeof(member), "%03d.map", map);
+    data = read_member(member, &size);
+    if (data == NULL) {
+        fprintf(stderr, "[mods] %s is not a map of the disc; its changes are left out\n", member);
+        map_problems++;
+        return;
+    }
+    made = map_changes_apply(data, size, changes, count, &map_game, &made_size);
+    for (i = 0; i < count; i++) {
+        map_problems += !changes[i].applied;
+    }
+    if (made != NULL && port_disc_replace_member(member, made, (uint32_t)made_size)) {
+        for (i = 0; i < count; i++) {
+            uint64_t before = 0;
+
+            if (!changes[i].applied) {
+                continue;
+            }
+            fprintf(stderr, "[mods] %s changed by %s\n", member, changes[i].mod);
+            for (k = 0; k < i; k++) {
+                before |= (changes[i].replaces >> k & 1) << mods[k];
+            }
+            note_overlaps(before, mods[i], member, "has some changes used, not those from");
+        }
+    }
+    free(made);
+    free(data);
+}
+
+static void apply_all_map_changes(void) {
+    int i, k;
+
+    for (i = 0; i < map_file_count; i++) {
+        for (k = 0; k < i && map_files[k].map != map_files[i].map; k++) {
+        }
+        if (k == i) { /* the first with that map */
+            apply_map_changes(map_files[i].map);
+        }
+    }
+    for (i = 0; i < map_file_count; i++) {
+        free(map_files[i].json);
+    }
+    free(map_files);
+    map_files = NULL;
+    map_file_count = 0;
+}
+
+static int message_in_use(const unsigned char *original, int id) {
+    return messages[id] != NULL || get32(original + (id + 1) * 4) != 0;
+}
+
+/* A text of a map's script, under the highest number that neither the disc nor a mod's text.json uses; the same text
+   twice has one number. Once every mod's text.json is read. */
+static int add_map_message(const char *text) {
+    static int last = MESSAGE_TABLE_WORDS - 1; /* the last number given */
+    uint32_t size = 0;
+    unsigned char *original;
+    int id;
+
+    for (id = MESSAGE_TABLE_WORDS - 2; id >= last; id--) {
+        if (messages[id] != NULL && strcmp(messages[id], text) == 0) {
+            return id;
+        }
+    }
+    original = read_member("font.txc", &size);
+    if (original == NULL || size < MESSAGE_TABLE_WORDS * 4) {
+        free(original);
+        return 0;
+    }
+    for (id = last - 1; id > 0 && message_in_use(original, id); id--) {
+    }
+    free(original);
+    if (id <= 0 || (messages[id] = strdup(text)) == NULL) {
+        return 0;
+    }
+    last = id;
+    text_found = 1;
+    return id;
+}
+
+/* ---- What the mods add to the items (port/include/port/content.h) ---- */
+
+static void write_item_name(const char *name, unsigned char *to, size_t room) {
+    char *one[1] = {(char *)name}; /* (read only: mods_put_names takes a table of them) */
+    int cut = 0;
+
+    mods_put_names(to, room, room, (int)(room / 2), one, 1, &cut);
+    if (cut) {
+        fprintf(stderr, "[mods] the item name \"%s\" is cut to %d characters\n", name, (int)(room / 2) - 1);
+    }
+}
+
+static void gather_content(const char *path, int mod) {
+    size_t size;
+    char *json = (char *)read_whole(path, &size, CONTENT_MOST_BYTES);
+
+    if (json != NULL) {
+        content_add(mod_id_at(mod), json, size);
+    }
+    free(json);
+}
+
+/* A file in an applied mod's folder: nothing outside it, whatever the path says */
+static unsigned char *read_mod_file(const char *mod, const char *path, size_t *size) {
+    char whole[2420];
+    int i;
+
+    if (path[0] == 0 || path[0] == '/' || strstr(path, "..") != NULL || strpbrk(path, "\\:") != NULL) {
+        return NULL;
+    }
+    for (i = 0; i < port_mods_count(); i++) {
+        const PortMod *one = port_mods_get(i);
+
+        if (one->applied && strcmp(one->id, mod) == 0) {
+            return snprintf(whole, sizeof(whole), "%s/%s", one->folder, path) < (int)sizeof(whole) ?
+                       read_whole(whole, size, MEMBER_MAX_BYTES) : NULL;
+        }
+    }
+    return NULL;
+}
+
+unsigned char *port_content_lying_model(int kind, size_t *size) {
+    return map_item_model(read_member, kind, size);
+}
+
+/* (content.json) two mods change one field of the game's item */
+static void item_field_overlap(const char *earlier_mod, const char *later_mod, const char *what) {
+    int earlier = -1, later = -1, i;
+    PortModOverlap *o;
+
+    for (i = 0; i < mod_count; i++) {
+        earlier = strcmp(mod_id_at(i), earlier_mod) == 0 ? i : earlier;
+        later = strcmp(mod_id_at(i), later_mod) == 0 ? i : later;
+    }
+    if (earlier < 0 || later < 0) {
+        return;
+    }
+    fprintf(stderr, "[mods]   %s is %s's, not %s's\n", what, later_mod, earlier_mod);
+    pthread_mutex_lock(&overlap_lock);
+    o = overlap_of(earlier, later);
+    if (o != NULL) {
+        o->item_fields++;
+    }
+    pthread_mutex_unlock(&overlap_lock);
+}
+
+static void build_content(void) {
+    static const ContentGame game = {read_member, port_disc_replace_member, add_map_message, write_item_name,
+                                     port_disc_add_member, read_mod_file, item_field_overlap};
+
+    content_build(&game);
+}
+
+/* All are made before any is put in: they take objects and sounds from the disc's maps, whatever numbers they have */
+static void build_own_maps(void) {
+    int i;
+
+    for (i = 0; i < CUSTOM_MAP_NUMBERS; i++) {
+        OwnMap *map = &own_maps[i];
+        char problem[300] = "";
+
+        if (map->json == NULL) {
+            continue;
+        }
+        map->file = custom_map_build(&map->source, &map_game, &map->size, problem, sizeof(problem));
+        if (map->file == NULL) {
+            fprintf(stderr, "[mods] %s: map %03d is left out: %s\n", mod_id_at(map->mod), i, problem);
+            map_problems++;
+        }
+    }
+    for (i = 0; i < CUSTOM_MAP_NUMBERS; i++) {
+        OwnMap *map = &own_maps[i];
+        char member[16];
+
+        snprintf(member, sizeof(member), "%03d.map", i);
+        if (map->file == NULL) {
+            continue;
+        }
+        if (!port_disc_add_member(member, map->file, (uint32_t)map->size)) {
+            fprintf(stderr, "[mods] %s: map %03d is left out: more new maps than the game has room for\n",
+                    mod_id_at(map->mod), i);
+            map_problems++;
+            forget_own_map(map);
+            continue;
+        }
+        map->in_game = 1;
+        custom_map_title(map->source.json, map->source.json_size, map->title, sizeof(map->title));
+        fprintf(stderr, "[mods] %s made from %s (%.1f of %.1f MB)\n", member, mod_id_at(map->mod), (double)map->size / 0x100000,
+                (double)CUSTOM_MAP_MOST_BYTES / 0x100000);
+        file_changed(member, map->mod);
+    }
+}
+
+/* The ways from the disc's maps into the mods' own, once the changes to the disc's maps are in */
+static void link_own_maps_back(void) {
+    int i, k;
+
+    for (i = 0; i < CUSTOM_MAP_NUMBERS; i++) {
+        const OwnMap *map = &own_maps[i];
+        int to[CUSTOM_MAP_LINKS], count = map->file != NULL ? custom_map_links_back(&map->source, to) : 0;
+
+        for (k = 0; k < count; k++) {
+            char member[16], problem[300] = "no such map";
+            uint32_t size = 0;
+            size_t made_size = 0;
+            unsigned char *data, *made = NULL;
+
+            snprintf(member, sizeof(member), "%03d.map", to[k]);
+            data = read_member(member, &size);
+            if (data != NULL) {
+                made = custom_map_link_back(&map->source, to[k], data, size, &made_size, problem, sizeof(problem));
+            }
+            if (made == NULL || !port_disc_replace_member(member, made, (uint32_t)made_size)) {
+                fprintf(stderr, "[mods] no way back from %s to map %03d: %s\n", member, i, problem);
+                map_problems++;
+            }
+            free(made);
+            free(data);
+        }
+    }
+}
+
+static void forget_own_maps(void) { /* (but not their titles) */
+    int i;
+
+    for (i = 0; i < CUSTOM_MAP_NUMBERS; i++) {
+        forget_own_map(&own_maps[i]);
+    }
+}
+
+const char *port_mods_map_mod(int map) {
+    return map >= 0 && map < CUSTOM_MAP_NUMBERS && own_maps[map].in_game ? mod_id_at(own_maps[map].mod) : NULL;
+}
+
+const char *port_mods_map_title(int map) {
+    return map >= 0 && map < CUSTOM_MAP_NUMBERS && own_maps[map].title[0] != 0 ? own_maps[map].title : NULL;
+}
+
+static int start_map = -1;
+
+/* the last mod's that is on and names a map there is */
+static void choose_start_map(void) {
+    int i;
+
+    for (i = port_mods_count() - 1; i >= 0 && start_map < 0; i--) {
+        const PortMod *mod = port_mods_get(i);
+        uint32_t lsn, size;
+        char member[16];
+
+        if (!mod->applied || mod->start_map < 0) {
+            continue;
+        }
+        snprintf(member, sizeof(member), "%03d.map", mod->start_map);
+        if (mod->start_map >= CUSTOM_MAP_NUMBERS || !port_disc_find_member(member, &lsn, &size)) {
+            fprintf(stderr, "[mods] %s: a new game cannot start on map %d: there is none\n", mod->id, mod->start_map);
+            map_problems++;
+            continue;
+        }
+        start_map = mod->start_map;
+        fprintf(stderr, "[mods] a new game starts on map %03d (%s)\n", start_map, mod->id);
+    }
+}
+
+int port_mods_start_map(void) {
+    return start_map;
+}
+
 static char *mod_folders[64]; /* the mods applied, in order (port_mods_find) */
 static int mod_folder_count;
 
@@ -708,7 +1165,6 @@ int port_mods_active(const char *name) {
 #define MOD_MAX 64
 
 static PortMod mod_list[MOD_MAX];
-static int mod_count = -1;          /* -1: not scanned yet */
 static cJSON *mod_choices;          /* settings.json's "mod_list" as read: kept for the mods not here today */
 
 static const char *mod_id_at(int index) {
@@ -828,6 +1284,76 @@ static void read_key(PortMod *mod, const cJSON *item) {
     mod->key_count++;
 }
 
+/* mod.json's list of mods by folder name: how many */
+static int read_ids(const cJSON *list, char ids[PORT_MOD_LINKS][64]) {
+    const cJSON *id;
+    int count = 0;
+
+    cJSON_ArrayForEach(id, list) {
+        if (cJSON_IsString(id) && count < PORT_MOD_LINKS && strlen(id->valuestring) < 64) {
+            snprintf(ids[count++], 64, "%s", id->valuestring);
+        }
+    }
+    return count;
+}
+
+/* 1 when `mod` is to be applied after the mod with id `other` */
+static int comes_after(const PortMod *mod, const char *other) {
+    int i;
+
+    for (i = 0; i < mod->need_count; i++) {
+        if (strcmp(mod->needs[i], other) == 0) {
+            return 1;
+        }
+    }
+    for (i = 0; i < mod->after_count; i++) {
+        if (strcmp(mod->after[i], other) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The list in name order, each moved after the mods it needs or comes after; mods in a circle keep their name order */
+static void order_mods(PortMod *list, int count) {
+    int moves = 0, i = 0;
+
+    while (i < count) {
+        int later = -1, k;
+
+        for (k = i + 1; k < count; k++) {
+            later = comes_after(&list[i], list[k].id) ? k : later;
+        }
+        if (later < 0 || moves++ > count * count) {
+            i++;
+            continue;
+        }
+        { /* it goes just after the last of them, and the rest move up */
+            PortMod moved = list[i];
+
+            memmove(&list[i], &list[i + 1], (size_t)(later - i) * sizeof(PortMod));
+            list[later] = moved;
+        }
+    }
+    if (moves > count * count) {
+        fprintf(stderr, "[mods] the mods' \"needs\" and \"after\" go in a circle: some are in name order\n");
+    }
+}
+
+/* The mod `mod` needs that is not applied before it, NULL when none */
+static const char *missing_need(const PortMod *mod) {
+    int i;
+
+    for (i = 0; i < mod->need_count; i++) {
+        const PortMod *other = port_mods_by_id(mod->needs[i]);
+
+        if (other == NULL || !other->applied) {
+            return mod->needs[i];
+        }
+    }
+    return NULL;
+}
+
 static void read_manifest(PortMod *mod) {
     char path[1200];
     size_t size;
@@ -836,6 +1362,7 @@ static void read_manifest(PortMod *mod) {
     const cJSON *item, *plugin;
 
     snprintf(mod->name, sizeof(mod->name), "%s", mod->id);
+    mod->start_map = -1;
     snprintf(path, sizeof(path), "%s/mod.json", mod->folder);
     text = read_whole(path, &size, JSON_MAX_BYTES);
     if (text == NULL) {
@@ -851,7 +1378,13 @@ static void read_manifest(PortMod *mod) {
     copy_string(mod->version, sizeof(mod->version), root, "version");
     copy_string(mod->author, sizeof(mod->author), root, "author");
     copy_string(mod->description, sizeof(mod->description), root, "description");
+    item = cJSON_GetObjectItemCaseSensitive(root, "game");
+    mod->other_game = cJSON_IsString(item) && strcmp(item->valuestring, PORT_MOD_GAME) != 0;
     mod->api = json_int(root, "api", 0);
+    copy_string(mod->script, sizeof(mod->script), root, "script");
+    mod->start_map = json_int(cJSON_GetObjectItemCaseSensitive(root, "start"), "map", -1);
+    mod->need_count = read_ids(cJSON_GetObjectItemCaseSensitive(root, "needs"), mod->needs);
+    mod->after_count = read_ids(cJSON_GetObjectItemCaseSensitive(root, "after"), mod->after);
     plugin = cJSON_GetObjectItemCaseSensitive(root, "plugin");
     if (cJSON_IsObject(plugin) && plugin->child != NULL) {
         const char *mine = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(plugin, PLUGIN_SYSTEM));
@@ -909,11 +1442,14 @@ void port_mods_scan(const char *folder) {
             snprintf(m->id, sizeof(m->id), "%s", names[i]);
             snprintf(m->folder, sizeof(m->folder), "%s", mod);
             read_manifest(m);
-            m->on = !m->has_plugin; /* (a mod with code starts off) */
+            m->has_scripts = port_verdot_folder_has_scripts(m->folder);
+            m->has_story = port_verdot_folder_has_story(m->folder);
+            m->on = !m->has_plugin && !m->has_scripts; /* (a mod with code starts off) */
         }
         free(names[i]);
     }
     free(names);
+    order_mods(mod_list, mod_count);
     if (mod_choices != NULL) { /* (settings read before the scan) */
         port_mods_settings_read(mod_choices);
     }
@@ -1021,6 +1557,17 @@ void port_mods_settings_write(void *json) {
     }
 }
 
+void port_mods_turn_all_on(const char *folder) {
+    int i;
+
+    if (mod_count < 0) {
+        port_mods_scan(folder);
+    }
+    for (i = 0; i < port_mods_count(); i++) {
+        mod_list[i].on = 1;
+    }
+}
+
 void port_mods_open(const char *folder) {
     int i;
 
@@ -1033,6 +1580,15 @@ void port_mods_open(const char *folder) {
 
         if (!m->on) {
             fprintf(stderr, "[mods] %s: off (the player menu's Mods page)\n", m->id);
+            continue;
+        }
+        if (m->other_game) {
+            fprintf(stderr, "[mods] %s: left out: it is a mod for another game\n", m->id);
+            continue;
+        }
+        if (missing_need(m) != NULL) {
+            snprintf(m->missing, sizeof(m->missing), "%s", missing_need(m));
+            fprintf(stderr, "[mods] %s: left out: it needs %s, which is not on\n", m->id, m->missing);
             continue;
         }
         fprintf(stderr, "[mods] %s%s%s\n", m->id, m->version[0] ? " " : "", m->version);
@@ -1051,9 +1607,21 @@ void port_mods_open(const char *folder) {
         if (is_folder(part)) {
             apply_files(part, "", 0, i);
         }
+        snprintf(part, sizeof(part), "%s/maps", m->folder);
+        if (is_folder(part)) {
+            gather_map_changes(part, i);
+        }
         snprintf(part, sizeof(part), "%s/text.json", m->folder);
         read_text(part, i);
+        snprintf(part, sizeof(part), "%s/content.json", m->folder);
+        gather_content(part, i);
     }
+    build_content(); /* (first: the maps have the items in them) */
+    build_own_maps();
+    apply_all_map_changes();
+    link_own_maps_back();
+    forget_own_maps();
+    choose_start_map();
     if (text_found && port_disc_info()->language != DISC_LANGUAGE_ENGLISH) {
         /* (text.json's letters are written in the English font's codes: another language's font has others there) */
         fprintf(stderr, "[mods] text.json left out: the disc plays %s, and mods' text is English\n",

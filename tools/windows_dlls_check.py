@@ -16,13 +16,13 @@ import os
 import subprocess
 import sys
 
-# Windows' own DLLs the game and its DLLs (SDL3, libc++, libunwind, libwinpthread) use, in lower case
+# Windows' own DLLs the game and its DLLs (SDL3, libc++, libunwind, libwinpthread, libverdot) use, in lower case
 WINDOWS_DLLS = {
-    "advapi32.dll", "bcrypt.dll", "cfgmgr32.dll", "comdlg32.dll", "crypt32.dll", "d3d11.dll", "d3d12.dll",
-    "dbghelp.dll", "dinput8.dll", "dwmapi.dll", "dxgi.dll", "gdi32.dll", "hid.dll", "imm32.dll", "kernel32.dll",
-    "msvcrt.dll", "ntdll.dll", "ole32.dll", "oleaut32.dll", "pdh.dll", "powrprof.dll", "setupapi.dll", "shell32.dll",
+    "advapi32.dll", "avrt.dll", "bcrypt.dll", "cfgmgr32.dll", "comdlg32.dll", "crypt32.dll", "d3d11.dll", "d3d12.dll",
+    "dbghelp.dll", "dinput8.dll", "dwmapi.dll", "dwrite.dll", "dxgi.dll", "gdi32.dll", "hid.dll", "imm32.dll", "iphlpapi.dll", "kernel32.dll",
+    "msvcrt.dll", "ntdll.dll", "ole32.dll", "oleaut32.dll", "pdh.dll", "powrprof.dll", "setupapi.dll", "shcore.dll", "shell32.dll",
     "shlwapi.dll", "ucrtbase.dll", "user32.dll", "uxtheme.dll", "version.dll", "winhttp.dll", "winmm.dll",
-    "ws2_32.dll", "xinput1_4.dll",
+    "ws2_32.dll", "wsock32.dll", "xinput1_4.dll",
 }
 
 

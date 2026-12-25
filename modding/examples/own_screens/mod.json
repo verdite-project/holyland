@@ -1,0 +1,13 @@
+{
+  "game": "holyland",
+  "id": "own_screens",
+  "name": "Own Screens",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of a mod's own HUD in place of the game's, a page of its own to read (N) and a menu of its own (H).",
+  "script": "scripts/main.gd",
+  "keys": [
+    {"key": "note", "label": "Read the Note", "default": "key:N"},
+    {"key": "rest", "label": "A Quiet Moment", "default": "key:H"}
+  ]
+}

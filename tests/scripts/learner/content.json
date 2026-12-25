@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "magic": {
+    "ember": {"like": 1, "name": "Ember", "mp_cost": 2},
+    "mending": {"like": 16, "name": "Mending", "text": "It closes small wounds.", "mp_cost": 3}
+  }
+}

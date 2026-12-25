@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "events": [
+    {"when": "key_pressed", "key": "leap", "if": [{"is": "on_ground"}], "do": [{"do": "push", "ahead": 4, "up": 13}]},
+    {"when": "key_pressed", "key": "dash", "if": [{"is": "on_ground"}, {"is": "has_mp", "at_least": 5}], "do": [
+      {"do": "spend_mp", "by": 5},
+      {"do": "push", "ahead": 14}
+    ]}
+  ]
+}

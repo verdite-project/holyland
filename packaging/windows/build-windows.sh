@@ -22,7 +22,7 @@ CONTENT="$STAGE/content"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 echo "==> the game's source and the tools"
-"$ROOT/packaging/payload.sh" "$CONTENT"
+VERDOT_SYSTEM=windows "$ROOT/packaging/payload.sh" "$CONTENT"
 "$ROOT/packaging/windows/toolchain.sh" "$CONTENT"
 T="$CONTENT/toolchain"
 

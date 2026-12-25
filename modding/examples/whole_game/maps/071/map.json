@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "title": "The Undercroft",
+  "sounds_of": 99,
+  "settings": {"draw_distance": 0, "fog_color": [15, 15, 20], "start_heading": 0, "start_position": [0, 0, 0], "tint_color": [0, 0, 0, 0]},
+  "rooms": {
+    "Slab": {"fog": 0, "id": 2, "kind": "room", "light": 0},
+    "Vault": {"fog": 0, "id": 1, "kind": "room", "light": 0, "link": 0, "waits": true},
+    "Way Out": {"fog": 0, "id": 3, "kind": "room", "light": 0, "link": 1, "waits": true}
+  },
+  "materials": {},
+  "fogs": [{"color": [8, 10, 12], "far": 3500, "near": 500}],
+  "lights": [
+    {
+      "ambient": [0.22, 0.24, 0.28],
+      "color_1": [0.45, 0.45, 0.4],
+      "color_2": [0, 0, 0],
+      "color_3": [0, 0, 0],
+      "directions_x": [0.282, 1, 0],
+      "directions_y": [-0.941, 0, 0],
+      "directions_z": [-0.188, 0, -1]
+    }
+  ],
+  "links": [{"map": 70, "position": [0, 0, -2575]}, {"map": 72, "position": [0, 0, 3175]}],
+  "objects": [],
+  "enemies": [{"copy_of": [15, 0], "death_script": 20000, "id": 1, "position": [0, 0, 500], "rotation": [0, 0, 0], "scale": [1, 1, 1], "start": 2}],
+  "items": [{"id": 1, "item": "whole_game/ember", "position": [750, 0, -750]}],
+  "script": "script 20000\n    wait 30\n    if here.u8[63] == 0 else a1\n    here.u8[63] = 1\n    move_prop_by 2 0.0000 -3.7778 -0.0000 90\n    a1:\n    show_notice \"Stone grinds on stone.\" 1 0 60\n    end\nscript 20001\n    show_notice \"Something stirs.\" 1 0 60\n    here.u8[62] = 1\n    set_entity_flags 1 17 17\n    end\nscript 20002\n    if here.u8[61] != 0 else a6\n    end\n    a6:\n    a7:\n    wait 3\n    if player.f32[0] > -800.0000 and player.f32[0] < 800.0000 and player.f32[4] > -300.0000 and player.f32[4] < 10.0000 and player.f32[8] > -450.0000 and player.f32[8] < -150.0000 else a8\n    here.u8[61] = 1\n    run_script 20001 1\n    end\n    a8:\n    jump a7\nscript 32767\n    if here.u8[63] != 0 else a2\n    move_prop_by 2 0.0000 -340.0000 -0.0000 1\n    a2:\n    get_entity_counter 1 >local.s32[0]\n    if local.s32[0] == 0 else a3\n    if here.u8[62] == 1 else a4\n    set_entity_flags 1 17 17\n    a4:\n    if here.u8[62] == 2 else a5\n    set_entity_flags 1 0 17\n    a5:\n    a3:\n    run_script 20002 1\n    end\n\n"
+}

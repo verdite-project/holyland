@@ -1,0 +1,9 @@
+{
+  "game": "holyland",
+  "id": "living_gear",
+  "name": "Living Gear",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of equipment that does things while it is worn: boots that hurry, a ring that shakes off what ails you, and a sword that will not be put away before it has had its fill. You have them from the start.",
+  "script": "scripts/main.gd"
+}

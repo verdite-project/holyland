@@ -27,6 +27,7 @@ typedef enum {
     PORT_MOD_PACKAGE_NOT_A_MOD,    /* no mod.json, files/ or text.json at its top */
     PORT_MOD_PACKAGE_UNSAFE,       /* a path that would leave the mod's folder ("../", "/", "C:") */
     PORT_MOD_PACKAGE_NEWER_API,    /* its mod.json's "api" is newer than this Holyland's */
+    PORT_MOD_PACKAGE_OTHER_GAME,   /* its mod.json's "game" is another's (port/mods.h, PORT_MOD_GAME) */
     PORT_MOD_PACKAGE_NO_FOLDER,    /* no mods folder this run (--mods none) */
     PORT_MOD_PACKAGE_WRITE_FAILED, /* the mods folder could not be written */
 } PortModPackageResult;
@@ -40,6 +41,7 @@ typedef struct {
     char description[640];
     int api;         /* the API major it needs, 0 none */
     int has_plugin;  /* it names a plugin for some system */
+    int has_scripts; /* it has scripts (port/verdot.h) */
     int replaces;    /* a mod of that id is in the mods folder: installing updates it at the next start */
     long long bytes; /* its files' size unpacked */
 } PortModPackage;

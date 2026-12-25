@@ -1,0 +1,12 @@
+{
+  "id": "light_feet",
+  "name": "Light Feet",
+  "version": "1.0",
+  "author": "Verdite Project",
+  "description": "An example of new things the player can do, without code: a leap (N) and a dash that costs 5 MP (H).",
+  "game": "holyland",
+  "keys": [
+    {"key": "leap", "label": "Leap", "default": "key:N"},
+    {"key": "dash", "label": "Dash", "default": "key:H"}
+  ]
+}

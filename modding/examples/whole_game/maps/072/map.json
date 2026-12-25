@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "title": "The Walled Garden",
+  "sounds_of": 99,
+  "settings": {"draw_distance": 0, "fog_color": [15, 15, 20], "start_heading": 0, "start_position": [0, 0, 0], "tint_color": [0, 0, 0, 0]},
+  "rooms": {
+    "Garden": {"fog": 0, "id": 1, "kind": "room", "light": 0, "link": 0, "waits": true},
+    "Pool": {"fog": 0, "id": 2, "kind": "late", "light": 0},
+    "Sky": {"fog": 0, "id": 3, "kind": "sky", "light": 1}
+  },
+  "materials": {"Water": {"collision": "water", "draw": "mixed"}},
+  "fogs": [{"color": [120, 130, 140], "far": 12000, "near": 2000}],
+  "lights": [
+    {
+      "ambient": [0.42, 0.43, 0.45],
+      "color_1": [0.45, 0.45, 0.4],
+      "color_2": [0, 0, 0],
+      "color_3": [0, 0, 0],
+      "directions_x": [0.282, 1, 0],
+      "directions_y": [-0.941, 0, 0],
+      "directions_z": [-0.188, 0, -1]
+    },
+    {
+      "ambient": [1, 1, 1],
+      "color_1": [0, 0, 0],
+      "color_2": [0, 0, 0],
+      "color_3": [0, 0, 0],
+      "directions_x": [0.282, 1, 0],
+      "directions_y": [-0.941, 0, 0],
+      "directions_z": [-0.188, 0, -1]
+    }
+  ],
+  "links": [{"map": 71, "position": [0, 0, -3175]}],
+  "objects": [{"copy_of": [0, 51], "id": 1, "position": [-900, 0, -800], "rotation": [0, -1.571, 0], "starts_off": 0}],
+  "enemies": [{"copy_of": [0, 1], "id": 1, "position": [-400, 0, 300], "rotation": [0, -0.6, 0], "start": 0, "kind": "whole_game/keeper"}],
+  "items": [],
+  "script": "script 32767\n    end\n"
+}

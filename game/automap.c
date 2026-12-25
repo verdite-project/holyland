@@ -36,6 +36,7 @@
 #include "core/game.h"
 #include "entity/entity.h"
 #include "item/item.h"
+#include "content.h"
 #include "map/map.h"
 #include "model/model.h"
 #include "player/player.h"
@@ -176,7 +177,7 @@ static void message_text(int id, char *out, size_t size) {
 
 static void item_name(int item, char *out, size_t size) {
     out[0] = 0;
-    if (item > 0 && item < ITEM_COUNT) {
+    if (item > 0 && item < Item_Limit()) {
         decode((const u16 *)&item_name_defs[item], 0x30 / 2, out, size);
     }
     if (out[0] == 0) {
@@ -219,7 +220,7 @@ static const EntityParams *spawn_params(const EntitySpawnInfo *si) {
 static int item_put_out(const MapTables *t, int item) {
     int k;
 
-    if (item <= 0 || item >= ITEM_COUNT || t->item_kinds == NULL) {
+    if (item <= 0 || item >= Item_Limit() || t->item_kinds == NULL) {
         return 0;
     }
     /* MapItem_FindModelSource: the map's item model kinds, up to the first below 0 */

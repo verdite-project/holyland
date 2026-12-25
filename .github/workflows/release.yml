@@ -71,6 +71,23 @@ jobs:
         with:
           path: out/toolchain-linux
           key: toolchain-linux-${{ hashFiles('packaging/toolchain.lock', 'packaging/fetch.sh', 'packaging/linux/toolchain.sh', 'packaging/linux/build-sdl3.sh', 'packaging/linux/libxml2-stub/*') }}
+      # libverdot, Godot for mods' scripts (third_party/verdot/tools/build_runtime.py), built again only when what it is made from changed
+      - name: Restore libverdot
+        id: verdot
+        uses: actions/cache/restore@v4
+        with:
+          path: out/verdot/linux
+          key: verdot-linux-${{ hashFiles('third_party/verdot/runtime/**', 'third_party/verdot/tools/build_runtime.py') }}
+      - name: libverdot
+        run: |
+          pip3 install scons==4.11.1
+          python3 third_party/verdot/tools/build_runtime.py --out out/verdot --system linux --jobs 4
+      - name: Save libverdot
+        if: steps.verdot.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: out/verdot/linux
+          key: ${{ steps.verdot.outputs.cache-primary-key }}
       - name: The AppImage
         env:
           HOLYLAND_TOOLCHAIN_CACHE: ${{ github.workspace }}/out/toolchain-linux
@@ -94,8 +111,40 @@ jobs:
           name: linux
           path: dist/*.AppImage
 
+  # Windows' libverdot, cross-built with llvm-mingw's Linux build (the same release as the Windows tools'): SCons and
+  # Godot's build are much slower on Windows' runner
+  verdot-windows:
+    runs-on: ubuntu-22.04
+    if: inputs.version == ''
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore libverdot
+        id: verdot
+        uses: actions/cache/restore@v4
+        with:
+          path: out/verdot/windows
+          key: verdot-windows-${{ hashFiles('third_party/verdot/runtime/**', 'third_party/verdot/tools/build_runtime.py', 'packaging/toolchain.lock') }}
+      - name: libverdot
+        if: steps.verdot.outputs.cache-hit != 'true'
+        run: |
+          pip3 install scons==4.11.1
+          release="$(grep -o 'llvm-mingw/releases/download/[0-9]*' packaging/toolchain.lock | head -1 | cut -d/ -f4)"
+          curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/$release/llvm-mingw-$release-ucrt-ubuntu-22.04-x86_64.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/llvm-mingw-$release-ucrt-ubuntu-22.04-x86_64/bin:$PATH" python3 third_party/verdot/tools/build_runtime.py --out out/verdot --system windows --jobs 4
+      - name: Save libverdot
+        if: steps.verdot.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: out/verdot/windows
+          key: ${{ steps.verdot.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verdot-windows
+          path: out/verdot/windows
+
   windows:
     runs-on: windows-latest
+    needs: verdot-windows
     if: inputs.version == ''
     defaults:
       run:
@@ -125,6 +174,10 @@ jobs:
         with:
           path: out/packaging-cache
           key: packaging-windows-${{ hashFiles('packaging/toolchain.lock') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: verdot-windows
+          path: out/verdot/windows
       - name: The zip and the installer
         run: packaging/windows/build-windows.sh
       - name: Save the downloads

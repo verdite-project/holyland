@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "map": 0,
+  "made_from": "4da868cb71ad47435fbe71320dbcd36add7e6e2ab97f1a4b6a858bb0026a0f7d",
+  "added": {
+    "enemies": [
+      {"copy_of": 1, "kind": "old_smith/smith", "position": [-4300, -50, -8400], "rotation": [0, 3.14159, 0]}
+    ],
+    "items": [
+      {"copy_of": 2, "item": "old_smith/hammer", "position": [-3900, 70, -8800]}
+    ]
+  }
+}

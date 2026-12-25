@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mod_magic.h"
 #include "common.h"
 #include "core/game.h"
 #include "effect/effect.h"
@@ -24,22 +25,21 @@
 #include "ui/menu.h"
 #include "port/hands.h"
 #include "port/platform.h"
+#include "content.h"
 #include "hands_cross.h"
 #include "hands_put.h"
 
 extern GameStatus game_status;
 extern PlayerState player_state;
-extern u8 item_counts[ITEM_COUNT];
-extern LevelDef item_name_defs[ITEM_COUNT];
+extern u8 item_counts[ITEM_ROOM];
+extern LevelDef item_name_defs[ITEM_ROOM];
 extern ItemCommonDef item_common_defs[];
-extern LevelRecord weapon_level_records[70];
-extern LevelRecord worn_item_level_records[160];
+extern LevelRecord weapon_level_records[ITEM_WEAPON_ROOM];
+extern LevelRecord worn_item_level_records[ITEM_WORN_ROOM];
 extern PlayerItemDef weapon_defs[];
 extern FxTableEntry fx_table[];
 extern u8 spell_levels[6][5];
-extern MenuItem weapon_entries[70];
-extern MenuItem spell_entries[91];
-extern MenuItem shortcut_entries[241];
+extern MenuItem shortcut_entries[241]; /* the items (Item_ShortcutEntry), then the spells */
 extern MenuItemList equip_weapon_list;
 extern MenuItemList equip_spell_list;
 extern MenuItemList equip_shortcut_list;
@@ -54,8 +54,6 @@ int Sound_BgmLoadCanYield(void);
 int Message_IsBoxOpen(void);
 const char *Quick_WhyNotInPlay(void); /* game/quicksave.c */
 
-#define WEAPONS 70
-#define SHIELDS 30
 #define SPELLS 91
 #define PRESS_FRAMES 60     /* a press waits this many vblanks at most for the files and sounds */
 #define SWING_FRAMES 120    /* and this many for a swing to end, before a weapon swap */
@@ -74,7 +72,7 @@ static int weapon_owned(int weapon) {
     if (weapon == 0) {
         return 1;
     }
-    return weapon > 0 && weapon < WEAPONS && item_counts[ITEM_WEAPON_FIRST + weapon] != 0 &&
+    return weapon > 0 && Item_IsWeapon(ITEM_WEAPON_FIRST + weapon) && item_counts[ITEM_WEAPON_FIRST + weapon] != 0 &&
            (item_name_defs[ITEM_WEAPON_FIRST + weapon].state & 1) && weapon_level_records[weapon].in_smith_rings == 0;
 }
 
@@ -82,13 +80,14 @@ static int shield_owned(int shield) {
     if (shield == 0) {
         return 1;
     }
-    return shield > 0 && shield < SHIELDS && item_counts[ITEM_WORN_FIRST + shield] != 0 &&
+    return shield > 0 && Item_Kind(ITEM_WORN_FIRST + shield) == ITEM_KIND_SHIELD && item_counts[ITEM_WORN_FIRST + shield] != 0 &&
            (item_name_defs[ITEM_WORN_FIRST + shield].state & 1) && worn_item_level_records[shield].in_smith_rings == 0;
 }
 
-/* ui/menu_screens.c's SPELL_IS_SET: three spells to a slot of spell_levels, numbered from 1 */
+/* ui/menu_screens.c's SPELL_IS_SET: three spells to a slot of spell_levels, numbered from 1; or a mod's */
 static int spell_learned(int spell) {
-    return spell >= 1 && spell < SPELLS && spell_levels[(spell - 1) / 15][((spell - 1) / 3) % 5] == (spell - 1) % 3 + 1;
+    return ModMagic_IsLearned(spell) ||
+           (spell >= 1 && spell < SPELLS && spell_levels[(spell - 1) / 15][((spell - 1) / 3) % 5] == (spell - 1) % 3 + 1);
 }
 
 /* The Magic row's spells (fx_table's item_menu_magic 0: cast in play), the Shortcut row's the others */
@@ -97,12 +96,12 @@ static int battle_spell(int spell) {
 }
 
 static int menu_spell(int spell) {
-    return spell_learned(spell) && fx_table[spell].item_menu_magic == 1;
+    return spell < SPELLS && spell_learned(spell) && fx_table[spell].item_menu_magic == 1; /* (no mod's: a hotkey's number is in saves) */
 }
 
 /* the Shortcut row's items: owned, usable, not the ones it leaves out */
 static int shortcut_item(int item) {
-    return item > 0 && item < 150 && item_counts[item] != 0 && (item_name_defs[item].state & 1) &&
+    return item > 0 && Item_Kind(item) == ITEM_KIND_CARRIED && item_counts[item] != 0 && (item_name_defs[item].state & 1) &&
            !((u8)item_common_defs[item].flags & 1) && !(item >= 145 && item < 148);
 }
 
@@ -130,7 +129,7 @@ static int weapon_held(void) {
 
 
 static MenuItem *weapon_entry(int weapon) {
-    return &weapon_entries[weapon];
+    return Item_RowEntry(ITEM_WEAPON_FIRST + weapon);
 }
 
 static int weapon_value(const MenuItem *item) {
@@ -198,7 +197,7 @@ static int spell_kept(int spell) {
 
 
 static MenuItem *spell_entry(int spell) {
-    return &spell_entries[spell];
+    return ModMagic_Entry(spell);
 }
 
 static int spell_value(const MenuItem *item) {
@@ -220,6 +219,18 @@ static void spell_put_in_hand(int spell) {
         return;
     }
     charge_weapon_magic(player_state.weapon);
+}
+
+void Hands_HoldWeapon(int weapon) {
+    weapon_put_in_hand(weapon);
+}
+
+int Hands_HoldSpell(int spell) {
+    if (!spell_kept(spell)) {
+        return 0;
+    }
+    spell_put_in_hand(spell);
+    return 1;
 }
 
 static int hotkey_held(void) {
@@ -251,7 +262,7 @@ static MenuItem *hotkey_entry(int value) {
     if (HOTKEY_TYPE(value) == HOTKEY_SPELL) {
         return &shortcut_entries[150 + HOTKEY_NUMBER(value)];
     }
-    return &shortcut_entries[HOTKEY_NUMBER(value)];
+    return Item_ShortcutEntry(HOTKEY_NUMBER(value));
 }
 
 /* the Shortcut row's entries: items are group 11, spells group 1 (Menu_Init) */

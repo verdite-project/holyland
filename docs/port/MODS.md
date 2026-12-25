@@ -13,7 +13,7 @@ folder's mods too.
 
 Each folder inside is one mod. They are applied in name order, so where two mods change the same thing the later
 one wins. Holyland notes each overlap (`port_mods_overlaps`, kept per game file, message and name): the log says
-`[mods]   msg/m0034.tm2 replaces the copy from better-signs, which is not used` (and `3 messages or names replace
+`[mods]   msg/m0034.tm2 is used, not the copy from better-signs` (and `3 messages or names replace
 those from ...`), both mods show **On, overlaps** in the Mods tab (as do mods that hook the same game function), and
 each one's page says which mod's changes are used. Tests: `mods_test`. A folder whose name starts with `.` or `_` is skipped: rename `kf4-retranslation` to
 `_kf4-retranslation` to turn it off.
@@ -107,6 +107,8 @@ mods/
       param/item_nam.prm
       msg/m0010.tm2
     text.json           text in place of the game's own
+    story.json          what happens and who says what (MOD_STORIES.md)
+    title.json          the title's picture and music (The title, below)
 ```
 
 **`files/`**: any member of `KF4.DAT`, at its path in the archive (the names are listed in the log, or by the
@@ -138,6 +140,39 @@ anything else the font lacks is drawn as `?` (the log counts them).
 
 The rebuilt `font.txc` must fit the game's room for it, 0x5FC00 bytes (from 0x1A0400 to the end of the 2 MB menu
 heap); the US file takes 0x29994. The log says when it does not, and the messages are then left out.
+
+Scripts, in GDScript: [MOD_SCRIPTS.md](MOD_SCRIPTS.md).
+What happens and who says what, without code: [MOD_STORIES.md](MOD_STORIES.md).
+
+## The title
+
+`title.json` says what is seen and heard before the game begins, and what of the game's own around it is left out:
+
+```json
+{"format": 1, "picture": "title.png", "music": "music/title.ogg", "loudness": 80, "skip": ["logos", "opening", "ending"]}
+```
+
+- `picture`: a PNG of any size, shown as 640 by 448 pixels. What is wider or taller than 4:3 is
+  cut off at the edges. It takes the place of the game's picture and name; Press Start, the menu and the copyright line, in the lower
+  half, stay.
+- `music`: an `.ogg` or `.wav`, over and over while the title is shown (as `play_music`, [MOD_SCRIPTS.md](MOD_SCRIPTS.md)); `loudness`
+  in percent.
+- `skip`: `logos` before the title, the `opening` movie after New Game, the `ending` movie.
+- Where several mods have one, the last mod's is used.
+
+`game.play_ending()`, or the step `the_end` in a story, ends the game: its ending, then the title. `game.return_to_title()`
+(`"ending": false`) goes to the title at once. Either way what was not saved is lost.
+
+## A game of its own
+
+A mod can leave nothing of the disc's own story: its title (`title.json`), the map a new game starts on (`"start": {"map": 70}` in
+`mod.json`), maps of its own (`maps/NNN/`, made in Verdot; 000 to 127, those of the disc too), people, creatures, items and magic
+(`content.json`), what they say, want and do (`story.json`, or scripts), its sounds and music, and an end (`the_end`).
+[`modding/examples/whole_game`](../../modding/examples/whole_game) is a small one, played through in a few minutes, without code and with
+nothing of the disc's in it: copy it and change it piece by piece.
+
+What still is the game's: its menus and their pictures, how the player moves and fights, what kinds of equipment there are (a new one is a
+copy of one of the disc's, with other numbers and looks), and how its creatures and magics move.
 
 ## How it works
 

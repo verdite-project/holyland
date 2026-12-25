@@ -5,6 +5,8 @@
    in the game's code) stays the same. Game thread only. */
 #include "common.h"
 #include "core/game.h"
+#include "item/item.h"
+#include "content.h"
 #include "gfx/gs.h"
 #include "player/player.h"
 #include "ui/menu.h"
@@ -12,9 +14,9 @@
 #include "port/host.h"
 #include <stdio.h>
 
-extern LevelRecord weapon_level_records[70];
-extern LevelRecord worn_item_level_records[160];
-extern LevelDef item_name_defs[380];
+extern LevelRecord weapon_level_records[ITEM_WEAPON_ROOM];
+extern LevelRecord worn_item_level_records[ITEM_WORN_ROOM];
+extern LevelDef item_name_defs[ITEM_ROOM];
 extern ColorBytes menu_draw_color;
 extern ClockTime current_play_time;
 int PlayTime_SecondsBetween(ClockTime start, ClockTime end);
@@ -26,7 +28,7 @@ void SmithJobs_DrawTime(s32 item_number, GsPackedWord pen);
    to 379: worn), from current_play_time; 0 or less: done. The negation of Smith_BuildItemRings's test of the item:
    the wait is upgrade_wait_minutes of play time from LevelRecord.last_upgraded. */
 s32 SmithJobs_SecondsLeft(s32 item_number) {
-    LevelRecord *record = item_number < 220 ? &weapon_level_records[item_number - 150] :
+    LevelRecord *record = Item_IsWeapon(item_number) ? &weapon_level_records[item_number - 150] :
                                               &worn_item_level_records[item_number - 220];
 
     return item_name_defs[item_number].upgrade_wait_minutes * 60 -

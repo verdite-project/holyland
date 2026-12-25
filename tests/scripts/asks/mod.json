@@ -1,0 +1,2 @@
+{"id":"asks","name":"Asks","version":"1","game":"holyland","script":"scripts/main.gd",
+ "keys":[{"key":"wave","label":"Wave","default":"key:B"}]}
