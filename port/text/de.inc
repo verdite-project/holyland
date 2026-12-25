@@ -286,6 +286,8 @@
 {"Menus", "Menüs"},
 {"Item Categories", "Gegenstandskategorien"},
 {"The menu's Item screen lists categories first (Consumables, Maps, and so on), then the chosen category's items.", "Der Gegenstandsbildschirm des Menüs listet zuerst Kategorien (Verbrauchsgüter, Karten und so weiter), dann die Gegenstände der gewählten Kategorie."},
+{"Narrow Map Arrow", "Schmaler Kartenpfeil"},
+{"Make the arrow on maps opened from Items narrower so your facing direction is easier to see.", "Ein schmalerer Pfeil auf den über das Inventar geöffneten Karten zeigt die Blickrichtung deutlicher an."},
 {"Mark Equipped Items", "Ausgerüstetes markieren"},
 {"Shops and the blacksmith show (E) after the items you have equipped.", "Läden und der Schmied zeigen (E) hinter den Gegenständen, die du ausgerüstet hast."},
 {"HUD", "HUD"},

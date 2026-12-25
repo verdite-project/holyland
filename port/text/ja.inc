@@ -286,6 +286,8 @@
 {"Menus", "メニュー"},
 {"Item Categories", "アイテムの分類"},
 {"The menu's Item screen lists categories first (Consumables, Maps, and so on), then the chosen category's items.", "メニューのアイテム画面で、最初に分類（消費品、地図など）を表示し、次に選んだ分類のアイテムを表示します。"},
+{"Narrow Map Arrow", "地図の矢印を細くする"},
+{"Make the arrow on maps opened from Items narrower so your facing direction is easier to see.", "アイテムから開く地図の矢印を細くして、向いている方向をわかりやすくします。"},
 {"Mark Equipped Items", "装備中のアイテムに印"},
 {"Shops and the blacksmith show (E) after the items you have equipped.", "店と鍛冶屋で、装備中のアイテムの後ろに(E)を表示します。"},
 {"HUD", "HUD"},

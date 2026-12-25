@@ -1276,6 +1276,13 @@ void set_item_categories(int on) {
     port_settings.item_categories = port_options.item_categories = on;
     changed();
 }
+int get_narrow_map_arrow() {
+    return port_options.narrow_map_arrow != 0;
+}
+void set_narrow_map_arrow(int on) {
+    port_settings.narrow_map_arrow = port_options.narrow_map_arrow = on;
+    changed();
+}
 int get_detailed_notices() {
     return port_options.detailed_notices != 0;
 }
@@ -1888,6 +1895,8 @@ const SettingRow interface_rows[] = {
      "chosen category's items.", RowKind::toggle, on_off, {}, get_item_categories, set_item_categories},
     {"Mark Equipped Items", "Shops and the blacksmith show (E) after the items you have equipped.", RowKind::toggle,
      on_off, {}, get_equipped_mark, set_equipped_mark},
+    {"Narrow Map Arrow", "Make the arrow on maps opened from Items narrower so your facing direction is easier to see.",
+     RowKind::toggle, on_off, {}, get_narrow_map_arrow, set_narrow_map_arrow},
     {"HUD", "", RowKind::heading},
     {"Fade When Idle",
      "The health and magic bars, quick slots, minimap and ailment timers fade after a few seconds without attacking, "

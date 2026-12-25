@@ -28,7 +28,7 @@
                     "menu_mouse": ["cross", "circle", "cross"],
                     "bindings": {"square": ["key:Space", "mouse:left", "pad:x"]}},
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
-                    "equipped_mark": false, "item_categories": false, "detailed_notices": false, "instant_smith": false,
+                    "equipped_mark": false, "item_categories": false, "narrow_map_arrow": false, "detailed_notices": false, "instant_smith": false,
                     "smith_jobs": false,
                     "attack_tracking": 0, "sidestep_room": 100, "hud_fade": "off"},
        "game":     {"language": "fr"},
@@ -136,6 +136,7 @@ PortSettings port_settings = {
     .door_speed = 1,
     .equipped_mark = 0,
     .item_categories = 0,
+    .narrow_map_arrow = 0,
     .detailed_notices = 0,
     .instant_smith = 0,
     .smith_jobs = 0,
@@ -180,6 +181,10 @@ int port_equipped_mark(void) {
 /* (the menu's Item line: src/game/ui/menu_screens.c, via port/host.h) */
 int port_item_categories(void) {
     return port_options.item_categories != 0;
+}
+
+int port_narrow_map_arrow(void) {
+    return port_options.narrow_map_arrow != 0;
 }
 
 /* (the notices: src/game/ui/message.c, via port/host.h) */
@@ -691,6 +696,8 @@ void port_settings_load(void) {
     s->equipped_mark = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "equipped_mark", s->equipped_mark);
     s->item_categories = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "item_categories",
         s->item_categories);
+    s->narrow_map_arrow = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "narrow_map_arrow",
+        s->narrow_map_arrow);
     s->detailed_notices = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "detailed_notices",
         s->detailed_notices);
     s->instant_smith = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "instant_smith", s->instant_smith);
@@ -773,6 +780,7 @@ void port_settings_load(void) {
     }
     port_options.equipped_mark = s->equipped_mark; /* (no command-line switch) */
     port_options.item_categories = s->item_categories; /* (no command-line switch) */
+    port_options.narrow_map_arrow = s->narrow_map_arrow;
     port_options.detailed_notices = s->detailed_notices; /* (no command-line switch) */
     port_options.instant_smith = s->instant_smith;
     port_options.smith_jobs = s->smith_jobs;
@@ -1032,6 +1040,7 @@ void port_settings_save(void) {
     put(section("mods"), "auto_loot_gold", cJSON_CreateBool(s->auto_loot_gold));
     put(section("mods"), "equipped_mark", cJSON_CreateBool(s->equipped_mark));
     put(section("mods"), "item_categories", cJSON_CreateBool(s->item_categories));
+    put(section("mods"), "narrow_map_arrow", cJSON_CreateBool(s->narrow_map_arrow));
     put(section("mods"), "detailed_notices", cJSON_CreateBool(s->detailed_notices));
     put(section("mods"), "instant_smith", cJSON_CreateBool(s->instant_smith));
     put(section("mods"), "smith_jobs", cJSON_CreateBool(s->smith_jobs));

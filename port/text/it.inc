@@ -286,6 +286,8 @@
 {"Menus", "Menu"},
 {"Item Categories", "Categorie oggetti"},
 {"The menu's Item screen lists categories first (Consumables, Maps, and so on), then the chosen category's items.", "La schermata Oggetti del menu elenca prima le categorie (Consumabili, Mappe e così via), poi gli oggetti della categoria scelta."},
+{"Narrow Map Arrow", "Freccia della mappa stretta"},
+{"Make the arrow on maps opened from Items narrower so your facing direction is easier to see.", "Restringe la freccia sulle mappe aperte da Oggetti per indicare più chiaramente la direzione in cui guardi."},
 {"Mark Equipped Items", "Segna oggetti equipaggiati"},
 {"Shops and the blacksmith show (E) after the items you have equipped.", "I negozi e il fabbro mostrano (E) dopo gli oggetti che hai equipaggiato."},
 {"HUD", "HUD"},
