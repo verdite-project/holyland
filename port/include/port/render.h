@@ -55,6 +55,11 @@ typedef enum {
 /* block: the block's bytes (its first qword is the VIF stream's first); key: what identifies it
    (its EE address); returns 0 when the block is not something it can draw (rd_mesh_why says why) */
 RdMesh rd_mesh_from_block(const void *block, uint32_t qwords, uint32_t key, uint32_t gen, RdVertexFormat fmt);
+/* A model part's data blocks as one mesh: blocks (1 or more) of them one after another from first, each a qword whose
+   low 16 bits are its length in qwords, then that many (what a DMA REF of it sends). VU1's memory holds 39 vertices of
+   a strip, so a part is cut into hundreds of blocks; drawn natively it is one mesh, hashed, looked up and kept whole
+   (as with RD_GEN_HASH). key: the first block's EE address. 0: a block of it is not something this can draw */
+RdMesh rd_mesh_from_part(const void *first, uint32_t blocks, uint32_t key, RdVertexFormat fmt);
 /* the game wrote the block at key: the next rd_mesh_from_block parses it again (with a caller's gen) */
 void rd_mesh_touch(uint32_t key);
 /* why the last rd_mesh_from_block returned 0 (a constant string) */
@@ -146,6 +151,10 @@ typedef struct {
    drawn, before or after it), where its place, fog, colour and ST are its own. The modern sky (--sky modern,
    game/native_draw/nd_sky.c; P3-2) */
 #define RD_DRAW_FAR_Z 0x4u
+/* (program 0x000) a triangle VU1 would leave out (a corner past its guard band or behind the eye) is drawn whole in the
+   frame too, the GPU cutting it to the screen (whole_triangle.h), as the pictures between always draw it. So the CPU
+   does not cut the map up near the eye (ModelScreen_CutClippedTriangles) for a record drawn natively */
+#define RD_DRAW_WHOLE 0x8u
 
 /* ---- Screen passes (P7: docs/port/NATIVE_DRAW.md 1.3) ------------------------------------------
    A full-screen pass of GameLoop_DrawFrame's (the brightness, a tint, a fill or fade, the flicker filter,

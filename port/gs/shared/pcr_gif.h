@@ -83,6 +83,24 @@ bool take_capture_registers(std::span<const uint8_t> record, GsRegisterFile &fil
 
 // A kick not numbered (gsn.h's GSN_IM_NONE): outside a picture between's walk, or not of the packets fed
 constexpr uint32_t no_kick = 0xFFFFFFFFu;
+// Whether TEST's alpha test passes a pixel of alpha 0x80, the GS's 1.0 (none, or one 0x80 passes)
+constexpr bool alpha_test_passes_one(uint64_t test) {
+    const uint32_t one = 0x80, atst = uint32_t(test >> 1) & 7, aref = uint32_t(test >> 4) & 0xFF;
+    if (!(test & 1)) {
+        return true;
+    }
+    switch (atst) {
+    case 0: return false; // NEVER
+    case 1: return true;  // ALWAYS
+    case 2: return one < aref;
+    case 3: return one <= aref;
+    case 4: return one == aref;
+    case 5: return one >= aref;
+    case 6: return one > aref;
+    default: return one != aref;
+    }
+}
+
 // (a frame walked once) The first number of a native draw's kicks numbered (GifFrontEnd::number_native_kicks): far
 // above any frame's packets' kicks, made the frame's kicks' count on when the frame's own walk is made its pictures'
 // (pcr_canvas.h's as_picture_walk, Between::adopt_live_kicks)

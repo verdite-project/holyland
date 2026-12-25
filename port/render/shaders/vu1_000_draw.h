@@ -26,3 +26,4 @@ struct Draw {
 #define ND_C_EYE 8
 #define ND_C_WAVE 16
 #define ND_C_FAR 32
+#define ND_C_WHOLE 64

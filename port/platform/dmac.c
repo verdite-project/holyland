@@ -1,10 +1,9 @@
 /* The EE's DMA controller, played by a host thread (port/include/port/platform.h).
 
-   The game starts a channel by storing STR into its CHCR, in about fifty places, and then waits in a
-   loop for the hardware to clear it again, often with no call to the host in between (the menus draw
-   each glyph that way). Nothing on the PC sees a store into the register page, so this thread looks
-   at the ten CHCRs, finishes each channel it finds started and clears its STR, as the hardware does
-   alongside the CPU.
+   The game starts a channel by storing STR into its CHCR, in about fifty places, and waits in a loop for the
+   hardware to clear it. In the port's copy of the game (patches/game) those stores and loops are calls,
+   port_dma_start and port_dma_wait (port/include/port/host.h): a start hands the transfer to this thread,
+   which finishes it and clears its STR, as the hardware does alongside the CPU.
 
    Channels 1 (VIF1) and 2 (GIF) carry the graphics: their packets, in normal mode or as a source
    chain of DMA tags, are read here before STR is cleared, so the game cannot reuse a packet the GS
@@ -22,16 +21,13 @@
    no time between them, a PATH1 or PATH2 packet never waits for PATH3, and GIF_STAT's APATH reads 0
    (idle) whenever the game looks.
 
-   The game's EE time does not move while it spins on a register (port/platform/kernel.c), so how soon
+   The game's EE time does not move while it waits for a channel (port/platform/kernel.c), so how soon
    this thread clears STR never changes what the game does, only how long the host takes. The end
    interrupts are the kernel's to time (port_dmac_ends).
 
-   The thread spins while the game is starting channels, and naps once it has been idle for a while.
-   The calls that come before a game's own channel start (FlushCache, the libgraph and libdma calls)
-   wake it, so the nap rarely costs the game a wait. While the game's thread sleeps until a vblank is
-   due (port_dmac_game_sleeps) nothing can start a channel, so the thread naps as soon as its queue is
-   empty: spinning there kept a whole core busy through all of play (97% of one at 170 Hz, against 14% now),
-   for a game's thread that runs about an eighth of the time. */
+   With nothing to do the thread sleeps until it is handed work, and a wait sleeps until the work is done.
+   Both look for a few microseconds first (SPINS_BEFORE_SLEEP): the menus send each glyph and wait for it,
+   and two thread switches a glyph would cost more than the glyph. */
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -71,9 +67,8 @@
 #define TAG_CALL 5
 #define TAG_RET 6
 #define TAG_END 7
-/* polls with nothing started before the thread naps, and the nap */
-#define SPINS_BEFORE_NAP 200000
-#define NAP_SECONDS 0.0002
+/* looks at the queue, or at a channel waited for, before the thread sleeps: some 10 to 40 microseconds */
+#define SPINS_BEFORE_SLEEP 1000
 
 static const uint32_t chcr_address[10] = {
     0x10008000, /* 0 VIF0 */
@@ -90,16 +85,15 @@ static const uint32_t chcr_address[10] = {
 
 static volatile int *chcr[10];
 static volatile uint64_t transfers[10];
-static volatile int wake_requested;
-static volatile int call_done;
-static volatile int game_sleeps; /* the game's thread waits for a vblank's time (port_dmac_game_sleeps) */
 
 #ifdef _WIN32
-static CRITICAL_SECTION nap_lock;
-static CONDITION_VARIABLE nap_signal;
+static CRITICAL_SECTION queue_lock;
+static CONDITION_VARIABLE work_queued; /* (the controller waits) */
+static CONDITION_VARIABLE work_done;   /* (the game's thread waits) */
 #else
-static pthread_mutex_t nap_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t nap_signal = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t work_queued = PTHREAD_COND_INITIALIZER; /* (the controller waits) */
+static pthread_cond_t work_done = PTHREAD_COND_INITIALIZER;   /* (the game's thread waits) */
 #endif
 
 static void cpu_relax(void) {
@@ -108,29 +102,30 @@ static void cpu_relax(void) {
 #endif
 }
 
-static void nap(void) {
+static void lock_queue(void) {
 #ifdef _WIN32
-    EnterCriticalSection(&nap_lock);
-    if (!__atomic_load_n(&wake_requested, __ATOMIC_ACQUIRE)) {
-        SleepConditionVariableCS(&nap_signal, &nap_lock, 1);
-    }
-    LeaveCriticalSection(&nap_lock);
+    EnterCriticalSection(&queue_lock);
 #else
-    struct timespec until;
-
-    pthread_mutex_lock(&nap_lock);
-    if (!__atomic_load_n(&wake_requested, __ATOMIC_ACQUIRE)) {
-        clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_nsec += (long)(NAP_SECONDS * 1e9);
-        if (until.tv_nsec >= 1000000000L) {
-            until.tv_sec++;
-            until.tv_nsec -= 1000000000L;
-        }
-        pthread_cond_timedwait(&nap_signal, &nap_lock, &until);
-    }
-    pthread_mutex_unlock(&nap_lock);
+    pthread_mutex_lock(&queue_lock);
 #endif
 }
+
+static void unlock_queue(void) {
+#ifdef _WIN32
+    LeaveCriticalSection(&queue_lock);
+#else
+    pthread_mutex_unlock(&queue_lock);
+#endif
+}
+
+/* (queue_lock held; let go of while asleep) */
+#ifdef _WIN32
+#define SLEEP_UNTIL(signal) SleepConditionVariableCS(&(signal), &queue_lock, INFINITE)
+#define SIGNAL(signal) WakeAllConditionVariable(&(signal))
+#else
+#define SLEEP_UNTIL(signal) pthread_cond_wait(&(signal), &queue_lock)
+#define SIGNAL(signal) pthread_cond_broadcast(&(signal))
+#endif
 
 /* ---- Reading a channel's packets --------------------------------------------------------------- */
 #define CHANNEL_REG(channel, offset) EE_HW(volatile uint32_t *, chcr_address[channel] + (offset))
@@ -289,27 +284,16 @@ done:
 }
 
 /* ---- PATH3 ------------------------------------------------------------------------------------- */
-#define GIF_MODE_M3R 1
-
-/* PATH3 is masked: by VIF1's MSKPATH3, or by GIF_MODE's M3R (which the game writes). */
+/* PATH3 is masked, by VIF1's MSKPATH3 (nothing in the game writes GIF_MODE's M3R) */
 static int path3_masked(void) {
-    return port_vif1_path3_masked() || (*EE_HW(volatile uint32_t *, 0x10003010) & GIF_MODE_M3R);
+    return port_vif1_path3_masked();
 }
 
 static void run_transfer(int channel);
 
 /* ---- The work queue ---------------------------------------------------------------------------
    What the controller does, in the order the game asked for it: the channels it started, the calls
-   port_dmac_call makes, and the vblanks' scanouts. A start is taken into the queue ("claimed") by
-   whichever thread sees its STR first:
-   - the game's thread, at every call into the host (port_dmac_wake, which FlushCache and the
-     libraries call, and every kernel call), takes the starts it made since the last one;
-   - this thread takes the starts made since, for a game that spins on STR with no call.
-   Two channels started between two calls are seen together, and taken in the order of their
-   numbers, after reading the CHCRs from the last to the first. That is the game's order: it starts
-   channel 1 only right after a call (FlushCache, sceDmaSend), so a channel 2 started before it has
-   been taken already; and on an x86 the game's stores are seen in the order it made them, so channel
-   2's STR is never seen before the channel 1 STR stored ahead of it. */
+   port_dmac_call makes, and the vblanks' scanouts. The game's thread queues, the controller takes. */
 #define QUEUE_SIZE 1024
 
 typedef enum { WORK_CHANNEL, WORK_CALL, WORK_VSYNC } WorkKind;
@@ -322,111 +306,77 @@ typedef struct {
 } Work;
 
 static Work queue[QUEUE_SIZE];
-static uint64_t queue_head; /* under queue_lock */
-static uint64_t queue_tail; /* under queue_lock */
-static volatile int queue_lock;
-static int claimed[10];              /* under queue_lock: the channel's start is in the queue */
-static volatile uint64_t starts[10]; /* starts claimed */
-static volatile uint64_t ends[10];   /* transfers finished */
+static volatile uint64_t queue_head; /* written under queue_lock */
+static volatile uint64_t queue_tail; /* written under queue_lock */
+static volatile uint64_t works_done; /* written under queue_lock: the works the controller has finished */
+static volatile uint64_t starts[10]; /* the game's thread: transfers started */
+static volatile uint64_t ends[10];   /* written under queue_lock: transfers finished */
 static uint64_t ends_reported[10];   /* the game's thread: the starts port_dmac_ends has gone past */
 static int path3_parked;             /* this thread: channel 2 waits for PATH3 to be unmasked */
 
-static void lock_queue(void) {
-    while (__atomic_exchange_n(&queue_lock, 1, __ATOMIC_ACQUIRE)) {
-        cpu_relax();
-    }
+static uint64_t count_of(const volatile uint64_t *count) {
+    return __atomic_load_n(count, __ATOMIC_ACQUIRE);
 }
 
-static void unlock_queue(void) {
-    __atomic_store_n(&queue_lock, 0, __ATOMIC_RELEASE);
-}
+/* (the game's thread) Returns once *count is at least `wanted` */
+static void wait_for_count(const volatile uint64_t *count, uint64_t wanted) {
+    int i;
 
-/* Claims the channels found started, then queues `work` if there is some. Returns how much it
-   queued, or -1 when the queue has no room for all of it. */
-static int claim_starts(const Work *work) {
-    uint64_t head;
-    int seen[10];
-    int channel;
-
-    lock_queue();
-    head = queue_head;
-    if (QUEUE_SIZE - (head - queue_tail) < 11) {
-        unlock_queue();
-        return -1;
-    }
-    for (channel = 9; channel >= 0; channel--) {
-        seen[channel] = channel != 4 && !claimed[channel] && (__atomic_load_n(chcr[channel], __ATOMIC_ACQUIRE) & CHCR_STR);
-    }
-    for (channel = 0; channel < 10; channel++) {
-        if (seen[channel]) {
-            Work *start = &queue[queue_head++ % QUEUE_SIZE];
-
-            start->kind = WORK_CHANNEL;
-            start->channel = channel;
-            claimed[channel] = 1;
-            __atomic_store_n(&starts[channel], starts[channel] + 1, __ATOMIC_RELEASE);
+    for (i = 0; i < SPINS_BEFORE_SLEEP; i++) {
+        if (count_of(count) >= wanted) {
+            return;
         }
-    }
-    if (work != NULL) {
-        queue[queue_head++ % QUEUE_SIZE] = *work;
-    }
-    head = queue_head - head;
-    unlock_queue();
-    return (int)head;
-}
-
-static int take_work(Work *work) {
-    int found = 0;
-
-    lock_queue();
-    if (queue_tail != queue_head) {
-        *work = queue[queue_tail++ % QUEUE_SIZE];
-        found = 1;
-    }
-    unlock_queue();
-    return found;
-}
-
-static void wake_thread(void) {
-    if (__atomic_exchange_n(&wake_requested, 1, __ATOMIC_ACQ_REL)) {
-        return;
-    }
-#ifdef _WIN32
-    EnterCriticalSection(&nap_lock);
-    WakeConditionVariable(&nap_signal);
-    LeaveCriticalSection(&nap_lock);
-#else
-    pthread_mutex_lock(&nap_lock);
-    pthread_cond_signal(&nap_signal);
-    pthread_mutex_unlock(&nap_lock);
-#endif
-}
-
-/* The game's thread: claims its starts and queues `work`, waiting for room. It wakes this thread when
-   that queued something, or with `wake` always (the game is about to start a channel). */
-static void queue_from_game(const Work *work, int wake) {
-    int queued;
-
-    if (chcr[0] == NULL) {
-        return; /* (the kernel's calls before the controller starts) */
-    }
-    while ((queued = claim_starts(work)) < 0) {
-        wake_thread();
         cpu_relax();
     }
-    if (queued > 0 || wake) {
-        wake_thread();
+    lock_queue();
+    while (count_of(count) < wanted) {
+        SLEEP_UNTIL(work_done);
     }
+    unlock_queue();
 }
 
-/* The channel's transfer is done: STR clears (with the rest of CHCR as `value`). */
+/* (the game's thread) Queues work, waiting for room, and returns its number: done when works_done reaches it */
+static uint64_t queue_work(Work work) {
+    uint64_t number;
+
+    lock_queue();
+    while (queue_head - queue_tail >= QUEUE_SIZE) {
+        SLEEP_UNTIL(work_done);
+    }
+    queue[queue_head % QUEUE_SIZE] = work;
+    number = queue_head + 1;
+    __atomic_store_n(&queue_head, number, __ATOMIC_RELEASE);
+    SIGNAL(work_queued);
+    unlock_queue();
+    return number;
+}
+
+/* (the controller) The next work, once there is some */
+static Work take_work(void) {
+    Work work;
+    int i;
+
+    for (i = 0; i < SPINS_BEFORE_SLEEP && count_of(&queue_head) == queue_tail; i++) {
+        cpu_relax();
+    }
+    lock_queue();
+    while (queue_head == queue_tail) {
+        SLEEP_UNTIL(work_queued);
+    }
+    work = queue[queue_tail % QUEUE_SIZE];
+    __atomic_store_n(&queue_tail, queue_tail + 1, __ATOMIC_RELEASE);
+    unlock_queue();
+    return work;
+}
+
+/* (the controller) The channel's transfer is done: STR clears (with the rest of CHCR as `value`). */
 static void finish(int channel, int value) {
     lock_queue();
-    claimed[channel] = 0;
     __atomic_store_n(chcr[channel], value, __ATOMIC_RELEASE);
-    unlock_queue();
     __atomic_fetch_add(&transfers[channel], 1, __ATOMIC_RELAXED);
     __atomic_store_n(&ends[channel], ends[channel] + 1, __ATOMIC_RELEASE);
+    SIGNAL(work_done);
+    unlock_queue();
 }
 
 /* A started channel's transfer, all of it. Channel 2 waits while PATH3 is masked, as the GIF stops
@@ -502,7 +452,6 @@ static void run_work_kind(const Work *work) {
         break;
     case WORK_CALL:
         work->fn(work->arg);
-        __atomic_store_n(&call_done, 1, __ATOMIC_RELEASE);
         break;
     case WORK_VSYNC:
         port_gs_run_vsync();
@@ -516,31 +465,20 @@ static DWORD WINAPI dmac_thread(void *unused)
 static void *dmac_thread(void *unused)
 #endif
 {
-    int idle = 0;
-
     (void)unused;
     port_name_thread("kf4-dma");
     port_play_thread();
     for (;;) {
-        Work work;
+        Work work = take_work();
 
-        claim_starts(NULL);
-        if (take_work(&work)) {
-            run_work(&work);
-            idle = 0;
-            continue;
+        run_work(&work);
+        if (count_of(&queue_head) == queue_tail) {
+            port_gs_send_packets();
         }
-        if (path3_parked) {
-            port_gif_path3_poll(); /* (GIF_MODE's M3R) */
-        }
-        if (__atomic_exchange_n(&wake_requested, 0, __ATOMIC_ACQ_REL)) {
-            idle = 0;
-        }
-        if (++idle < SPINS_BEFORE_NAP && !__atomic_load_n(&game_sleeps, __ATOMIC_ACQUIRE)) {
-            cpu_relax();
-            continue;
-        }
-        nap();
+        lock_queue();
+        __atomic_store_n(&works_done, works_done + 1, __ATOMIC_RELEASE);
+        SIGNAL(work_done);
+        unlock_queue();
     }
     return 0;
 }
@@ -554,8 +492,9 @@ void port_dmac_start(void) {
     port_vif1_reset();
     port_vu1_reset();
 #ifdef _WIN32
-    InitializeCriticalSection(&nap_lock);
-    InitializeConditionVariable(&nap_signal);
+    InitializeCriticalSection(&queue_lock);
+    InitializeConditionVariable(&work_queued);
+    InitializeConditionVariable(&work_done);
     if (CreateThread(NULL, 0, dmac_thread, NULL, 0, NULL) == NULL) {
         PORT_FATAL("cannot start the DMA controller's thread");
     }
@@ -571,24 +510,16 @@ void port_dmac_start(void) {
 #endif
 }
 
-void port_dmac_wake(void) {
-    queue_from_game(NULL, 1);
+/* ---- The game's thread ------------------------------------------------------------------------- */
+void port_dma_start(int channel, int value) {
+    port_dma_wait(channel);
+    __atomic_store_n(chcr[channel], value, __ATOMIC_RELEASE);
+    __atomic_store_n(&starts[channel], starts[channel] + 1, __ATOMIC_RELEASE);
+    queue_work((Work){WORK_CHANNEL, channel, NULL, NULL});
 }
 
-void port_dmac_game_sleeps(int sleeps) {
-    if (sleeps) {
-        __atomic_store_n(&game_sleeps, 1, __ATOMIC_RELEASE);
-        return;
-    }
-    __atomic_store_n(&game_sleeps, 0, __ATOMIC_RELEASE);
-    wake_thread(); /* (spinning again before the game can start a channel) */
-}
-
-void port_dmac_wait(int channel) {
-    port_dmac_wake();
-    while (__atomic_load_n(chcr[channel], __ATOMIC_ACQUIRE) & CHCR_STR) {
-        cpu_relax();
-    }
+void port_dma_wait(int channel) {
+    wait_for_count(&ends[channel], starts[channel]);
 }
 
 /* A channel's transfer takes no EE time, so it has ended by the first kernel call after its start:
@@ -597,26 +528,17 @@ uint32_t port_dmac_ends(uint32_t wanted) {
     uint32_t ended = 0;
     int channel;
 
-    queue_from_game(NULL, 0);
     for (channel = 0; channel < 10; channel++) {
-        uint64_t started = __atomic_load_n(&starts[channel], __ATOMIC_ACQUIRE);
-
-        if (started == ends_reported[channel]) {
+        if (starts[channel] == ends_reported[channel]) {
             continue;
         }
-        ends_reported[channel] = started;
+        ends_reported[channel] = starts[channel];
         if (wanted & (1u << channel)) {
-            while (__atomic_load_n(&ends[channel], __ATOMIC_ACQUIRE) < started) {
-                cpu_relax();
-            }
+            port_dma_wait(channel);
             ended |= 1u << channel;
         }
     }
     return ended;
-}
-
-volatile int *port_dmac_chcr(int channel) {
-    return chcr[channel];
 }
 
 uint64_t port_dmac_transfers(int channel) {
@@ -624,30 +546,29 @@ uint64_t port_dmac_transfers(int channel) {
 }
 
 void port_dmac_call(void (*fn)(void *), void *arg) {
-    Work work = {WORK_CALL, 0, fn, arg};
-
-    __atomic_store_n(&call_done, 0, __ATOMIC_RELAXED);
-    queue_from_game(&work, 1);
-    while (!__atomic_load_n(&call_done, __ATOMIC_ACQUIRE)) {
-        cpu_relax();
-    }
+    wait_for_count(&works_done, queue_work((Work){WORK_CALL, 0, fn, arg}));
 }
 
 void port_dmac_post_vsync(void) {
-    Work work = {WORK_VSYNC, 0, NULL, NULL};
+    queue_work((Work){WORK_VSYNC, 0, NULL, NULL});
+}
 
-    queue_from_game(&work, 1);
+void port_dmac_wait_work(void) {
+    uint64_t done = count_of(&works_done);
+
+    if (done < queue_head) {
+        wait_for_count(&works_done, done + 1);
+    }
 }
 
 /* ---- Save states -------------------------------------------------------------------------------
    Taken on this thread (port_dmac_call), so the queue holds nothing: what the game started before is
-   done, but for a channel 2 that waits for PATH3 (still claimed, its STR still set). */
+   done, but for a channel 2 that waits for PATH3 (its STR still set). */
 void port_dmac_state(PortStateIo *io) {
     if (queue_head != queue_tail) {
         PORT_FATAL("a save state with the DMA controller's queue not empty");
     }
     port_state_bytes(io, (void *)transfers, sizeof(transfers));
-    PORT_STATE(io, claimed);
     port_state_bytes(io, (void *)starts, sizeof(starts));
     port_state_bytes(io, (void *)ends, sizeof(ends));
     PORT_STATE(io, ends_reported);

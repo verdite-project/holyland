@@ -34,7 +34,7 @@ DmaChan *sceDmaGetChan(unsigned int id) {
     if (id >= 10) {
         return NULL;
     }
-    port_dmac_wait((int)id);
+    port_dma_wait((int)id);
     return EE_HW(DmaChan *, channel_base[id]);
 }
 
@@ -67,31 +67,28 @@ int sceDmaReset(int mode) {
 void sceDmaSend(DmaChan *channel, void *addr) {
     int number = channel_number(channel);
 
-    port_dmac_wait(number);
+    port_dma_wait(number);
     channel->tadr = (int)EE_WORD(addr);
     channel->qwc = 0;
-    channel->chcr = (channel->chcr & ~0xC) | 0x105;
-    port_dmac_wake();
+    port_dma_start(number, (channel->chcr & ~0xC) | 0x105);
 }
 
 /* Starts qwc quadwords at addr (normal mode, from memory). */
 void sceDmaSendN(DmaChan *channel, void *addr, int qwc) {
     int number = channel_number(channel);
 
-    port_dmac_wait(number);
+    port_dma_wait(number);
     channel->madr = (int)EE_WORD(addr);
     channel->qwc = qwc;
-    channel->chcr = (channel->chcr & ~0xC) | 0x101;
-    port_dmac_wake();
+    port_dma_start(number, (channel->chcr & ~0xC) | 0x101);
 }
 
 /* Mode 1: whether the channel is still running; else waits until it is done and returns 0. */
 int sceDmaSync(DmaChan *channel, int mode, int timeout) {
     (void)timeout;
     if (mode == 1) {
-        port_dmac_wake();
         return (channel->chcr >> 8) & 1;
     }
-    port_dmac_wait(channel_number(channel));
+    port_dma_wait(channel_number(channel));
     return 0;
 }

@@ -47,6 +47,7 @@ constexpr uint32_t no_trace = 0xFFFFFFFFu; // (pcr_common.h's PCR_NO_TRACE)
 constexpr uint32_t no_plane = 0xFFFFFFFFu; // (pcr_exact_z.h's PCR_NO_PLANE)
 // (tex1) the sampled texture read at the GPU's own level, its levels made on the PC (pcr_common.h's PCR_TEX1_GPU_LEVELS)
 constexpr uint32_t tex1_gpu_levels = 0x2000u;
+constexpr uint32_t tex1_surface_sampler = 0x4000; // (a drawn surface read by the GPU's sampler)
 
 constexpr uint32_t F_TME = 0x1;
 constexpr uint32_t F_FST = 0x2;
@@ -73,6 +74,7 @@ constexpr uint32_t F_ZALWAYS = 0x20000000;
 constexpr uint32_t F_DATE_MARK = 0x40000000;
 constexpr uint32_t F_DATE_CLEARS = 0x200000;
 constexpr uint32_t F_SCN_OWN_DEPTH = 0x200000; // (the scene renderer's settled decals' own depth: pcr_common.h; the rule's bit above)
+constexpr uint32_t F_SCN_CORNER_DEPTH = F_ZALWAYS; // (the scene renderer's, tested by its corners' depth: pcr_common.h; the rule's bit)
 constexpr uint32_t F_LAYER = 0x80000; // (developers' KF4_PC_DEPTH=layers: pcr_common.h)
 constexpr uint32_t F_PIXEL_CLAMP = 0x80000000u; // (... and its Z clamped at each pixel: pcr_common.h)
 enum : uint32_t { SRC_CT32 = 0, SRC_CT24 = 1, SRC_CT16 = 2, SRC_INDEX = 3, SRC_SURFACE = 4, SRC_SAMPLED = 5 };

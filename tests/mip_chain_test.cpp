@@ -63,6 +63,27 @@ void transparent_colour_left_out() {
     CHECK(mip_chain_below(clear, 2, 2)[0] == rgba(2, 0, 0, 0));
 }
 
+void one_alpha_is_the_same_average() {
+    // four texels of one alpha: the weighted average is the plain one, rounded alike, at every alpha
+    uint32_t seed = 1;
+    for (uint32_t alpha = 0; alpha < 256; alpha++) {
+        std::vector<uint32_t> four(4);
+        uint32_t sum[3] = {};
+        for (uint32_t &t : four) {
+            seed = seed * 1664525u + 1013904223u;
+            t = (seed >> 8) | alpha << 24;
+            for (uint32_t c = 0; c < 3; c++) {
+                sum[c] += (t >> (8 * c)) & 0xFF;
+            }
+        }
+        uint32_t want[3];
+        for (uint32_t c = 0; c < 3; c++) {
+            want[c] = alpha ? (sum[c] * alpha + 2 * alpha) / (4 * alpha) : (sum[c] + 2) / 4;
+        }
+        CHECK(mip_chain_below(four, 2, 2)[0] == rgba(want[0], want[1], want[2], alpha));
+    }
+}
+
 void one_wide() {
     std::vector<uint32_t> level0 = {rgba(0, 0, 0, 255), rgba(40, 0, 0, 255), rgba(80, 0, 0, 255),
                                     rgba(120, 0, 0, 255)};
@@ -78,6 +99,7 @@ void one_wide() {
 int main() {
     levels_counted();
     sizes_back_to_back();
+    one_alpha_is_the_same_average();
     four_averaged();
     transparent_colour_left_out();
     one_wide();

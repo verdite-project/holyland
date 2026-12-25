@@ -338,6 +338,12 @@ int port_reflection_clip(void);
    sounds and effects are left out (game/arachnophobia.h). */
 int port_arachnophobia(void);
 int port_test_dma_wait(void);
+/* (the game's thread; port/platform/dmac.c) Where the PS2's code stores STR into a DMA channel's CHCR: starts the
+   transfer its MADR, QWC and TADR name, once the channel's last is done; chcr is the value stored, STR in it. And where
+   it spins until STR clears: returns once the channel's transfers are done. Channel 4 (the movie's, to the IPU) is not
+   the controller's: its CHCR is written as on the PS2 (port/platform/ipu.c). */
+void port_dma_start(int channel, int chcr);
+void port_dma_wait(int channel);
 
 /* ---- Opt-in mods the game code reads ---------------------------------------------------------
    Each changes the game, so each is off by default; while it is off the game does what it did on

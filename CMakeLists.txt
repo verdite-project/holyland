@@ -196,6 +196,7 @@ add_library(kf4_port STATIC
     port/platform/interp_camera.c
     port/platform/adaptive_sync.c
     port/platform/field_frames.c
+    port/platform/kept_packets.c
     port/platform/video.c
     port/platform/screen_shader.c
     port/platform/refresh_clock.c
@@ -375,7 +376,7 @@ target_include_directories(kf4_port PRIVATE port/gs/shared)
 # native draw's renderer core (port/include/port/render.h): the game's side hands it draws, the PC renderer
 # draws them (docs/port/NATIVE_DRAW.md)
 enable_language(CXX)
-add_library(kf4_render STATIC port/render/render.cpp port/render/vu1_record.cpp port/render/ripple.cpp)
+add_library(kf4_render STATIC port/render/render.cpp port/render/mesh_parts.cpp port/render/block_hash.cpp port/render/vu1_record.cpp port/render/ripple.cpp)
 # (vu1_record.cpp's fast arithmetic sets MXCSR's rounding and reads its flags: the compiler must neither assume the
 # rounding nor move a float operation across those). gcc has no -ffp-exception-behavior: its -ftrapping-math (on by
 # default, stated here) with -frounding-math is its equivalent; vu1_record_test compares the fast way with the exact one
@@ -386,7 +387,7 @@ set_target_properties(kf4_render PROPERTIES CXX_STANDARD 14)
 target_link_libraries(kf4_port PUBLIC kf4_render)
 # the native draws' moves in the pictures between, for the PC renderer (port/render/part_moves.hpp): a library of its own
 # (C++20; the renderer core is C++14), with its test below
-add_library(kf4_part_moves STATIC port/render/part_moves.cpp port/render/pass_draw.cpp)
+add_library(kf4_part_moves STATIC port/render/part_moves.cpp port/render/pass_draw.cpp port/render/blended_cover.cpp)
 target_include_directories(kf4_part_moves PUBLIC port/include port/render)
 set_target_properties(kf4_part_moves PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
@@ -430,7 +431,9 @@ target_compile_options(kf4_port PRIVATE $<$<COMPILE_LANGUAGE:C>:${KF4_GAME_FLAGS
 # VU1 rounds toward zero, which it sets with fesetround: the compiler must not fold float maths
 # across that
 set_source_files_properties(port/platform/vu1.c port/platform/vu1_hle.c port/platform/vu1_hle_280.c port/platform/vu1_hle_5a0.c port/platform/vu1_hle_700.c PROPERTIES COMPILE_OPTIONS "-frounding-math;-falign-functions=64;-falign-loops=64")
-set_source_files_properties(port/sdk/libm_ps2.c port/math/libvu0.c PROPERTIES COMPILE_OPTIONS "${KF4_EE_FLOAT_FLAGS}")
+set_source_files_properties(port/sdk/libm_ps2.c PROPERTIES COMPILE_OPTIONS "${KF4_EE_FLOAT_FLAGS}")
+# (and no product and sum made one operation, which arm64's compiler may: each rounds, as the VU's)
+set_source_files_properties(port/math/libvu0.c PROPERTIES COMPILE_OPTIONS "${KF4_EE_FLOAT_FLAGS};-ffp-contract=off")
 # The fibers switch stacks by hand (port/platform/fiber.c), which a shadow stack would refuse
 if(NOT WIN32)
     set_source_files_properties(port/platform/fiber.c PROPERTIES COMPILE_OPTIONS "-fcf-protection=none")
@@ -822,7 +825,7 @@ add_library(game_top OBJECT ${top_sources})
 list(APPEND KF4_GAME_TARGETS game_top)
 # the PC-only data sections (game/data/), built with the decomp's game code
 file(GLOB game_data_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/game/data/*.c)
-add_library(game_data OBJECT ${game_data_sources} game/state_log.c game/widescreen.c game/fov.c game/draw_distance.c game/frame_interp.c game/native_draw/native_draw.c game/native_draw/nd_entities.c game/native_draw/nd_arm.c game/native_draw/nd_objects.c game/native_draw/nd_sky.c game/native_draw/nd_effects.c game/native_draw/nd_shadows.c game/native_draw/nd_water.c game/native_draw/nd_passes.c game/quicksave.c game/saves.c game/cheats.c game/attack_tracking.c game/sidestep_room.c game/cinematic.c game/screen_fx.c game/menu_pointer.c game/hint_rows.c
+add_library(game_data OBJECT ${game_data_sources} game/state_log.c game/widescreen.c game/fov.c game/draw_distance.c game/frame_interp.c game/native_draw/native_draw.c game/native_draw/nd_entities.c game/native_draw/nd_arm.c game/native_draw/nd_objects.c game/native_draw/nd_sky.c game/native_draw/nd_effects.c game/native_draw/nd_shadows.c game/native_draw/nd_water.c game/native_draw/nd_passes.c game/quicksave.c game/saves.c game/cheats.c game/attack_tracking.c game/sidestep_room.c game/cinematic.c game/screen_fx.c game/menu_pointer.c game/menu_steps.c game/hint_rows.c
     port/debug/game_dump.c) # F10's dump reads the game's structures (port/include/port/debug.h)
 list(APPEND KF4_GAME_TARGETS game_data)
 # PC mods built as game code whose state is the host's: their objects are linked after the save state's
@@ -900,6 +903,10 @@ foreach(target ${KF4_GAME_TARGETS} game_host)
     target_include_directories(${target} PRIVATE ${KF4_SRC}/src/game port/include modding/include game)
     target_compile_options(${target} PRIVATE ${KF4_GAME_FLAGS} ${KF4_EE_FLOAT_FLAGS} ${KF4_GAME_ERRORS}
         -include ${CMAKE_SOURCE_DIR}/port/include/port/libm_ps2.h)
+endforeach()
+# (the decomp's files run on the game's threads alone, whose floats round as the VU's: port/include/port/vu_float.h)
+foreach(target ${KF4_GAME_TARGETS})
+    target_compile_definitions(${target} PRIVATE PORT_VU_GAME_THREADS)
 endforeach()
 add_custom_target(game DEPENDS ${KF4_GAME_TARGETS} game_host)
 
@@ -1104,6 +1111,17 @@ if(NOT MSVC)
 endif()
 if(KF4_TESTS)
     add_test(NAME scn_group COMMAND scn_group_test)
+endif()
+
+# The scenery's solid surfaces drawn first (port/gs/scene/scn_order.h, port/render/blended_cover.cpp)
+add_executable(scn_order_test tests/scn_order_test.cpp port/render/blended_cover.cpp)
+target_include_directories(scn_order_test PRIVATE port/gs/scene port/render port/include)
+set_target_properties(scn_order_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(scn_order_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME scn_order COMMAND scn_order_test)
 endif()
 
 # The function profiler: its counts, the ELF symbols that name them, and a live run on a busy thread
@@ -1312,8 +1330,13 @@ if(KF4_TESTS)
     add_test(NAME adaptive_sync COMMAND adaptive_sync_test)
 endif()
 
+# GIF packets kept to be sent again (port/platform/kept_packets.c)
+add_executable(kept_packets_test tests/kept_packets_test.c port/platform/kept_packets.c)
+target_include_directories(kept_packets_test PRIVATE port/include)
+add_test(NAME kept_packets COMMAND kept_packets_test)
+
 # Whole frames: which vblanks are drawn again for the other field (port/platform/field_frames.c)
-add_executable(field_frames_test tests/field_frames_test.c port/platform/field_frames.c)
+add_executable(field_frames_test tests/field_frames_test.c port/platform/field_frames.c port/platform/kept_packets.c)
 target_include_directories(field_frames_test PRIVATE port/include)
 if(KF4_TESTS)
     add_test(NAME field_frames COMMAND field_frames_test)
@@ -1366,6 +1389,13 @@ add_executable(menu_pointer_test tests/menu_pointer_test.c game/menu_pointer.c)
 target_include_directories(menu_pointer_test PRIVATE port/include)
 if(KF4_TESTS)
     add_test(NAME menu_pointer COMMAND menu_pointer_test)
+endif()
+
+# A menu's steps while a direction is held (game/menu_steps.c)
+add_executable(menu_steps_test tests/menu_steps_test.c game/menu_steps.c)
+target_include_directories(menu_steps_test PRIVATE port/include)
+if(KF4_TESTS)
+    add_test(NAME menu_steps COMMAND menu_steps_test)
 endif()
 
 # The pictures between's cameras: cuts, and the camera between (port/platform/interp_camera.c)
@@ -1523,6 +1553,17 @@ if(NOT MSVC)
 endif()
 if(KF4_TESTS)
     add_test(NAME pcr_pull COMMAND pcr_pull_test)
+endif()
+
+# The GS's packets sent several together to the renderer's thread (port/gs/pc/gif_packets.h)
+add_executable(gif_packets_test tests/gif_packets_test.cpp)
+target_include_directories(gif_packets_test PRIVATE port/gs/pc)
+set_target_properties(gif_packets_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(gif_packets_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME gif_packets COMMAND gif_packets_test)
 endif()
 
 # The synchronization2 layer's choices: the loader's variable, its value, which GPUs need the layer (port/gs/pc/pcr_sync2.h)
@@ -1885,6 +1926,14 @@ if(NOT WIN32)
     target_link_libraries(vu1_test PRIVATE m)
 endif()
 
+# The VU's matrix and vectors four lanes at once (port/include/port/vu_matrix.h) against the exact arithmetic
+add_executable(vu_matrix_test tests/vu_matrix_test.c port/math/libvu0.c)
+target_include_directories(vu_matrix_test PRIVATE port/include)
+target_compile_options(vu_matrix_test PRIVATE -ffp-contract=off)
+if(NOT WIN32)
+    target_link_libraries(vu_matrix_test PRIVATE m)
+endif()
+
 # A native draw's record for program 0x000 (port/render/vu1_record.cpp) against VU1's own set-up (the HLE's)
 add_executable(vu1_record_test tests/vu1_record_test.cpp port/render/vu1_record.cpp port/platform/vu1.c
                port/platform/vu1_hle.c port/platform/vu1_hle_280.c port/platform/vu1_hle_5a0.c port/platform/vu1_hle_700.c
@@ -1898,6 +1947,23 @@ if(NOT WIN32)
 endif()
 add_test(NAME vu1_record COMMAND vu1_record_test)
 
+# Which batches of a mesh the native draws send as one part (port/render/mesh_parts.cpp)
+add_executable(rd_parts_test tests/rd_parts_test.cpp port/render/mesh_parts.cpp)
+target_include_directories(rd_parts_test PRIVATE port/include port/render)
+set_target_properties(rd_parts_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+add_test(NAME rd_parts COMMAND rd_parts_test)
+add_test(NAME vu_matrix COMMAND vu_matrix_test)
+
+# The mesh cache's hash of a block's bytes (port/render/block_hash.cpp)
+add_executable(block_hash_test tests/block_hash_test.cpp port/render/block_hash.cpp)
+set_target_properties(block_hash_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT WIN32)
+    target_compile_options(block_hash_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME block_hash COMMAND block_hash_test)
+endif()
+
 # The reflection's rippled water's record and ADC (port/render/ripple.cpp), and the S and T arithmetic of its shader
 # (port/render/shaders/ripple_maths.h), against Wobble_DrawRippledModel's maths as game/native_draw/nd_water.c writes it
 add_executable(ripple_test tests/ripple_test.cpp port/render/ripple.cpp)
@@ -1908,6 +1974,16 @@ if(NOT WIN32)
     target_link_libraries(ripple_test PRIVATE m)
 endif()
 add_test(NAME ripple COMMAND ripple_test)
+
+# The shadows' numbers in an R16F first-draw image (port/render/shaders/shadow_number.h, compiled as C++)
+add_executable(shadow_number_test tests/shadow_number_test.cpp)
+set_target_properties(shadow_number_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(shadow_number_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME shadow_number COMMAND shadow_number_test)
+endif()
 
 # Exact Z's plane (port/render/shaders/plane_z.h, the PC renderer's fragment stage's arithmetic, compiled as C++)
 # against 128-bit integers

@@ -52,7 +52,7 @@ Placed place(uint slot, bool sphere) {
     r.z = r.zframe;
     r.zfrac = 0.0;
     r.f = 1.0;
-    r.flags = 0u;
+    r.flags = vu_clipped(slot) ? SCN_PLACED_CLIPPED : 0u;
     r.whole = vec4(0.0);
     if ((d.info.y & ND_C_MOVING) != 0) {
         Whole w = whole_place(slot);
@@ -62,7 +62,10 @@ Placed place(uint slot, bool sphere) {
         r.z = m.z;
         r.zfrac = m.zfrac;
         r.f = m.f;
-        r.flags = m.drop ? SCN_PLACED_DROP : 0u;
+        r.flags |= m.drop ? SCN_PLACED_DROP : 0u;
+    } else {
+        Whole w = whole_place_in_frame(slot);
+        r.whole = vec4(w.h, w.w);
     }
     if (!sphere) {
         r.st = vec4(qf(slot, 2u).xyz, float((w16 >> 4) & 0xFFu));

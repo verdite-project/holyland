@@ -67,7 +67,8 @@ layout(set = 1, binding = 3) uniform sampler2D u_dest;     // (PCR_F_DATE, PCR_F
 layout(set = 1, binding = 4) uniform sampler2D u_sampled;  // (PCR_SRC_SAMPLED) the texture's colours, RGBA8
 #ifdef SCN_FIRST_DRAW
 // (the scene renderer's DATE, port/gs/scene/scn_draw.cpp: the shadows' first-draw image, scn_first_draw.frag's) The
-// number of the first triangle drawn at each pixel, over 2^24; this draw's triangle n is pc.record + n
+// number of the first triangle drawn at each pixel, as shadow_number.h has it; this draw's triangle n is pc.record + n
+#include "shadow_number.h"
 layout(set = 1, binding = 10) uniform sampler2D u_first;
 #endif
 layout(set = 1, binding = 2) uniform Clut {
@@ -466,6 +467,9 @@ uvec4 sample_texture() {
         }
         return uvec4(round(t * 255.0));
     }
+    if (src_kind() == PCR_SRC_SURFACE && (pc.tex1 & PCR_TEX1_SURFACE_SAMPLER) != 0u) {
+        return uvec4(round(textureLod(u_surface, uv * vec2(pc.src_scale) / vec2(textureSize(u_surface, 0)), lod) * 255.0));
+    }
     uint mmin = (pc.tex1 >> 1) & 7u;
     if (lod <= 0.0 || pc.levels <= 1u) {
         bool linear = lod <= 0.0 ? (pc.tex1 & 1u) != 0u : mmin == 1u || mmin == 4u || mmin == 5u;
@@ -721,7 +725,7 @@ void main() {
 #endif
 #ifdef SCN_FIRST_DRAW
     // (drawn only where this triangle was the first drawn: the pixel the GS's DATE lets it draw)
-    if (texelFetch(u_first, ivec2(gl_FragCoord.xy), 0).r != float(pc.record + uint(gl_PrimitiveID)) * (1.0 / 16777216.0)) {
+    if (texelFetch(u_first, ivec2(gl_FragCoord.xy), 0).r != shadow_number_value(pc.record + uint(gl_PrimitiveID))) {
         discard;
     }
 #endif

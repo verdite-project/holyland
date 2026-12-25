@@ -127,6 +127,63 @@ the game falls behind (56-58 vblanks a second): about 240 is the ceiling today. 
 | 0.210 | 3 | 2D untextured, Z always write: probably clears drawn as rectangles (not looked at yet) |
 | 0.300 | | native 700 (two states) |
 
+## Built 2026-12-24: what was still done the PS2's way (branch `perf/native-not-ps2`)
+
+Aimed at slower CPUs (the Steam Deck and the like): work the port did only because the PS2 did it. Measured on the
+Ryzen 7 5700X and RX 9070 XT, headless, a simulated 90 Hz screen, four cores, native draw at 2x, Depth High: the whole
+process's CPU, ms a second of play, two runs each. Not measured on a Deck.
+
+| | before | after |
+|---|---|---|
+| map 00, the Head Eaters | 884 | about 310 |
+| map 7, the archers' hall | 788 | about 305 |
+
+31 other places: 156-400. What changed:
+
+- **Exact depth only where depth is used** (`scn_build.cpp`): on Depth High every draw was marked for exact Z, the
+  full-screen ones that neither test nor write it too, so the brightness was never drawn by its lean shader
+  (`lean_layer`): 0.064 -> 0.021 ms a picture. It also kept a fade's fill out of the pictures between, which were shown
+  at full brightness between the game's dark ones (since 2026-11-20, v0.4.4 too, at 60 and above).
+- **Drawn surfaces read by the sampler** (`surface_sampler`): water, lava and reflections textured from a picture drawn
+  before were filtered in the shader, four reads and their wraps a pixel; the GPU's sampler reads them now, unless their
+  wrap, size or 16-bit colours need the shader's. GPU ms a picture, Depth High, 2x: map 000 0.588 -> 0.557, map 019
+  0.588 -> 0.578. Pictures within 4 of 255 (the sampler's finer fractions). `KF4_SCN_SURFACE_SAMPLER=0`: the shader's.
+- **Solid scenery first** (`port/gs/scene/scn_order.h`): the game sends each ground and then the moss that fades over
+  it, a piece at a time, so the state changed at every piece and Depth High settled each piece's decals on their own.
+  A pass's solid scenery is drawn first now, then what blends. A solid piece that is behind a blended one sent before
+  it, or at its Z, keeps its place (`port/render/blended_cover.hpp`: the blended ones' nearest Z, a sample every 4
+  pixels): the PS2 hid it, and drawn first it would be seen through. (The first rule, only a triangle laid exactly on a
+  blended one, striped map 032's lit walls.) GPU ms a picture on Depth High, 2x, as sent -> now: Head Eaters 0.914 ->
+  0.614, map 023 0.646 -> 0.246, map 032 0.662 -> 0.313; on Low as sent. The process's CPU, ms a second at 90 Hz: Head
+  Eaters 268 -> 256, map 032 245 -> 202. Of 73,269 pictures turning and walking at 493 places of the 64 maps (1x),
+  71,124 are identical, 8 have 20 or more pixels off by more than 8, the worst 190. `KF4_SCN_ORDER=0`: as sent.
+
+- Close triangles are cut by the GPU in the game's own frames too, not on the CPU with exact VU0 maths.
+- The game's thread hands a DMA transfer to a sleeping thread; the PS2's registers are no longer polled. The pictures'
+  thread (`kf4-between`) sleeps until a picture is due.
+- A model part is one mesh and one draw (`rd_mesh_from_part`), not one a VU1 block: 2.26M native batches a run to 0.80M.
+- Characters (program 0x280) are drawn as the scenery is: each mesh's triangles are in the GPU's memory once and the GPU
+  leaves out what VU1's clip test did, where the CPU tested every vertex and listed the triangles again each frame. Alike
+  batches are one part (`rd_parts_of`), its shines after all its skins where that shows the same (`shine_may_wait`).
+- A scene's records and placing are made once and kept with it (`SceneRecords`, `ScenePlacing`), not again for each of
+  its pictures between: 10-15 ms a second.
+- The game's VU0 maths (collision, AI, models) in the host's own floats where they give the VU's bits, which its threads'
+  rounding makes them do but for the VU's largest values (`vu_host_add` ..., `port/vu_float.h`): the game's thread 76 to 62
+  ms a second at the Head Eaters, 80 to 70 in the archers' hall.
+- A texture sent to its own buffer in its own format is copied from what was sent (`copied_from_uploads`), not written
+  into the GS's scrambled memory and read back. Otherwise only the blocks it reads are, and only the part that is read
+  is decoded. The smaller levels are made when a draw reads them. In the opening video kf4-pc's CPU over 3 s went from
+  about 1150 ms to 390.
+- The menus' button pictures are painted by several threads: the first title picture's stall went from about 275 ms to
+  about 90-110 (keyboard keys, four cores).
+
+Looked at and left: VU1 program 0x276 (six instructions that pass a packet on: the time is the packet's), the sound
+chip's voices (13-16 ms a second), the pipeline changes of the decals' settling (Depth High's own cost).
+
+What is left on kf4-pc is spread out: 30-38% records the pictures between again, 27-40% takes the native batches in.
+
+Real presents without a screen: `gamescope --backend headless -W 1280 -H 800 -r 90 -- kf4 ...` with `KF4_PROFILE_OUT`.
+
 ## Built 2026-12-19: rates between 30 and 60 (40, 45; issue 351)
 
 For a screen the machine cannot fill: a Steam Deck OLED's 90 Hz, where the screen's rate dips to the fifties. Before, any
@@ -1140,11 +1197,7 @@ pictures sooner, so the backlog the cut judges falls differently?).
    share of its stacks in the spin); the rest is within the noise. Left: the same on a quiet machine (`build_cost.py --runs 5`, and
    `pace_test.py --hz 500` uncapped), Linux (`linux-clang-release`, `pgo_train.py` there), and whether PGO earns its
    extra build step.
-6. **The game's thread lighter** (for slower CPUs; 19% of a core here, not a limit):
-   - About half its work is exact VU0 float maths, mostly the CPU's near cut of map records
-     (`ModelScreen_CutClippedTriangles` → `Vu0_ProjectToScreen3`), still run when a record is drawn natively.
-   - About 4.8 MB of meshes hashed each game frame (`rd_mesh_from_block`; smooth play step 5, item 2): hash only
-     what changed, or a faster hash.
+6. **The game's thread lighter**: built 2026-12-24 (above).
 7. **Small ones.**
    - `KF4_HITCH_MS` times from one vblank's start to the next, so it counts the game's own work: every other vblank
      shows about 22 ms at a threshold of 20. Time how late each vblank is against when it was due.

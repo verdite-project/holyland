@@ -11,75 +11,105 @@
 
 #include "libvu0.h"
 #include "port/vu_float.h"
+#include "port/vu_matrix.h"
 
 typedef float Vec[4];
 typedef float Mat[4][4];
 
+/* An operation in the host's floats where the thread rounds as the VU (host: vu_host_rounds_as_vu's answer, asked once
+   a call), else the exact way */
+static inline float vadd(int host, float a, float b) {
+    return host ? vu_host_add(a, b) : Vu_FAdd(a, b);
+}
+
+static inline float vsub(int host, float a, float b) {
+    return host ? vu_host_sub(a, b) : Vu_FSub(a, b);
+}
+
+static inline float vmul(int host, float a, float b) {
+    return host ? vu_host_mul(a, b) : Vu_FMul(a, b);
+}
+
+static inline float vdiv(int host, float a, float b) {
+    return host ? vu_host_div(a, b) : Vu_FDiv(a, b);
+}
+
+static inline float vsqrt(int host, float a) {
+    return host ? vu_host_sqrt(a) : Vu_FSqrt(a);
+}
+
 void sceVu0AddVector(void *dst, void *a, void *b) {
+    const int host = vu_host_rounds_as_vu();
     float *d = dst, *x = a, *y = b;
     int i;
 
     for (i = 0; i < 4; i++) { /* vadd.xyzw */
-        d[i] = Vu_FAdd(x[i], y[i]);
+        d[i] = vadd(host, x[i], y[i]);
     }
 }
 
 void sceVu0SubVector(void *dst, void *a, void *b) {
+    const int host = vu_host_rounds_as_vu();
     float *d = dst, *x = a, *y = b;
     int i;
 
     for (i = 0; i < 4; i++) { /* vsub.xyzw */
-        d[i] = Vu_FSub(x[i], y[i]);
+        d[i] = vsub(host, x[i], y[i]);
     }
 }
 
 void sceVu0MulVector(void *dst, void *a, void *b) {
+    const int host = vu_host_rounds_as_vu();
     float *d = dst, *x = a, *y = b;
     int i;
 
     for (i = 0; i < 4; i++) { /* vmul.xyzw */
-        d[i] = Vu_FMul(x[i], y[i]);
+        d[i] = vmul(host, x[i], y[i]);
     }
 }
 
 void sceVu0ScaleVector(void *dst, void *src, float scale) {
+    const int host = vu_host_rounds_as_vu();
     float *d = dst, *s = src;
     int i;
 
     for (i = 0; i < 4; i++) { /* vmulx.xyzw */
-        d[i] = Vu_FMul(s[i], scale);
+        d[i] = vmul(host, s[i], scale);
     }
 }
 
 void sceVu0ScaleVectorXYZ(void *dst, void *src, float scale) {
+    const int host = vu_host_rounds_as_vu();
     float *d = dst, *s = src;
     float w = s[3];
 
-    d[0] = Vu_FMul(s[0], scale); /* vmulx.xyz */
-    d[1] = Vu_FMul(s[1], scale);
-    d[2] = Vu_FMul(s[2], scale);
+    d[0] = vmul(host, s[0], scale); /* vmulx.xyz */
+    d[1] = vmul(host, s[1], scale);
+    d[2] = vmul(host, s[2], scale);
     d[3] = w;
 }
 
 /* vdiv Q, vf0w, q, then vmulq: one division, then the products */
 void sceVu0DivVector(void *dst, void *src, float q) {
+    const int host = vu_host_rounds_as_vu();
     float *d = dst, *s = src;
-    float inverse = Vu_FDiv(1.0f, q);
+    float inverse = vdiv(host, 1.0f, q);
     int i;
 
     for (i = 0; i < 4; i++) {
-        d[i] = Vu_FMul(s[i], inverse);
+        d[i] = vmul(host, s[i], inverse);
     }
 }
 
 void sceVu0DivVectorXYZ(void *dst, void *src, float q) {
+    const int host = vu_host_rounds_as_vu();
     float *d = dst, *s = src;
-    float inverse = Vu_FDiv(1.0f, q);
+    float inverse = vdiv(host, 1.0f, q);
     float w = s[3];
 
-    d[0] = Vu_FMul(s[0], inverse);
-    d[1] = Vu_FMul(s[1], inverse);
-    d[2] = Vu_FMul(s[2], inverse);
+    d[0] = vmul(host, s[0], inverse);
+    d[1] = vmul(host, s[1], inverse);
+    d[2] = vmul(host, s[2], inverse);
     d[3] = w;
 }
 
@@ -89,24 +119,26 @@ void sceVu0CopyVector(void *dst, void *src) {
 
 /* vmul.xyz, vaddy.x, vaddz.x: (x*x' + y*y') + z*z' */
 float sceVu0InnerProduct(void *a, void *b) {
+    const int host = vu_host_rounds_as_vu();
     float *x = a, *y = b;
-    float sum = Vu_FAdd(Vu_FMul(x[0], y[0]), Vu_FMul(x[1], y[1]));
+    float sum = vadd(host, vmul(host, x[0], y[0]), vmul(host, x[1], y[1]));
 
-    return Vu_FAdd(sum, Vu_FMul(x[2], y[2]));
+    return vadd(host, sum, vmul(host, x[2], y[2]));
 }
 
 /* vopmula.xyz ACC, a, b; vopmsub.xyz r, b, a: ACC.x = a.y*b.z, r.x = ACC.x - b.y*a.z, and so round;
    vsub.w r, r, r: w is +0 */
 void sceVu0OuterProduct(void *dst, void *a, void *b) {
+    const int host = vu_host_rounds_as_vu();
     float *x = a, *y = b;
     Vec acc, r;
 
-    acc[0] = Vu_FMul(x[1], y[2]);
-    acc[1] = Vu_FMul(x[2], y[0]);
-    acc[2] = Vu_FMul(x[0], y[1]);
-    r[0] = Vu_FSub(acc[0], Vu_FMul(y[1], x[2]));
-    r[1] = Vu_FSub(acc[1], Vu_FMul(y[2], x[0]));
-    r[2] = Vu_FSub(acc[2], Vu_FMul(y[0], x[1]));
+    acc[0] = vmul(host, x[1], y[2]);
+    acc[1] = vmul(host, x[2], y[0]);
+    acc[2] = vmul(host, x[0], y[1]);
+    r[0] = vsub(host, acc[0], vmul(host, y[1], x[2]));
+    r[1] = vsub(host, acc[1], vmul(host, y[2], x[0]));
+    r[2] = vsub(host, acc[2], vmul(host, y[0], x[1]));
     r[3] = 0.0f;
     memcpy(dst, r, sizeof(r));
 }
@@ -114,15 +146,16 @@ void sceVu0OuterProduct(void *dst, void *a, void *b) {
 /* vmul.xyz, vaddy.x, vaddz.x: the squared length; vsqrt Q (of its |x|); vaddq.x from vf0.x; vdiv Q,
    vf0w by that; vsub.xyzw r = vf0 - vf0 (all +0); vmulq.xyz r = src * Q: w is +0 */
 void sceVu0Normalize(void *dst, void *src) {
+    const int host = vu_host_rounds_as_vu();
     float *s = src;
-    float sum = Vu_FAdd(Vu_FMul(s[0], s[0]), Vu_FMul(s[1], s[1]));
-    float length = Vu_FAdd(0.0f, Vu_FSqrt(Vu_FAdd(sum, Vu_FMul(s[2], s[2]))));
-    float scale = Vu_FDiv(1.0f, length);
+    float sum = vadd(host, vmul(host, s[0], s[0]), vmul(host, s[1], s[1]));
+    float length = vadd(host, 0.0f, vsqrt(host, vadd(host, sum, vmul(host, s[2], s[2]))));
+    float scale = vdiv(host, 1.0f, length);
     Vec r;
 
-    r[0] = Vu_FMul(s[0], scale);
-    r[1] = Vu_FMul(s[1], scale);
-    r[2] = Vu_FMul(s[2], scale);
+    r[0] = vmul(host, s[0], scale);
+    r[1] = vmul(host, s[1], scale);
+    r[2] = vmul(host, s[2], scale);
     r[3] = 0.0f;
     memcpy(dst, r, sizeof(r));
 }
@@ -130,31 +163,19 @@ void sceVu0Normalize(void *dst, void *src) {
 /* vmulax, vmadday, vmaddaz, vmaddw (xyzw): ACC = m0*x, ACC += m1*y, ACC += m2*z, r = ACC + m3*w, each
    product rounded before its sum */
 void sceVu0ApplyMatrix(void *dst, void *m, void *v) {
-    float (*a)[4] = m;
-    float *x = v;
-    Vec r;
-    float acc;
-    int i;
+    Vec r[1], acc;
 
-    for (i = 0; i < 4; i++) {
-        acc = Vu_FMul(a[0][i], x[0]);
-        acc = Vu_FAdd(acc, Vu_FMul(a[1][i], x[1]));
-        acc = Vu_FAdd(acc, Vu_FMul(a[2][i], x[2]));
-        r[i] = Vu_FAdd(acc, Vu_FMul(a[3][i], x[3]));
-    }
+    vu_matrix_apply_rows(r, acc, (const float (*)[4])m, (const float (*)[4])v, 1);
     memcpy(dst, r, sizeof(r));
 }
 
 /* m0 applied to each row of m1 (the SDK loads m0 first, and reads each row of m1 before it stores that
    row of dst, so a dst that is either operand gives what a copy does) */
 void sceVu0MulMatrix(void *dst, void *m0, void *m1) {
-    float (*b)[4] = m1;
     Mat r;
-    int i;
+    Vec acc;
 
-    for (i = 0; i < 4; i++) {
-        sceVu0ApplyMatrix(r[i], m0, b[i]);
-    }
+    vu_matrix_apply_rows(r, acc, (const float (*)[4])m0, (const float (*)[4])m1, 4);
     memcpy(dst, r, sizeof(r));
 }
 
@@ -219,6 +240,22 @@ static void ecossin(float angle, float *cos_out, float *sin_out) {
     float term[4];
     int i;
 
+    if (vu_host_rounds_as_vu() && t > -16.0f && t < 16.0f) {
+        /* (the same operations in the host's floats: nothing here nears the VU's largest) */
+        t2 = t * t;
+        for (i = 0; i < 4; i++) {
+            term[i] = coeff[i] * t * t2;
+        }
+        sum = 0.0f + t + term[3];
+        sum = sum + term[2] * t2;
+        sum = sum + term[1] * t2 * t2;
+        sum = sum + term[0] * t2 * t2 * t2;
+        sum = 0.0f + sum;
+        root = 0.0f + __builtin_sqrtf(__builtin_fabsf(1.0f - sum * sum));
+        *cos_out = sum;
+        *sin_out = negative ? 0.0f - root : 0.0f + root;
+        return;
+    }
     sum = Vu_FAdd(0.0f, t);                 /* vaddx.x vf4, vf0, vf6x (vf6.w = t from vmr32.w) */
     t2 = Vu_FMul(t, t);                     /* vmul.x vf6 */
     for (i = 0; i < 4; i++) {
@@ -276,14 +313,15 @@ void sceVu0RotMatrixZ(void *dst, void *src, float angle) {
 
 /* rows 0-2 copied (lq/sq); row 3: vadd.xyz with the translation, its w kept */
 void sceVu0TransMatrix(void *dst, void *src, void *translation) {
+    const int host = vu_host_rounds_as_vu();
     float (*s)[4] = src;
     float (*d)[4] = dst;
     float *t = translation;
     Vec row;
 
-    row[0] = Vu_FAdd(s[3][0], t[0]);
-    row[1] = Vu_FAdd(s[3][1], t[1]);
-    row[2] = Vu_FAdd(s[3][2], t[2]);
+    row[0] = vadd(host, s[3][0], t[0]);
+    row[1] = vadd(host, s[3][1], t[1]);
+    row[2] = vadd(host, s[3][2], t[2]);
     row[3] = s[3][3];
     if (dst != src) {
         memmove(d, s, 3 * sizeof(Vec));

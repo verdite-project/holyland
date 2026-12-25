@@ -204,6 +204,8 @@ void pcr_take_record() {
 // (tex1) the sampled texture read at the level the GPU picks from the pixel's footprint, with the sampler's anisotropy,
 // not the GS's from Q: its levels made on the PC (scn_build.cpp's gpu_levels_for, mip_chain.h)
 #define PCR_TEX1_GPU_LEVELS 0x2000u
+// (PCR_SRC_SURFACE, in tex1) the surface is read by its sampler (scn_build.cpp's surface_sampler), not pixel by pixel
+#define PCR_TEX1_SURFACE_SAMPLER 0x4000u
 
 #define PCR_F_TME 0x1u
 #define PCR_F_FST 0x2u
@@ -235,6 +237,9 @@ void pcr_take_record() {
 // (the scene renderer's, PCR_DRAWS_APART: the depth rule is the PC renderer's alone) a settled decal's own depth by the
 // GPU's interpolation, Z with its fraction and half a Z less a margin, over zmax (scn_draw.cpp's settle_run)
 #define PCR_F_SCN_OWN_DEPTH 0x200000u
+// (the scene renderer's records, exact Z; PCR_F_ZALWAYS's bit, the depth rule's alone) a draw that writes no Z and has
+// no plane, tested by the depth its corners give the GPU: pcr_corner_depth_above
+#define PCR_F_SCN_CORNER_DEPTH 0x20000000u
 #define PCR_F_LAYER 0x80000u       // (developers' KF4_PC_DEPTH=layers, no exact Z) a layer: its corners plane_at / 256 of a Z nearer
 #define PCR_F_PIXEL_CLAMP 0x80000000u // (... every draw) Z clamped to zmax at each pixel, not at the corners: the depth is
                                       // Z / zmax, the viewport's depth range 0 to zmax * zscale, the GPU's depth clamp
@@ -296,6 +301,11 @@ invariant gl_Position;
 // 256ths: within 1/256 below that; the GPU's interpolation a little more. So a margin of 2/256 under it: a later draw
 // of the decal's plane ties with it, as with the exact own depth it stands in for
 #define PCR_OWN_DEPTH_HALF (0.5 - 2.0 / 256.0)
+// (PCR_F_SCN_CORNER_DEPTH) How much nearer than its Z such a draw is tested: what exact Z adds at a pixel, half a Z, or
+// for a decal (PCR_F_DECAL) the top fine part of its whole Z
+float pcr_corner_depth_above() {
+    return (pc.flags & PCR_F_DECAL) != 0u ? 255.0 / 256.0 : 0.5;
+}
 float pcr_depth(uint z, float zfrac, uint zref) {
 #ifdef PCR_STAGE_VERTEX
     v_zref = zref;
@@ -304,6 +314,9 @@ float pcr_depth(uint z, float zfrac, uint zref) {
 #ifdef PCR_DRAWS_APART
     if ((pc.flags & PCR_F_SCN_OWN_DEPTH) != 0u) {
         return (float(z) + zfrac + PCR_OWN_DEPTH_HALF) / float(pc.zmax);
+    }
+    if ((pc.flags & PCR_F_SCN_CORNER_DEPTH) != 0u) {
+        return (float(z + pcr_loss_margin()) + (zfrac + pcr_corner_depth_above())) * pc.zscale;
     }
 #endif
     if ((pc.flags & PCR_F_EXACT_Z) != 0u) {
@@ -327,6 +340,9 @@ float pcr_depth_h(float zh, float w, uint zref) {
 #ifdef PCR_DRAWS_APART
     if ((pc.flags & PCR_F_SCN_OWN_DEPTH) != 0u) {
         return (zh + PCR_OWN_DEPTH_HALF * w) / float(pc.zmax);
+    }
+    if ((pc.flags & PCR_F_SCN_CORNER_DEPTH) != 0u) {
+        return (zh + (margin + pcr_corner_depth_above()) * w) * pc.zscale;
     }
 #endif
     if ((pc.flags & PCR_F_EXACT_Z) != 0u) {

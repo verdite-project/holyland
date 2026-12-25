@@ -40,6 +40,15 @@ void recent_high() {
         t.add(0.002);
     }
     CHECK(near(t.high_s(), 0.002));
+    // forgotten: the last answer stands until a time is added, which is then the only one
+    t.add(0.050);
+    t.add(0.050);
+    t.add(0.050);
+    t.add(0.050);
+    t.restart();
+    CHECK(near(t.high_s(), 0.050));
+    t.add(0.003);
+    CHECK(near(t.high_s(), 0.003));
 }
 
 void begin_and_done() {

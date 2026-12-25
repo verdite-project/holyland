@@ -49,46 +49,33 @@
 #define GS_FINISH 0x61
 #define GS_LABEL 0x62
 
-/* the packets of the last vblank: each its path and size, then its qwords */
-typedef struct {
-    uint32_t path;
-    uint32_t bytes;
-} Record;
-
-static uint8_t *kept;
-static size_t kept_size, kept_room;
+static KeptPackets kept; /* the packets of the last vblank */
 static int kept_whole; /* the paths were between packets when keeping began */
 static uint8_t *copy;
 static size_t copy_room;
 static uint64_t stat_replays;
 
 void port_field_frames_reset(int whole) {
-    kept_size = 0;
+    kept_packets_clear(&kept);
     kept_whole = whole;
 }
 
 void port_field_frames_keep(int path, const void *data, size_t bytes) {
-    Record r;
+    KeptPacket packet = {.path = (uint32_t)path, .bytes = (uint32_t)bytes};
 
-    if (!kept_whole) {
-        return;
+    if (kept_whole) {
+        kept_whole = kept_packets_add(&kept, &packet, data);
     }
-    if (kept_size + sizeof(r) + bytes > kept_room) {
-        size_t room = (kept_size + sizeof(r) + bytes) * 2;
-        uint8_t *grown = realloc(kept, room);
+}
 
-        if (grown == NULL) {
-            kept_whole = 0;
-            return;
-        }
-        kept = grown;
-        kept_room = room;
+void port_field_frames_keep_image(int path, const PortHeldImage *image) {
+    KeptPacket packet = {.path = (uint32_t)path, .image = *image};
+
+    if (kept_whole) {
+        kept_whole = kept_packets_add_image(&kept, &packet);
+    } else {
+        image->let_go(image->hold);
     }
-    r.path = (uint32_t)path;
-    r.bytes = (uint32_t)bytes;
-    memcpy(kept + kept_size, &r, sizeof(r));
-    memcpy(kept + kept_size + sizeof(r), data, bytes);
-    kept_size += sizeof(r) + bytes;
 }
 
 /* ---- A walk over the kept packets: the A+D writes (PACKED A+D, and REGLIST and PACKED with the
@@ -331,6 +318,11 @@ static void walk_record(Walk *w, int path, uint8_t *data, size_t bytes) {
     }
 }
 
+/* A packet that is all IMAGE data, behind its tag in the packet before: nothing in it to see or change */
+static void walk_image(Walk *w, const KeptPacket *packet) {
+    w->paths[packet->path].left -= packet->bytes / 16;
+}
+
 static void walk_init(Walk *w, int mode) {
     memset(w, 0, sizeof(*w));
     w->mode = mode;
@@ -353,21 +345,23 @@ int port_field_frames_vsync(const uint64_t *privileged, void (*send)(int path, c
     uint64_t dispfb = circuit2 ? privileged[0x90 / 8] : privileged[0x70 / 8];
     uint32_t shown = (uint32_t)(dispfb & 0x1FF);
     uint64_t fix[2 * 10];
+    const KeptPacket *packet;
+    uint8_t *bytes;
     size_t at;
     int n = 0, i;
 
     /* interlaced, field mode, and a whole vblank's packets */
-    if ((smode2 & 3) != 3 || !kept_whole || kept_size == 0) {
+    if ((smode2 & 3) != 3 || !kept_whole || kept.size == 0) {
         return 0;
     }
     walk_init(&scan, SCAN);
     memset(&offsets_now, 0, sizeof(offsets_now));
-    for (at = 0; at < kept_size;) {
-        Record r;
-
-        memcpy(&r, kept + at, sizeof(r));
-        walk_record(&scan, (int)r.path, kept + at + sizeof(r), r.bytes);
-        at += sizeof(r) + r.bytes;
+    for (at = 0; (packet = kept_packets_next(&kept, &at, &bytes)) != NULL;) {
+        if (bytes == NULL) {
+            walk_image(&scan, packet);
+        } else {
+            walk_record(&scan, (int)packet->path, bytes, packet->bytes);
+        }
     }
     /* one picture, into the buffer not shown, at a draw offset of its own */
     if (!scan.draws || scan.other_fbp || scan.draw_fbp == 0xFFFFFFFFu || scan.draw_fbp == shown ||
@@ -388,22 +382,23 @@ int port_field_frames_vsync(const uint64_t *privileged, void (*send)(int path, c
     w.draw_fbp = scan.draw_fbp;
     w.shown_fbp = shown;
     w.half = scan.half;
-    for (at = 0; at < kept_size;) {
-        Record r;
-
-        memcpy(&r, kept + at, sizeof(r));
-        if (copy_room < r.bytes) {
+    for (at = 0; (packet = kept_packets_next(&kept, &at, &bytes)) != NULL;) {
+        if (bytes == NULL) {
+            walk_image(&w, packet);
+            send((int)packet->path, packet->image.bytes, packet->bytes);
+            continue;
+        }
+        if (copy_room < packet->bytes) {
             free(copy);
-            copy_room = r.bytes * 2;
+            copy_room = (size_t)packet->bytes * 2;
             copy = malloc(copy_room);
             if (copy == NULL) {
                 PORT_FATAL("out of memory");
             }
         }
-        memcpy(copy, kept + at + sizeof(r), r.bytes);
-        walk_record(&w, (int)r.path, copy, r.bytes);
-        send((int)r.path, copy, r.bytes);
-        at += sizeof(r) + r.bytes;
+        memcpy(copy, bytes, packet->bytes);
+        walk_record(&w, (int)packet->path, copy, packet->bytes);
+        send((int)packet->path, copy, packet->bytes);
     }
     /* the registers the replay changed, back to what the game left in them (by PATH3: every path is
        between packets) */

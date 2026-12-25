@@ -247,4 +247,13 @@ Whole whole_place(uint at) {
     vec3 v = whole_frame_view(c, 1.0);
     return whole_corner(c, 1.0, v, picture_move(at, v));
 }
+
+// (ND_C_WHOLE) ... and in the frame itself: VU1's own place times w
+Whole whole_place_in_frame(uint at) {
+    vec4 c = vu_transform(d.vertex, vec4(mesh.q[at * 4u]));
+    Whole r;
+    r.h = c.xyz;
+    r.w = c.w == 0.0 ? -1.0e-30 : c.w;
+    return r;
+}
 #endif

@@ -52,7 +52,7 @@ float mirror_cut(vec4 v) {
 }
 
 // (a picture between) A corner c of a triangle drawn whole (whole_triangle.h; w0..w2 its three corners). S T Q and the
-// fog by its new Q; the colour times Q too (v_color_q), so it runs across the triangle as in 3D: the frame drew such a
+// fog by its new Q; the colour times Q too (v_color_q), so it runs across the triangle as in 3D: the PS2 drew such a
 // triangle as the near cut's pieces, whose corners' colours are the triangle's in 3D. (Not the kick's alone for a
 // triangle with a corner behind the eye: a wall beside the player turned a flat colour for the pictures it was cut in.)
 void draw_whole(Whole c, Whole w0, Whole w1, Whole w2, vec3 st, bool gouraud, uint at, uint kick) {
@@ -134,6 +134,7 @@ void main() {
     bool gouraud = (instance >> 30) != 0u;
     ivec4 info = draws[record].info;
     bool moving = (info.w & ND_C_MOVING) != 0, far = (info.w & ND_C_FAR) != 0;
+    bool whole_in_frame = !moving && (info.w & ND_C_WHOLE) != 0;
     // VU1's ADC: the kick's clip and the two kicks' before it
     bool gone = false;
     for (uint i = 0u; i <= befores && !gone; i++) {
@@ -148,7 +149,7 @@ void main() {
     float zfrac = 0.0;
     uint zref = which == 0u ? z : at_vertex(tri.x).zframe;
     ivec2 xyg = c.xy;
-    if (moving) {
+    if (moving || (gone && whole_in_frame)) {
         Whole w0 = whole_of(at_vertex(tri.x)), w1 = whole_of(at_vertex(tri.y)), w2 = whole_of(at_vertex(tri.z));
         if (gone || whole_behind(w0, w1, w2)) {
             // (pcr_nd000.vert's draw_whole)
@@ -258,12 +259,16 @@ void main() {
     float zfrac = 0.0;
     // (exact Z, pcr_common.h: a whole Z the triangle's corners share, its first corner's in the frame)
     uint zref = which == 0u ? z : gs_z(vu_place(tri.x));
+    if (gone && (d.info.w & (ND_C_MOVING | ND_C_WHOLE)) == ND_C_WHOLE) {
+        Whole w0 = whole_place_in_frame(tri.x), w1 = whole_place_in_frame(tri.y), w2 = whole_place_in_frame(tri.z);
+        draw_whole(which == 0u ? w0 : which == 1u ? w1 : w2, w0, w1, w2, st, gouraud, at, kick);
+        return;
+    }
     if ((d.info.w & ND_C_MOVING) != 0) {
         // A triangle VU1 left out of the frame (past the guard band, or a corner behind the frame's eye), or one with
         // a corner behind the picture's eye: drawn whole from its mesh, the GPU cutting it to the screen (whole_place).
         // In a fast turn of the mouse the picture is turned far past the frame, and these are what it turns toward:
-        // left out, the world there was missing until the game's next frame. The near cut's pieces of such a triangle
-        // are not drawn in the pictures (FrameInterp_MarkFrameOnly), so each is drawn once.
+        // left out, the world there was missing until the game's next frame.
         Whole w0 = whole_place(tri.x), w1 = whole_place(tri.y), w2 = whole_place(tri.z);
         if (gone || whole_behind(w0, w1, w2)) {
             draw_whole(which == 0u ? w0 : which == 1u ? w1 : w2, w0, w1, w2, st, gouraud, at, kick);

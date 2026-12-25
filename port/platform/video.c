@@ -22,6 +22,7 @@
 #else
 #include <pthread.h>
 #include <sched.h>
+#include <time.h>
 #define yield_thread() sched_yield()
 #endif
 
@@ -50,6 +51,8 @@
 static SRWLOCK frame_lock = SRWLOCK_INIT;
 #define LOCK() AcquireSRWLockExclusive(&frame_lock)
 #define UNLOCK() ReleaseSRWLockExclusive(&frame_lock)
+static CONDITION_VARIABLE picture_added = CONDITION_VARIABLE_INIT; /* (queue_add; the pictures between's thread waits) */
+#define SIGNAL_PICTURE() WakeAllConditionVariable(&picture_added)
 /* the window's present: the game's thread, or the pictures between's (port_video_wait) */
 static SRWLOCK present_lock = SRWLOCK_INIT;
 #define PRESENT_LOCK() AcquireSRWLockExclusive(&present_lock)
@@ -58,6 +61,8 @@ static SRWLOCK present_lock = SRWLOCK_INIT;
 static pthread_mutex_t frame_lock = PTHREAD_MUTEX_INITIALIZER;
 #define LOCK() pthread_mutex_lock(&frame_lock)
 #define UNLOCK() pthread_mutex_unlock(&frame_lock)
+static pthread_cond_t picture_added = PTHREAD_COND_INITIALIZER; /* (queue_add; the pictures between's thread waits) */
+#define SIGNAL_PICTURE() pthread_cond_broadcast(&picture_added)
 static pthread_mutex_t present_lock = PTHREAD_MUTEX_INITIALIZER;
 #define PRESENT_LOCK() pthread_mutex_lock(&present_lock)
 #define PRESENT_UNLOCK() pthread_mutex_unlock(&present_lock)
@@ -114,6 +119,7 @@ static Picture *queue_add(uint64_t tag) {
     p = &queue[(queue_first + queue_count) % PICTURES];
     queue_count++;
     p->tag = tag;
+    SIGNAL_PICTURE();
     note_ready(tag);
     if (PORT_PICTURE_VBLANK(tag) + 1 > newest_in) {
         __atomic_store_n(&newest_in, PORT_PICTURE_VBLANK(tag) + 1, __ATOMIC_RELEASE);
@@ -157,7 +163,12 @@ int port_video_presenter(void) {
     return __atomic_load_n(&presenter, __ATOMIC_ACQUIRE);
 }
 
-static int picture_out_height; /* port_video_picture_height: written by port_video_present */
+/* port_video_picture_width, port_video_picture_height: written by port_video_present */
+static int picture_out_width, picture_out_height;
+
+int port_video_picture_width(void) {
+    return __atomic_load_n(&picture_out_width, __ATOMIC_ACQUIRE);
+}
 
 int port_video_picture_height(void) {
     return __atomic_load_n(&picture_out_height, __ATOMIC_ACQUIRE);
@@ -1049,7 +1060,9 @@ static void draw_window(int fresh, int image, uint64_t tag, int overlay) {
             stat_sum += d;
             stat_sum2 += d * d;
             stat_max = d > stat_max ? d : stat_max;
+            LOCK(); /* (the game's thread writes the vblanks' times) */
             stat_late += times_set && now - picture_time(tag) > 0.5 * port_vblank_wall_seconds();
+            UNLOCK();
         }
         stat_last = now;
     }
@@ -1177,7 +1190,7 @@ void port_video_present(void) {
         return;
     }
     if (window != NULL) {
-        /* the height the picture is shown at, for --native-scale auto (port_gs_native_scale) */
+        /* the size the picture is shown at, for --native-scale auto (port_gs_native_scale) */
         int out_w, out_h, x, y, w, h;
 
         out_w = out_h = 0;
@@ -1185,6 +1198,7 @@ void port_video_present(void) {
         port_widescreen_window_seen(out_w, out_h); /* (Fill's shape) */
         if (out_w > 0 && out_h > 0) {
             port_video_fit(out_w, out_h, &x, &y, &w, &h);
+            __atomic_store_n(&picture_out_width, w, __ATOMIC_RELEASE);
             __atomic_store_n(&picture_out_height, h, __ATOMIC_RELEASE);
         }
     }
@@ -1393,6 +1407,49 @@ static int show_between(double now, double *first, int from_thread) {
     return 1;
 }
 
+/* How long before a time port_sleep is asked to wake, the rest spun: how late its wakes come. Linux's come within about a
+   tenth of a millisecond (between_main's timer slack), inside what show_between takes as due, so nothing is spun. */
+#ifdef __linux__
+#define WAKE_EARLY_S 0.0001
+#else
+#define WAKE_EARLY_S 0.0005
+#endif
+
+static void sleep_until_near(double next, double now) {
+    if (next - now > WAKE_EARLY_S + 0.0002) {
+        port_sleep(next - now - WAKE_EARLY_S);
+        return;
+    }
+    while (port_wall_seconds() < next - 0.0002) {
+        yield_thread();
+    }
+}
+
+/* (the pictures between's thread) Until a picture is waiting to be shown, or for `seconds` at most */
+static void wait_for_picture(double seconds) {
+#ifdef _WIN32
+    LOCK();
+    if (queue_count == 0) {
+        SleepConditionVariableSRW(&picture_added, &frame_lock, (DWORD)(seconds * 1e3) + 1, 0);
+    }
+    UNLOCK();
+#else
+    struct timespec until;
+
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_nsec += (long)(seconds * 1e9); /* (under a second) */
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000L;
+    }
+    LOCK();
+    if (queue_count == 0) {
+        pthread_cond_timedwait(&picture_added, &frame_lock, &until);
+    }
+    UNLOCK();
+#endif
+}
+
 /* Until `until` (the wall time), shows the pictures between as they are due */
 static void show_until(double until, int from_thread) {
     for (;;) {
@@ -1407,21 +1464,17 @@ static void show_until(double until, int from_thread) {
         if (show_between(now, &first, from_thread)) {
             continue;
         }
+        if (from_thread && first < 0) {
+            wait_for_picture(until - now);
+            continue;
+        }
         if (first > now && first < next) {
             next = first;
         }
-        if (next > now + 0.002) {
-            next = now + 0.002; /* (a picture may still come) */
+        if (!from_thread && next > now + 0.002) {
+            next = now + 0.002; /* (a picture may still come, and the mouse is read) */
         }
-        /* asleep to half a millisecond before, then the rest in a spin: a sleep wakes up to half a
-           millisecond late, an eighth of a picture's time at 240 */
-        if (next - now > 0.0007) {
-            port_sleep(next - now - 0.0005);
-        } else {
-            while (port_wall_seconds() < next) {
-                yield_thread();
-            }
-        }
+        sleep_until_near(next, now);
     }
 }
 
@@ -1432,6 +1485,7 @@ static void *between_main(void *unused) {
 #endif
     (void)unused;
     port_name_thread("kf4-between");
+    port_sleep_on_time();
     port_play_thread();
     while (!__atomic_load_n(&between_stop, __ATOMIC_ACQUIRE)) {
         if (between_on() && thread_shows()) {
@@ -1629,12 +1683,13 @@ int port_png_write(const char *path, const uint32_t *rgba, uint32_t width, uint3
 
 void port_video_print_stats(void) {
 #ifdef KF4_HAVE_SDL
-    double mean = stat_intervals ? stat_sum / (double)stat_intervals : 0;
-    double sd = stat_intervals ? sqrt(stat_sum2 / (double)stat_intervals - mean * mean) : 0;
-
     if (window == NULL && !sim) {
         return;
     }
+    LOCK(); /* (the pictures' thread still counts) */
+    double mean = stat_intervals ? stat_sum / (double)stat_intervals : 0;
+    double sd = stat_intervals ? sqrt(stat_sum2 / (double)stat_intervals - mean * mean) : 0;
+
     fprintf(stderr,
             "[stats] window: %llu pictures handed over, %llu of them dropped (the queue full), %llu left out (a newer "
             "one due); %llu vblanks showed a new one (1, 2, 3+ vblanks after the last: %llu, %llu, %llu), %llu the "
@@ -1648,6 +1703,7 @@ void port_video_print_stats(void) {
         fprintf(stderr, "[stats] window: %llu presents left out at a game speed above 1x, vsync's queue full\n",
                 (unsigned long long)stat_present_skipped);
     }
+    UNLOCK();
     fprintf(stderr, "[stats] window: the last half second, %.1f pictures a second\n", port_video_pictures_per_second());
     if (port_options.adaptive_sync) {
         fprintf(stderr, "[stats] window: adaptive sync, up to %d pictures a second (the screen named %d Hz)\n",

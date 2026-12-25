@@ -50,6 +50,7 @@ enum : int32_t {
     VU1_MOVE_EYE = 0x8,    // (with VU1_MOVE_MODEL) the matrices are the eye's (the arm): not moved by the camera
     VU1_WAVE = 0x10,       // the wave UVs on the GPU (RD_DRAW_WAVE_UVS): S and T moved by their wave's offsets
     VU1_FAR = 0x20,        // at the far plane (RD_DRAW_FAR_Z: the modern sky): Z 0
+    VU1_WHOLE = 0x40,      // what VU1 leaves out drawn whole in the frame too (RD_DRAW_WHOLE)
 };
 
 // The draw's record for program 0x000: VU1's set-up of the vertex matrix, the light directions and the point lights;
@@ -94,17 +95,7 @@ static_assert(sizeof(Vu1Record280) == 72 * 16, "Vu1Record280 is the shaders' Dra
 // fog, sphere matrices, colour scale and bias as they are. XYOFFSET and the moves are left 0: the renderer's.
 Vu1Record280 vu1_record_280(const RdDraw &draw, const RdCamera &camera);
 
-// A batch of program 0x280 as VU1 runs it (vu1_hle_280.c's run): which of its kicks get ADC (VU1's clipping of the kick
-// and the two vertices before it, and the tag's; not the data's, which the batch's triangles leave out already), and
-// whether the run ends without a strip (its count of clipped vertices reached n: no strip, no second pass)
 constexpr uint32_t VU1_BATCH_MOST = 40;
-struct Vu1Kicks280 {
-    uint32_t n = 0;
-    bool adc[VU1_BATCH_MOST] = {};
-    bool all_clipped = false;
-};
-// vertices: the batch's first vertex's eight qwords in its mesh. False when the batch has more vertices than a run.
-bool vu1_kicks_280(const int32_t *vertices, const RdBatch &batch, const Vu1Record280 &record, Vu1Kicks280 &out);
 
 // The draw's record for program 0x700 (the effects: port/platform/vu1_hle_700.c): 0x000's set-up of the vertex matrix
 // and the light directions, no point lights, the model's colour (VU1 0x64) in point_col[0]

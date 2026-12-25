@@ -17,6 +17,15 @@ uint32_t averaged(std::span<const uint32_t> above, uint32_t width, uint32_t heig
     uint32_t y0 = std::min(2 * y, height - 1), y1 = std::min(2 * y + 1, height - 1);
     const uint32_t four[4] = {above[size_t(y0) * width + x0], above[size_t(y0) * width + x1],
                               above[size_t(y1) * width + x0], above[size_t(y1) * width + x1]};
+    if (((four[0] ^ four[1]) | (four[0] ^ four[2]) | (four[0] ^ four[3])) >> 24 == 0) {
+        // (one alpha, as most are: the plain average, two channels at a time)
+        uint32_t even = 0x00020002, odd = 0x00020002;
+        for (uint32_t t : four) {
+            even += t & 0x00FF00FF;
+            odd += (t >> 8) & 0x00FF00FF;
+        }
+        return ((even >> 2) & 0x00FF00FF) | ((odd >> 2) & 0x00FF00FF) << 8;
+    }
     uint32_t alpha_sum = 0;
     uint32_t weighted[3] = {}, plain[3] = {};
     for (uint32_t t : four) {

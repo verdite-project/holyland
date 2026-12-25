@@ -36,6 +36,16 @@ struct RdBatch {
     int32_t past[4] = {0, 0, 0, 0};
 };
 
+// Batches of a mesh of program 0x000, 0x280 or 0x5A0, one after the other, that are drawn alike: the same registers
+// written before them (and before their second passes), the same primitive. A block is cut into batches only because VU1's memory holds 39 vertices of them; the
+// native draws send a part whole.
+struct RdPart {
+    uint32_t first_batch, batch_count; // (the first's writes are the part's)
+    uint32_t first, count;             // its vertices in RdMeshData::vertices
+    uint32_t first_triangle, triangle_count; // its triangles among the mesh's, the batches' in order
+    bool alpha_is_one;                 // every vertex colour's alpha is 0x80 (never a silhouette's: it has no colours)
+};
+
 // A mesh: a block parsed. Vertices are as VU1 memory has them after VIF1's UNPACK: four qwords each
 // (program 0x000: position, normal, ST, colour as 32-bit integers), 16 words a vertex. Program 0x280's
 // (RD_VF_FLOAT_SKIN) take eight qwords, 32 words: the four of VU1 memory (floats), then what the vertex
@@ -44,10 +54,15 @@ struct RdMeshData {
     RdMesh id;
     uint32_t key, gen;
     std::vector<RdBatch> batches;
+    std::vector<RdPart> parts;       // (all its batches; RD_VF_GS_STRIP: none)
     std::vector<int32_t> vertices;
     std::vector<uint8_t> block;      // the block's bytes as parsed (for GS captures: rd_capture_poll)
     uint32_t format;                 // its RdVertexFormat
+    uint32_t blocks = 0;             // how many blocks block holds, each behind its length (rd_mesh_from_part); 0: one, bare
 };
+
+// The parts of these batches, in order (RdMeshData::parts)
+std::vector<RdPart> rd_parts_of(const std::vector<RdBatch> &batches, bool silhouette);
 
 // The words a vertex of a mesh of this format takes in RdMeshData::vertices
 inline uint32_t rd_vertex_words(uint32_t format) {

@@ -11,6 +11,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "block_hash.hpp"
 #include "render_internal.hpp"
 
 #include <unordered_set>
@@ -524,30 +525,51 @@ bool parse_block(const uint8_t *bytes, uint32_t qwords, RdMeshData &mesh, RdVert
     return true;
 }
 
-uint64_t hash_bytes(const uint8_t *p, size_t n) {
-    uint64_t h = 0x9E3779B97F4A7C15ull ^ n;
-    size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        uint64_t v;
-        memcpy(&v, p + i, 8);
-        h = (h ^ v) * 0xFF51AFD7ED558CCDull;
-        h ^= h >> 32;
+// A mesh's bytes parsed into it: a block alone, or a part's (RdMeshData::blocks), each on its own as VIF1 takes it
+bool parse_mesh(const uint8_t *bytes, uint32_t qwords, RdMeshData &mesh, RdVertexFormat fmt) {
+    if (mesh.blocks == 0) {
+        if (!parse_block(bytes, qwords, mesh, fmt)) {
+            return false;
+        }
     }
-    for (; i < n; i++) {
-        h = (h ^ p[i]) * 0x100000001B3ull;
+    uint32_t at = 0;
+    for (uint32_t i = 0; i < mesh.blocks; i++) {
+        uint32_t length = 0;
+        if (at < qwords) {
+            memcpy(&length, bytes + size_t(at) * 16, 4);
+            length &= 0xFFFF;
+        }
+        if (at >= qwords || length > qwords - at - 1) {
+            why_refused = "a part's block past its bytes' end";
+            return false;
+        }
+        if (!parse_block(bytes + size_t(at + 1) * 16, length, mesh, fmt)) {
+            return false;
+        }
+        at += length + 1;
     }
-    return h;
+    if (fmt != RD_VF_GS_STRIP) {
+        mesh.parts = rd_parts_of(mesh.batches, fmt == RD_VF_SILHOUETTE);
+    }
+    return true;
 }
 
 // ---- The mesh cache (the game's thread) ---------------------------------------------------------
 struct CacheEntry {
     uint32_t gen;      // the caller's, or the bytes' hash folded (RD_GEN_HASH)
     uint32_t touched;  // rd_mesh_touch since
+    uint32_t qwords;   // the bytes' length the gen is of
+    uint32_t blocks;   // the part's data blocks they are (0: a block)
     uint32_t frame;    // last asked for
-    uint32_t format;   // the RdVertexFormat it was asked for (a block asked for as another is parsed again)
     std::shared_ptr<const RdMeshData> mesh; // (null: refused)
 };
-std::unordered_map<uint32_t, CacheEntry> cache;
+// by where a mesh's bytes are and what they were asked for as (cache_key)
+std::unordered_map<uint64_t, CacheEntry> cache;
+
+uint64_t cache_key(uint32_t key, RdVertexFormat fmt, bool part) {
+    return uint64_t(key) | uint64_t(fmt) << 32 | uint64_t(part) << 40;
+}
+
 std::unordered_map<RdMesh, std::shared_ptr<const RdMeshData>> by_id; // (the meshes cache holds)
 RdMesh next_id = 1;
 
@@ -616,21 +638,36 @@ std::atomic<uint64_t> drawn{0}; // rd_draw's calls (rd_capture_poll looks for ne
 
 } // namespace
 
-extern "C" RdMesh rd_mesh_from_block(const void *block, uint32_t qwords, uint32_t key, uint32_t gen, RdVertexFormat fmt) {
-    const uint8_t *bytes = static_cast<const uint8_t *>(block);
-    uint32_t want = gen;
-    if (gen == RD_GEN_HASH) {
-        auto t0 = dump.file() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-        uint64_t h = hash_bytes(bytes, size_t(qwords) * 16);
-        want = uint32_t(h ^ (h >> 32)) | 1u;
-        rd_stats.hash_bytes += uint64_t(qwords) * 16;
-        if (dump.f) { // (KF4_ND_DUMP)
-            dump.hash_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
-            dump.hashed += uint64_t(qwords) * 16;
-        }
+// The gen of bytes told apart by their hash (RD_GEN_HASH)
+static uint32_t hashed_gen(const uint8_t *bytes, uint32_t qwords) {
+    auto t0 = dump.file() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+    const uint64_t h = rd_block_hash(bytes, size_t(qwords) * 16);
+
+    rd_stats.hash_bytes += uint64_t(qwords) * 16;
+    if (dump.f) { // (KF4_ND_DUMP)
+        dump.hash_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+        dump.hashed += uint64_t(qwords) * 16;
     }
-    auto it = cache.find(key);
-    bool hit = it != cache.end() && it->second.gen == want && !it->second.touched && it->second.format == uint32_t(fmt);
+    return uint32_t(h ^ (h >> 32)) | 1u;
+}
+
+// A mesh asked for again and unchanged
+static RdMesh kept_mesh(CacheEntry &e) {
+    e.frame = frame_count;
+    rd_stats.mesh_hits++;
+    if (!e.mesh) {
+        why_refused = "refused before";
+        return 0;
+    }
+    return e.mesh->id;
+}
+
+// The mesh of these bytes, whose gen is want: a block (blocks 0) or a part's (RdMeshData::blocks), the one kept while they are the same
+static RdMesh mesh_from(const uint8_t *bytes, uint32_t qwords, uint32_t blocks, uint32_t key, uint32_t want,
+                        RdVertexFormat fmt) {
+    const uint64_t place = cache_key(key, fmt, blocks != 0);
+    auto it = cache.find(place);
+    bool hit = it != cache.end() && it->second.gen == want && !it->second.touched;
     if (dump.f && !hit) { // (KF4_ND_DUMP)
         dump.parsed++;
         if (it != cache.end()) {
@@ -639,35 +676,31 @@ extern "C" RdMesh rd_mesh_from_block(const void *block, uint32_t qwords, uint32_
         }
     }
     if (hit) {
-        it->second.frame = frame_count;
-        rd_stats.mesh_hits++;
-        if (!it->second.mesh) {
-            why_refused = "refused before";
-            return 0;
-        }
-        return it->second.mesh->id;
+        return kept_mesh(it->second);
     }
     auto mesh = std::make_shared<RdMeshData>();
     mesh->key = key;
     mesh->gen = want;
+    mesh->blocks = blocks;
     rd_stats.meshes_parsed++;
     auto p0 = dump.f ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
     bool ok = (fmt == RD_VF_PACKED16 || fmt == RD_VF_FLOAT_SKIN || fmt == RD_VF_GS_STRIP || fmt == RD_VF_SILHOUETTE) &&
-              parse_block(bytes, qwords, *mesh, fmt);
+              parse_mesh(bytes, qwords, *mesh, fmt);
     if (dump.f) { // (KF4_ND_DUMP)
         dump.parse_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - p0).count());
     }
     if (fmt != RD_VF_PACKED16 && fmt != RD_VF_FLOAT_SKIN && fmt != RD_VF_GS_STRIP && fmt != RD_VF_SILHOUETTE) {
         why_refused = "not a vertex format the parser knows";
     }
-    CacheEntry &e = cache[key];
+    CacheEntry &e = cache[place];
     if (e.mesh) {
         by_id.erase(e.mesh->id);
     }
     e.gen = want;
     e.touched = 0;
+    e.qwords = qwords;
+    e.blocks = blocks;
     e.frame = frame_count;
-    e.format = uint32_t(fmt);
     if (!ok) {
         e.mesh.reset();
         rd_stats.mesh_unsupported++;
@@ -689,6 +722,29 @@ extern "C" RdMesh rd_mesh_from_block(const void *block, uint32_t qwords, uint32_
     return mesh->id;
 }
 
+extern "C" RdMesh rd_mesh_from_block(const void *block, uint32_t qwords, uint32_t key, uint32_t gen, RdVertexFormat fmt) {
+    const uint8_t *bytes = static_cast<const uint8_t *>(block);
+    return mesh_from(bytes, qwords, 0, key, gen == RD_GEN_HASH ? hashed_gen(bytes, qwords) : gen, fmt);
+}
+
+extern "C" RdMesh rd_mesh_from_part(const void *first, uint32_t blocks, uint32_t key, RdVertexFormat fmt) {
+    const uint8_t *bytes = static_cast<const uint8_t *>(first);
+    // (the blocks' lengths are among the bytes hashed: as many bytes as last time with the same hash are the same
+    // blocks, and need not be walked for their lengths first)
+    auto it = cache.find(cache_key(key, fmt, true));
+    if (it != cache.end() && it->second.blocks == blocks && !it->second.touched &&
+        hashed_gen(bytes, it->second.qwords) == it->second.gen) {
+        return kept_mesh(it->second);
+    }
+    uint32_t qwords = 0;
+    for (uint32_t i = 0; i < blocks; i++) {
+        uint32_t length;
+        memcpy(&length, bytes + size_t(qwords) * 16, 4);
+        qwords += (length & 0xFFFF) + 1;
+    }
+    return mesh_from(bytes, qwords, blocks, key, hashed_gen(bytes, qwords), fmt);
+}
+
 extern "C" int rd_dump_enabled(void) {
     return dump.file() != nullptr;
 }
@@ -700,9 +756,11 @@ extern "C" void rd_dump_note(const char *line) {
 }
 
 extern "C" void rd_mesh_touch(uint32_t key) {
-    auto it = cache.find(key);
-    if (it != cache.end()) {
-        it->second.touched = 1;
+    for (RdVertexFormat fmt : {RD_VF_PACKED16, RD_VF_FLOAT_SKIN, RD_VF_GS_STRIP, RD_VF_SILHOUETTE}) {
+        auto it = cache.find(cache_key(key, fmt, false));
+        if (it != cache.end()) {
+            it->second.touched = 1;
+        }
     }
 }
 
@@ -751,7 +809,7 @@ extern "C" int rd_mesh_runs_program(RdMesh mesh, uint32_t program) {
 
 bool rd_parse_block(const void *block, uint32_t qwords, RdVertexFormat fmt, RdMeshData &mesh) {
     mesh.format = uint32_t(fmt);
-    return parse_block(static_cast<const uint8_t *>(block), qwords, mesh, fmt);
+    return parse_mesh(static_cast<const uint8_t *>(block), qwords, mesh, fmt);
 }
 
 extern "C" uint32_t rd_mesh_program(RdMesh mesh) {
@@ -1030,7 +1088,7 @@ void capture_frame(const Slot &s, RdCaptureEmit emit) {
                 head.id = mesh.id;
                 head.key = mesh.key;
                 head.qwords = uint32_t(mesh.block.size() / 16);
-                head.format = mesh.format;
+                head.format = mesh.format | mesh.blocks << 16;
                 emit(KF4GS_ND_MESH, &head, sizeof(head), mesh.block.data(), mesh.block.size());
             }
         }
@@ -1123,13 +1181,14 @@ extern "C" int rd_replay_record(uint32_t type, const void *data, size_t size) {
         mesh->id = head.id;
         mesh->key = head.key;
         mesh->gen = 0;
-        mesh->format = head.format;
+        mesh->format = head.format & 0xFFFF;
+        mesh->blocks = head.format >> 16;
         mesh->block.assign(p + sizeof(head), p + sizeof(head) + size_t(head.qwords) * 16);
         rd_replay_stats.meshes++;
         // (parsed again: this build's parser decides, as it would in the game)
-        bool known = head.format == RD_VF_PACKED16 || head.format == RD_VF_FLOAT_SKIN || head.format == RD_VF_GS_STRIP ||
-                     head.format == RD_VF_SILHOUETTE;
-        if (!known || !parse_block(mesh->block.data(), head.qwords, *mesh, RdVertexFormat(head.format))) {
+        bool known = mesh->format == RD_VF_PACKED16 || mesh->format == RD_VF_FLOAT_SKIN ||
+                     mesh->format == RD_VF_GS_STRIP || mesh->format == RD_VF_SILHOUETTE;
+        if (!known || !parse_mesh(mesh->block.data(), head.qwords, *mesh, RdVertexFormat(mesh->format))) {
             rd_replay_stats.meshes_refused++;
             fprintf(stderr, "native draw: the capture's block %#x (%u qwords) is refused: %s\n", head.key, head.qwords,
                     !known ? "not a vertex format the parser knows" : why_refused);

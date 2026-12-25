@@ -10,11 +10,9 @@
 
 #include "port/host.h"
 
-/* A DMA channel's CHCR is the register the game and the DMA controller's thread (port/platform/dmac.c) hand a
-   transfer over by: the game stores STR once its packet and MADR/QWC/TADR are written, the controller clears it once it
-   has taken them, and the game spins on it. _Atomic, so the store publishes what was written before it and the load
-   that sees STR clear sees what the controller wrote (a plain volatile store orders nothing in C, and ThreadSanitizer
-   saw every transfer as a race). The stores are an xchg on x86; the loads are as before. */
+/* A DMA channel's CHCR: the DMA controller's thread (port/platform/dmac.c) clears its STR when a transfer is done, so
+   it is _Atomic (the game reads it). A transfer is started and waited for with port_dma_start and port_dma_wait
+   (port/host.h), not by a store and a loop here: nothing sees a store. */
 typedef volatile _Atomic int EeChcr;
 
 /* Timers. */ /* derived name */

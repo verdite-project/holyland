@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "device.hpp"
@@ -19,6 +20,7 @@
 #include "pcr_blend.h"
 #include "pcr_prim_layout.h"
 #include "scn_group.h"
+#include "scn_order.h"
 
 namespace scn {
 
@@ -67,6 +69,9 @@ struct Material {
     // (exact Z) a decal that writes Z, given back its own depth where it won (scn_draw.cpp's record_settled,
     // pcr_canvas.cpp's settle_decal_depth): the depth surfaces have a stencil
     bool settle = false;
+    // (exact Z) tested by its corners' depth, the GPU's, with none worked out at a pixel (pcr_common.h's
+    // PCR_F_SCN_CORNER_DEPTH): an effect that writes no Z. From the scene's records alone; else by exact Z
+    bool corner_depth = false;
     // (the GPU's time by shader state, KF4_GPU_DETAIL: pcr_gpu_time.h's shader_state_key, without the first-draw field
     // the drawer adds by its pass)
     pcr::ShaderState state{};
@@ -100,6 +105,8 @@ struct Draw {
     uint32_t shadow = no_shadow;
     // (program 0x280) one of a pair the scene may draw apart: scn_group.h
     SkinPass skin_pass = SkinPass::none;
+    // (the scenery) what the scene may draw it before or after: scn_order.h
+    SurfaceSort surface = SurfaceSort::none;
     // (pictures between, later slices) the draw it is of: RdDraw's kind and identity
     uint32_t kind = 0, id[3] = {};
 };
@@ -148,6 +155,9 @@ struct Step {
     uint32_t index; // (Scene::passes' or ops')
 };
 
+struct SceneRecords; // (scn_draw.h)
+struct ScenePlacing;
+
 struct Scene {
     uint64_t vblank = 0; // (the game's, at which it was closed)
     std::vector<Step> steps;
@@ -157,7 +167,17 @@ struct Scene {
     std::vector<Draw> draws;
     std::vector<pcr::Vertex> vertices;
     std::vector<std::array<uint32_t, 256>> cluts;
+    // What the drawer made of the scene the first time it recorded it (scn_draw.h), for the times after: a frame's
+    // pictures between are its scenes again. Whoever changes a recorded scene lets go of it (changed).
+    mutable std::shared_ptr<const SceneRecords> records;
+    // (placed as the scene's own draw and as its pictures between: their draws' instances differ, Draw::picture_instance)
+    mutable std::shared_ptr<const ScenePlacing> placing, picture_placing;
 
+    void changed() {
+        records.reset();
+        placing.reset();
+        picture_placing.reset();
+    }
     bool empty() const {
         return steps.empty();
     }
@@ -169,6 +189,7 @@ struct Scene {
         draws.clear();
         vertices.clear();
         cluts.clear();
+        changed();
     }
 };
 

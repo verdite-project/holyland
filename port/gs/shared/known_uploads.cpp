@@ -57,6 +57,8 @@ std::span<const uint8_t> KnownUploads::rewrite(std::span<const uint8_t> feed, ui
     const size_t qwords = feed.size() / 16;
     size_t copied_to = 0; // (the feed's qwords already in out_)
     bool named_any = false;
+    named_.clear();
+    named_blocks_.clear();
     for (const PcrImageRun &run : runs) {
         const size_t data_at = size_t(run.tag_qword) + 1;
         if (run.qwords < min_qwords_ || data_at < copied_to || data_at + run.qwords > qwords) {
@@ -68,7 +70,10 @@ std::span<const uint8_t> KnownUploads::rewrite(std::span<const uint8_t> feed, ui
         }
         const std::span<const uint8_t> data = feed.subspan(data_at * 16, size_t(run.qwords) * 16);
         const uint64_t key = uint64_t(ee_address + uint32_t(data_at * 16)) << 32 | run.qwords;
-        const uint32_t id = name(key, data);
+        const Block &block = name(key, data);
+        const uint32_t id = block.id;
+        named_.push_back({run.tag_qword, run.qwords, block.bytes->data()});
+        named_blocks_.push_back(block.bytes);
         out_.insert(out_.end(), feed.begin() + std::ptrdiff_t(copied_to * 16),
                     feed.begin() + std::ptrdiff_t(size_t(run.tag_qword) * 16));
         put_qword(out_, ad_tag_low(uint32_t(1 + forgets_.size()), run.eop != 0), ad_tag_high);
@@ -88,14 +93,14 @@ std::span<const uint8_t> KnownUploads::rewrite(std::span<const uint8_t> feed, ui
     return out_;
 }
 
-uint32_t KnownUploads::name(uint64_t key, std::span<const uint8_t> data) {
+const KnownUploads::Block &KnownUploads::name(uint64_t key, std::span<const uint8_t> data) {
     serial_++;
     auto found = by_place_.find(key);
     if (found != by_place_.end()) {
         Block &b = found->second;
         if (std::memcmp(b.bytes->data(), data.data(), data.size()) == 0) {
             b.last_named = serial_;
-            return b.id;
+            return b;
         }
         counts_.changed++;
         forgets_.push_back(b.id);
@@ -111,10 +116,9 @@ uint32_t KnownUploads::name(uint64_t key, std::span<const uint8_t> data) {
     blocks_.add(b.id, b.bytes);
     counts_.added++;
     counts_.kept_bytes += data.size();
-    const uint32_t id = b.id;
-    by_place_.emplace(key, std::move(b));
+    const Block &kept = by_place_.emplace(key, std::move(b)).first->second;
     let_go_past_cap(key);
-    return id;
+    return kept; // (let_go_past_cap leaves key's, and a map's elements stay where they are)
 }
 
 // The least recently named blocks let go while the kept bytes are past the cap (never keep_key's, just named)
@@ -151,6 +155,20 @@ extern "C" const void *pcr_known_uploads_rewrite(const void *feed, size_t bytes,
         std::span<const PcrImageRun>(runs, run_count));
     *out_bytes = out.size();
     return out.data();
+}
+
+extern "C" const PcrNamedImage *pcr_known_uploads_named(size_t *count) {
+    const std::span<const PcrNamedImage> named = process_known_uploads().named();
+    *count = named.size();
+    return named.data();
+}
+
+extern "C" void *pcr_known_uploads_hold(size_t index) {
+    return std::make_unique<pcr::KnownBlocks::Bytes>(process_known_uploads().named_bytes(index)).release();
+}
+
+extern "C" void pcr_known_uploads_let_go(void *hold) {
+    std::unique_ptr<pcr::KnownBlocks::Bytes>(static_cast<pcr::KnownBlocks::Bytes *>(hold));
 }
 
 extern "C" void pcr_known_uploads_print(FILE *out) {

@@ -1,12 +1,13 @@
 diff --git a/src/game/player/attack.c b/src/game/player/attack.c
-index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c8833eecd826 100644
+index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..3d709ea2a4e40465534c4fb92b59c8cbf13cf442 100644
 --- a/src/game/player/attack.c
 +++ b/src/game/player/attack.c
-@@ -6,6 +6,14 @@
+@@ -6,6 +6,15 @@
  #include "player/magic_ladder.h"
  #include "map_object/map_object.h"
  #include "effect/effect.h"
 +#include "verdot_game.h" /* PC: mods' scripts */
++#include "port/vu_matrix.h"
 +#include <math.h>
 +#include <stdio.h>
 +#include <stdlib.h>
@@ -17,7 +18,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  
  #define IS_PLAYER(owner) ((owner) == (Entity *)&player_state)
  #define LARGER(first, second) ((first) < (second) ? (second) : (first))
-@@ -24,7 +32,7 @@
+@@ -24,7 +33,7 @@
      if (strength - whole > 0.001f) { \
          (dest) = whole + 1; \
      }
@@ -26,7 +27,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  
  s32 Attack_RunSphere(Unk1B1470Request *, Unk1B1470Extra *);
  int func_001B1B80(void);
-@@ -33,10 +41,9 @@ s32 Attack_RunSwept(Unk1B1470Request *, Unk1B1470Extra *);
+@@ -33,10 +42,9 @@ s32 Attack_RunSwept(Unk1B1470Request *, Unk1B1470Extra *);
  void Attack_HitPlayer(Unk1B1470Request *, Unk1B1470Extra *);
  void Attack_HitEntity(Unk1B1470Request *, Unk1B1470Extra *, Entity *, f32);
  void Attack_HitMapObject(Unk1B1470Request *, Unk1B1470Extra *, MapObject *);
@@ -38,7 +39,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  void Vector_Scale(float *, float *, float);
  void Vector_Subtract(void *, void *, void *);
  void Vector_Copy(void *, void *);
-@@ -53,9 +60,6 @@ void Attack_WearArmorFromHit(int, Unk1B1470Request *);
+@@ -53,9 +61,6 @@ void Attack_WearArmorFromHit(int, Unk1B1470Request *);
  void Player_TakeDamage(int);
  void Player_KnockBackFromHit(void *, int);
  void Player_TiltViewFromHit(int);
@@ -48,7 +49,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  int Attack_StrengthDamage(int, int, int, int);
  void Attack_RollEntityAilments(Entity *, EntityParamsUnk240PartUnk12 *);
  void Attack_WearWeapon(int, int);
-@@ -70,7 +74,6 @@ void Attack_WearWornItem(int idx, int amount);
+@@ -70,7 +75,6 @@ void Attack_WearWornItem(int idx, int amount);
  int File_Open(char *, int, int);
  int File_Read(int, void *, int);
  int File_Close(int);
@@ -56,7 +57,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  s32 Attack_Run(Unk1B1470Request *, Unk1B1470Extra *);
  
  // match: declared without a size, so it is not addressed through $gp
-@@ -89,15 +92,14 @@ extern const VuVector4 y_axis_vector;
+@@ -89,15 +93,14 @@ extern const VuVector4 y_axis_vector;
  extern GameStatus game_status;
  extern Entity entity_pool[][0x80];
  extern u32 frame_counter;
@@ -74,7 +75,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  extern char magic_param_path[];
  
  int Attack_TestMapModel(ModelInstance *, void *, f32);
-@@ -108,11 +110,14 @@ int Attack_TestMapModelWalls(ModelInstance *, void *, f32);
+@@ -108,11 +111,14 @@ int Attack_TestMapModelWalls(ModelInstance *, void *, f32);
  int (*swing_hit_checks[3])(ModelInstance *, void *, f32) = { Attack_TestMapModel, Attack_TestMapModelFloors, Attack_TestMapModelWalls };
  u32 D_00402D98[4] = { 0x18, 8, 0x10, 0 }; /* 0x402D98 four words after the table, which nothing reads */
  /* 0x402DA8 the effect table, 0x110 bytes per effect id, which Attack_LoadMagicTable loads from its file */
@@ -90,7 +91,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
      COLLISION_RESULT->floor_material = 6;
      switch ((u8)((Unk1B1470RequestWord *)request)->flags & 3) {
      case 0:
-@@ -220,7 +225,7 @@ s32 Attack_RunSphere(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+@@ -220,7 +226,7 @@ s32 Attack_RunSphere(Unk1B1470Request *request, Unk1B1470Extra *extra) {
                      if (!(body->unk00.flags & ENTITY_BODY_USED)) {
                          continue;
                      }
@@ -99,7 +100,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
                      if (!(body->unk00.flags & ENTITY_BODY_ROUND)) {
                          Collision_SphereCylinder(point, request, body->radius * scale, body->height * ENTITY_MODEL(entity)->scale_y,
                                        request->radius);
-@@ -235,7 +240,7 @@ s32 Attack_RunSphere(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+@@ -235,7 +241,7 @@ s32 Attack_RunSphere(Unk1B1470Request *request, Unk1B1470Extra *extra) {
              }
          }
      }
@@ -108,7 +109,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
          kind = 0;
      } else if (request->target_mask & 8) {
          kind = 1;
-@@ -265,10 +270,9 @@ s32 Attack_RunSphere(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+@@ -265,10 +271,9 @@ s32 Attack_RunSphere(Unk1B1470Request *request, Unk1B1470Extra *extra) {
                      request->position[2] < record->lowest[2] - reach || record->highest[2] + reach < request->position[2]) {
                      continue;
                  }
@@ -121,7 +122,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
                      switch (result) {
                      case 1:
                          result = 8;
-@@ -381,7 +385,7 @@ s32 Attack_RunSwept(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+@@ -381,7 +386,7 @@ s32 Attack_RunSwept(Unk1B1470Request *request, Unk1B1470Extra *extra) {
                      if (!(body->unk00.flags & ENTITY_BODY_USED)) {
                          continue;
                      }
@@ -130,34 +131,23 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
                      if (!(body->unk00.flags & ENTITY_BODY_ROUND)) {
                          if (IS_PLAYER(request->owner)) {
                              Collision_CylinderArcPitch(point, request, body->radius * width_scale, body->height * ENTITY_MODEL(entity)->scale_y,
-@@ -456,6 +460,26 @@ s32 Attack_RunSwept(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+@@ -456,6 +461,15 @@ s32 Attack_RunSwept(Unk1B1470Request *request, Unk1B1470Extra *extra) {
      return 0;
  }
  
 +/* vmulax/vmadday/vmaddaz/vmaddw with the matrix Vu0_LoadMatrix left in vf1-vf4: one point of a map model
 +   into world space (the VU0 blocks of the three map-model tests) */
 +static void Attack_ApplyVu0Matrix(Vector4 *world, Vector4 *local) {
-+    f32 *in = (f32 *)local;
-+    f32 *out = (f32 *)world;
-+    f32 acc;
-+    int c;
++    f32 acc[4];
 +
-+    for (c = 0; c < 4; c++) {
-+        acc = Vu_FMul(ee_vu0.vf[1][c], in[0]);
-+        acc = Vu_FAdd(acc, Vu_FMul(ee_vu0.vf[2][c], in[1]));
-+        acc = Vu_FAdd(acc, Vu_FMul(ee_vu0.vf[3][c], in[2]));
-+        ee_vu0.vf[16][c] = Vu_FAdd(acc, Vu_FMul(ee_vu0.vf[4][c], in[3]));
-+    }
-+    out[0] = ee_vu0.vf[16][0];
-+    out[1] = ee_vu0.vf[16][1];
-+    out[2] = ee_vu0.vf[16][2];
-+    out[3] = ee_vu0.vf[16][3];
++    vu_matrix_apply_rows(&ee_vu0.vf[16], acc, &ee_vu0.vf[1], (f32(*)[4])local, 1);
++    memcpy(world, ee_vu0.vf[16], sizeof(ee_vu0.vf[16]));
 +}
 +
  /* Tests a hit's sphere against four of a map model's strip lists (0, 1, 2 and 5). When it
     touches a triangle the result is left in the scratchpad and the list's number returned. */
  int Attack_TestMapModel(ModelInstance *model, void *request, f32 reach) {
-@@ -475,69 +499,35 @@ int Attack_TestMapModel(ModelInstance *model, void *request, f32 reach) {
+@@ -475,69 +489,35 @@ int Attack_TestMapModel(ModelInstance *model, void *request, f32 reach) {
      mesh = (CollisionMeshLists *)model->strips;
      COLLISION_RESULT->hit = 0;
      if (mesh == NULL) {
@@ -236,7 +226,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
                  if (COLLISION_RESULT->hit != 0) {
                      COLLISION_RESULT->floor_material = Collision_GetFloorMaterial(strip_point->material_first, strip_point->material_second, strip_point->material_third);
                      return lists.lists[list];
-@@ -547,6 +537,7 @@ int Attack_TestMapModel(ModelInstance *model, void *request, f32 reach) {
+@@ -547,6 +527,7 @@ int Attack_TestMapModel(ModelInstance *model, void *request, f32 reach) {
              strip = (CollisionStrip *)&strip_point[2];
          }
      }
@@ -244,7 +234,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  }
  
  /* Attack_TestMapModel for strip lists 1 and 5 only: returns 1 when the sphere touches a triangle
-@@ -568,69 +559,35 @@ int Attack_TestMapModelFloors(ModelInstance *model, void *request, f32 reach) {
+@@ -568,69 +549,35 @@ int Attack_TestMapModelFloors(ModelInstance *model, void *request, f32 reach) {
      mesh = (CollisionMeshLists *)model->strips;
      COLLISION_RESULT->hit = 0;
      if (mesh == NULL) {
@@ -323,7 +313,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
                  if (COLLISION_RESULT->hit != 0) {
                      COLLISION_RESULT->floor_material = Collision_GetFloorMaterial(strip_point->material_first, strip_point->material_second, strip_point->material_third);
                      return 1;
-@@ -662,69 +619,35 @@ int Attack_TestMapModelWalls(ModelInstance *model, void *request, f32 reach) {
+@@ -662,69 +609,35 @@ int Attack_TestMapModelWalls(ModelInstance *model, void *request, f32 reach) {
      mesh = (CollisionMeshLists *)model->strips;
      COLLISION_RESULT->hit = 0;
      if (mesh == NULL) {
@@ -402,7 +392,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
                  if (COLLISION_RESULT->hit != 0) {
                      COLLISION_RESULT->floor_material = Collision_GetFloorMaterial(strip_point->material_first, strip_point->material_second, strip_point->material_third);
                      return 0;
-@@ -734,6 +657,7 @@ int Attack_TestMapModelWalls(ModelInstance *model, void *request, f32 reach) {
+@@ -734,6 +647,7 @@ int Attack_TestMapModelWalls(ModelInstance *model, void *request, f32 reach) {
              strip = (CollisionStrip *)&strip_point[2];
          }
      }
@@ -410,7 +400,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  }
  
  /* A hit lands on the player: marks the attacking entity, works out the damage from the
-@@ -746,7 +670,7 @@ void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+@@ -746,7 +660,7 @@ void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {
      s32 percent;
      s32 damage;
  
@@ -419,7 +409,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
          if (extra->is_magic_shot == 0) {
              owner->flags |= ENTITY_FLAG_RAISE_ATTACK_WEIGHT;
          } else {
-@@ -767,10 +691,10 @@ void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+@@ -767,10 +681,10 @@ void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {
          return;
      }
      percent = 100;
@@ -432,7 +422,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
          percent += 20;
      }
      Attack_GetEffectiveStrengths(&attack, request, extra); // match: attack is filled here and never read; the terms below use request->unk50
-@@ -787,6 +711,10 @@ void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {
+@@ -787,6 +701,10 @@ void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {
      if (damage <= blocked) { // match: blocked is request->unk72, which is known to be 0 here
          damage = 1;
      }
@@ -443,7 +433,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
      Player_TakeDamage(damage);
      Attack_RollPlayerAilments(&request->unk62);
      if (request->mp_damage != 0) {
-@@ -913,7 +841,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
+@@ -913,7 +831,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
      }
  
      // match: the range test (not one of the entities) is always true for the player
@@ -452,7 +442,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
          entity->flags |= ENTITY_FLAG_HIT_BY_PLAYER;
      }
      if (extra->is_magic_shot == 1) {
-@@ -1001,6 +929,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
+@@ -1001,6 +919,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
          }
      }
  
@@ -460,7 +450,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
      if (damage > 0) {
          if (by_weapon) {
              Player_CountWeaponUse(extra->weapon_index);
-@@ -1035,6 +964,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
+@@ -1035,6 +954,7 @@ void Attack_HitEntity(Unk1B1470Request *request, Unk1B1470Extra *extra, Entity *
      }
      entity->last_hit_damage = damage;
      entity->hit_cooldown_frames = 15;
@@ -468,7 +458,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
  
      percent = damage * 100.0f / entity->params->hit_points;
      ENTITY_FLAG_HIT_BITS(entity)->hit_strength = percent < 33.3334f ? 1 : 2;
-@@ -1115,6 +1045,9 @@ void Attack_HitMapObject(Unk1B1470Request *request, Unk1B1470Extra *extra, MapOb
+@@ -1115,6 +1035,9 @@ void Attack_HitMapObject(Unk1B1470Request *request, Unk1B1470Extra *extra, MapOb
      s32 by_weapon;
      s32 damage;
  
@@ -478,7 +468,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
      if (object->source->def_index == 0x201) {
          if (!IS_PLAYER(request->owner)) {
              return;
-@@ -1210,12 +1143,12 @@ void Attack_HitMapObject(Unk1B1470Request *request, Unk1B1470Extra *extra, MapOb
+@@ -1210,12 +1133,12 @@ void Attack_HitMapObject(Unk1B1470Request *request, Unk1B1470Extra *extra, MapOb
  }
  
  /* An attack struck the map: the player's weapon wears and bounces off. */
@@ -493,7 +483,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
              }
          }
      }
-@@ -1252,7 +1185,7 @@ void Attack_GetEffectiveStrengths(EntityParamsUnk240PartUnk00 *out, Unk1B1470Req
+@@ -1252,7 +1175,7 @@ void Attack_GetEffectiveStrengths(EntityParamsUnk240PartUnk00 *out, Unk1B1470Req
              STORE_ROUNDED_UP(out->unk00[7], request->unk50.unk00[7] + (f32)extra->player_magic * request->unk50.unk00[7] / 50.0f + extra->worn_magic_bonus[4] / 50.0f);
              STORE_ROUNDED_UP(out->unk00[8], request->unk50.unk00[8] + (f32)extra->player_magic * request->unk50.unk00[8] / 50.0f + extra->worn_magic_bonus[5] / 50.0f);
          }
@@ -502,7 +492,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
          if (extra->is_magic_shot == 0) {
              *out = request->unk50;
          } else {
-@@ -1443,7 +1376,7 @@ void Attack_DrainPlayerMp(int amount) {
+@@ -1443,7 +1366,7 @@ void Attack_DrainPlayerMp(int amount) {
  void Attack_LoadMagicTable(void) {
      int file_handle = File_Open(magic_param_path, 0, 1);
  
@@ -511,7 +501,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
      File_Close(file_handle);
  }
  
-@@ -1452,13 +1385,14 @@ void Attack_LoadMagicTable(void) {
+@@ -1452,13 +1375,14 @@ void Attack_LoadMagicTable(void) {
  int Attack_LaunchMagicEffect(u16 effect_id, void *shot, void *from, void *angles, void *entity) {
      FxTableEntry *entry;
  
@@ -527,7 +517,7 @@ index 257bd32b17c472ff2ec16cb2ee9d0c90dc998b6e..94d0654bdfea396f2622f8b434f6c883
      return Effect_Spawn(entry->effect_id, from, angles, entity, effect_id, shot);
  }
  
-@@ -1476,7 +1410,7 @@ int Attack_RunEffectHitCheck(void *effect_actor) {
+@@ -1476,7 +1400,7 @@ int Attack_RunEffectHitCheck(void *effect_actor) {
      if (effect == NULL) {
          return 0;
      }

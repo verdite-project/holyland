@@ -243,20 +243,15 @@ static void check_fast_against_exact() {
         for (int j = 0; j < 4; j++) {
             b.past[j] = q700[j];
         }
-        Vu1Kicks280 k280_fast, k280_exact;
         Vu1Kicks700 k700_fast, k700_exact;
         vu1_record_fast = true;
-        vu1_kicks_280(q280.data(), b, fast2, k280_fast);
         vu1_kicks_700(q700.data(), b, fast, k700_fast);
         vu1_record_fast = false;
-        vu1_kicks_280(q280.data(), b, fast2, k280_exact);
         vu1_kicks_700(q700.data(), b, fast, k700_exact);
-        check_clips("fast against exact: 0x280's ADC", trial, k280_fast.adc, k280_exact.adc, n);
-        check_clips("fast against exact: 0x280's all clipped", trial, &k280_fast.all_clipped, &k280_exact.all_clipped, 1);
         check_clips("fast against exact: 0x700's ADC", trial, k700_fast.adc, k700_exact.adc, n);
         check_clips("fast against exact: 0x700's kick", trial, &k700_fast.kick, &k700_exact.kick, 1);
         for (uint32_t i = 0; i < n; i++) {
-            (k280_exact.adc[i] ? clipped_seen : unclipped_seen)++;
+            (k700_exact.adc[i] ? clipped_seen : unclipped_seen)++;
         }
     }
     vu1_record_fast = true;

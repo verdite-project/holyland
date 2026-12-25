@@ -373,8 +373,8 @@ static void zone_resume(void) {
     }
 }
 
-/* Until `until` (the wall time): asleep, the mouse read every half millisecond meanwhile with --frame-rate above 30
-   (instant mouse look's readings: port_controls_sample_mouse) */
+/* Until `until` (the wall time): asleep, the mouse read meanwhile with --frame-rate above 30, as often as it is due
+   (instant mouse look's readings: port_controls_sample_mouse, port_controls_mouse_rest_s) */
 static void wait_reading_mouse(double until) {
     for (;;) {
         double now = port_wall_seconds(), rest = until - now;
@@ -383,8 +383,11 @@ static void wait_reading_mouse(double until) {
             return;
         }
         if (port_frame_interp()) {
+            double mouse_rest;
+
             port_controls_sample_mouse();
-            rest = rest < 0.0005 ? rest : 0.0005;
+            mouse_rest = port_controls_mouse_rest_s();
+            rest = rest < mouse_rest ? rest : mouse_rest;
         }
         port_sleep(rest);
     }
@@ -436,11 +439,9 @@ static void vblank_start(void) {
         if (due > now) {
             uint32_t float_mode = port_host_float_begin();
 
-            port_dmac_game_sleeps(1);
             port_video_wait(due);
             wait_reading_mouse(due);
             port_host_float_end(float_mode);
-            port_dmac_game_sleeps(0);
         }
     } else {
         port_video_vblank(vblank_count, port_wall_seconds());
@@ -1129,14 +1130,12 @@ int EIntr(void) {
 /* ---- Caches: nothing to do on the PC, but the game flushes right before it starts a channel ---- */
 void FlushCache(int operation) {
     (void)operation;
-    port_dmac_wake();
     port_kernel_poll();
 }
 
 void SyncDCache(void *start, void *end) {
     (void)start;
     (void)end;
-    port_dmac_wake();
 }
 
 void iSyncDCache(void *start, void *end) {

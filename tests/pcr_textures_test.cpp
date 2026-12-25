@@ -12,11 +12,12 @@
 // Every call goes to a second store too that keeps no resolve's answer (every resolve walks): each answer must be
 // that store's, and each watched stretch's reads too.
 //
-// pcr_textures_test [seed...]: the seeds to run (by default 1-6).
+// pcr_textures_test [seed...]: the seeds to run (by default 1-6 and 13).
 #include "pcr_textures.h"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <cstdio>
 #include <cstdlib>
@@ -554,11 +555,31 @@ struct Run {
         }
         uint64_t tex0 = tex0_of(0, 1, psm, 4, 4) | uint64_t(cbp) << 37 | uint64_t(cpsm) << 51 | uint64_t(csm) << 55 |
                         uint64_t(csa) << 56 | uint64_t(cld) << 61;
+        load_and_compare(tex0, texclut, eight, csm != 0);
+        // some of the last few loads again, as a frame's batches take turns with its palettes
+        recent_cluts[rng.below(uint32_t(recent_cluts.size()))] = {tex0, texclut, eight, csm != 0};
+        for (uint32_t again = rng.below(6); again > 0; again--) {
+            const RecentClut &r = recent_cluts[rng.below(uint32_t(recent_cluts.size()))];
+            load_and_compare(r.tex0, r.texclut, r.eight, r.csm2);
+        }
+    }
+
+    struct RecentClut {
+        uint64_t tex0 = uint64_t(GSN_PSMT8) << 20, texclut = 1;
+        bool eight = true, csm2 = false;
+    };
+    std::array<RecentClut, 4> recent_cluts;
+
+    // A CLUT load, then its colours: the store's, the walking store's and the GS's
+    void load_and_compare(uint64_t tex0, uint64_t texclut, bool eight, bool csm2) {
         if (store.load_clut(tex0, texclut) != walker.load_clut(tex0, texclut)) {
             fail(tally, "a CLUT load is not the walking store's");
         }
         gs.load_clut(tex0, texclut);
-        uint64_t texa = uint64_t(rng.below(256)) | uint64_t(rng.below(2)) << 15 | uint64_t(rng.below(256)) << 32;
+        // (TEXA mostly the same: colours made before are met again)
+        uint64_t texa = rng.one_in(3) ? uint64_t(rng.below(256)) | uint64_t(rng.below(2)) << 15 |
+                                            uint64_t(rng.below(256)) << 32
+                                      : uint64_t(0x80) << 32;
         // the colours of this TEX0, and of another CSA's over the same buffer
         for (uint64_t read : {tex0, (tex0 & ~(uint64_t(31) << 56)) | uint64_t(rng.below(32)) << 56}) {
             pcr::ClutColours mine = store.clut_colours(read, texa);
@@ -570,7 +591,7 @@ struct Run {
                 continue;
             }
             tally.clut_compared++;
-            tally.clut_csm2 += csm;
+            tally.clut_csm2 += csm2;
             tally.clut_16 += !eight;
             if (mine.rgba != gs.clut_colours(read, texa)) {
                 fail(tally, "a CLUT's colours are not the GS's");
@@ -618,6 +639,35 @@ struct Run {
         gs.load_clut(clut0, 0x3FFFFF);
         store.clut_colours(~uint64_t(0), ~uint64_t(0));
         walker.clut_colours(~uint64_t(0), ~uint64_t(0));
+    }
+
+    // A picture in a buffer narrower than its texture (a video's: 640 across of 1024), each format: sent whole or as
+    // tiles over it, read to its width and past it, where the GS reads on in the next row of pages
+    void wider_than_buffer() {
+        for (uint32_t psm : kTextureFormats) {
+            const uint32_t pw = page_width_px(psm), ph = page_height_px(psm);
+            const uint32_t width = 2 * pw, height = 3 * ph, bw = width / 64, bp = 32 * rng.below(64);
+            const uint64_t bits = uint64_t(gsn_psm_bits(psm));
+            auto send = [&](uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+                upload({bitbltbuf_of(bp, bw, psm), uint64_t(x) << 32 | uint64_t(y) << 48, uint64_t(w) | uint64_t(h) << 32},
+                       random_bytes(size_t(w * h * bits / 8)));
+            };
+            send(0, 0, width, height);
+            for (int i = 0; i < 4; i++) {
+                send(16 * rng.below(width / 16 - 1), 8 * rng.below(height / 8 - 1), 16, 8);
+            }
+            pcr::TextureRegs regs;
+            regs.clamp = 5; // (CLAMP both ways: the part read is what was asked, in whole pages)
+            regs.tex0 = tex0_of(bp, bw, psm, uint32_t(std::countr_zero(4 * pw)), uint32_t(std::countr_zero(4 * ph)));
+            const uint64_t before = store.counts().decodes_copied;
+            check(regs, width, height);
+            check(regs, width + 1, 2 * ph);
+            if (store.counts().decodes_copied != before + 2) {
+                fail(tally, "a picture sent as it is read was not copied");
+            }
+            check(regs, width + 1, height); // (its last columns are past what was sent)
+            check(regs, 4 * pw, ph);
+        }
     }
 
     // A stretch's reads watched in both stores, from now or until now: the same pages with the same signatures
@@ -706,6 +756,7 @@ bool run_seed(uint64_t seed) {
     }
     Run run(seed, limits);
     run.edges();
+    run.wider_than_buffer();
     for (int i = 0; i < 6000; i++) {
         run.step();
     }
@@ -714,7 +765,7 @@ bool run_seed(uint64_t seed) {
     pcr::TextureStoreCounts c = run.store.counts();
     printf("seed %llu: %llu uploads (%llu sent again, %llu from their chunk), %llu draws, %llu copies (%llu read back as uploads), %llu read-backs, %llu forgets; textures %llu from uploads, %llu drawn, "
            "%llu not uploaded (%llu mipmapped, %llu in another format); %llu texels compared; CLUTs %llu compared (%llu "
-           "CSM2, %llu of 16); store: %llu chunks kept, %llu decodes, %llu hits, %llu answered kept, %llu CLUT decodes, %llu refused; "
+           "CSM2, %llu of 16); store: %llu chunks kept, %llu decodes (%llu copied), %llu hits, %llu answered kept, %llu CLUT decodes, %llu refused; "
            "%llu stretches compared\n",
            (unsigned long long)seed, (unsigned long long)t.uploads, (unsigned long long)t.sent_again, (unsigned long long)t.made_again,
            (unsigned long long)t.draws,
@@ -722,11 +773,12 @@ bool run_seed(uint64_t seed) {
            (unsigned long long)t.answers[1], (unsigned long long)t.answers[2], (unsigned long long)t.mipmapped,
            (unsigned long long)t.other_format, (unsigned long long)t.texels, (unsigned long long)t.clut_compared,
            (unsigned long long)t.clut_csm2, (unsigned long long)t.clut_16, (unsigned long long)c.chunks_kept,
-           (unsigned long long)c.decodes, (unsigned long long)c.decode_hits, (unsigned long long)c.resolves_kept,
+           (unsigned long long)c.decodes, (unsigned long long)c.decodes_copied, (unsigned long long)c.decode_hits, (unsigned long long)c.resolves_kept,
            (unsigned long long)c.clut_decodes, (unsigned long long)c.uploads_refused, (unsigned long long)t.stretches);
     Tally check = t;
     bool met_all = t.answers[0] > 100 && c.resolves_kept > 100 && t.stretches > 20 && t.answers[1] > 0 && t.answers[2] > 0 && t.mipmapped > 0 && t.other_format > 0 &&
-                   t.clut_compared > 50 && t.sent_again > 0 && t.clut_csm2 > 0 && t.clut_16 > 0 && c.uploads_refused > 0;
+                   t.clut_compared > 50 && t.sent_again > 0 && t.clut_csm2 > 0 && t.clut_16 > 0 && c.uploads_refused > 0 &&
+                   c.decodes_copied > 20 && c.decodes_copied < c.decodes;
     if (!met_all) {
         fail(check, "a kind of answer was not met: the test tests too little");
     }
@@ -1270,7 +1322,7 @@ int main(int argc, char **argv) {
         seeds.push_back(strtoull(argv[i], nullptr, 0));
     }
     if (seeds.empty()) {
-        seeds = {1, 2, 3, 4, 5, 6};
+        seeds = {1, 2, 3, 4, 5, 6, 13}; // (13: a cut short upload whose last row is past the wrap)
     }
     bool ok = colour_texels_rules();
     ok = cached_draw_invalidation() && ok;

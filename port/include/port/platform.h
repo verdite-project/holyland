@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "port/kept_packets.h"
 #include "port/widescreen.h"
 
 /* ---- Start-up -------------------------------------------------------------------------------- */
@@ -394,18 +395,9 @@ void port_kernel_spend(uint32_t cycles);
 void port_kernel_poll(void);
 
 /* ---- The DMA controller (port/platform/dmac.c) ----------------------------------------------
-   A host thread that plays the EE's DMA controller: a channel the game starts (STR set in its
-   CHCR) is finished, and its STR cleared, as the hardware would. The transfers reach the GS in the
-   order the game started them. */
+   A host thread that plays the EE's DMA controller. The game and the SDK start a channel and wait for it with
+   port_dma_start and port_dma_wait (port/host.h); the transfers reach the GS in the order they were started. */
 void port_dmac_start(void);
-/* (the game's thread, at every call into the host) Queues the channels the game has started since the
-   last call, and wakes the controller: the game may be about to start one. */
-void port_dmac_wake(void);
-/* Waits until a channel's STR is clear. */
-void port_dmac_wait(int channel);
-/* (the kernel) The game's thread sleeps until a vblank is due (1), or runs again (0): the controller naps
-   while it sleeps, as nothing can start a channel then. */
-void port_dmac_game_sleeps(int sleeps);
 /* (the kernel) The channels among `wanted` started since the last call, once their transfers are done:
    their end interrupts are due. */
 uint32_t port_dmac_ends(uint32_t wanted);
@@ -413,11 +405,12 @@ uint32_t port_dmac_ends(uint32_t wanted);
 void port_dmac_post_vsync(void);
 /* (the controller) PATH3 may go on: it was unmasked, or a PATH1 or PATH2 packet ended. */
 void port_gif_path3_poll(void);
-/* The channel's CHCR as the game sees it, and transfers finished so far. */
-volatile int *port_dmac_chcr(int channel);
+/* The channel's transfers finished so far. */
 uint64_t port_dmac_transfers(int channel);
 /* Runs fn(arg) on the controller's thread, which owns the GS, and returns when it has. */
 void port_dmac_call(void (*fn)(void *), void *arg);
+/* (the game's thread) Returns once the controller has finished another piece of the work queued, or has none. */
+void port_dmac_wait_work(void);
 
 /* ---- The IPU's input (port/platform/ipu.c) --------------------------------------------------
    DMA channel 4, which the controller's thread leaves alone: it moves on the game's thread, as the
@@ -498,11 +491,13 @@ void port_gs_set_native_scale(int scale);
    on an integrated GPU, 1 on any other that is not a discrete one (lavapipe) and with no window
    (headless) */
 int port_gs_native_scale(void);
-/* The height in pixels the window shows the picture at (port_video_fit), 0 with no window: written
-   at each present, read by the GS's thread */
+/* The width and height in pixels the window shows the picture at (port_video_fit), 0 with no window:
+   written at each present, read by the GS's thread */
+int port_video_picture_width(void);
 int port_video_picture_height(void);
 /* The renderer's scale across: native_scale, or with --native-widescreen (and widescreen on) the
-   smallest whole number at least the shape's width over 4:3's times it (port_shape_scale_x) */
+   smallest whole number at least the shape's width over 4:3's times it (port_shape_scale_x); for auto no
+   more than gives each pixel the window shows across one of its own (port_shape_scale_x_shown) */
 int port_gs_native_scale_x(void);
 /* The picture's shape now (port_options.widescreen; Fill's follows the window): any thread. port/platform/gs.c. */
 PortShape port_picture_shape(void);
@@ -587,6 +582,8 @@ int port_gs_vsync_pending(void);
 int port_gs_shaders_running(void);
 int port_gs_shaders_building(int *done, int *total);
 void port_gs_run_vsync(void);
+/* (kf4-dma) No more of the game's packets for now: what the renderer has not been sent yet is */
+void port_gs_send_packets(void);
 
 /* --frame-rate (port/platform/frame_interp.c), on the controller's thread: each GIF packet sent to the
    GS is kept (port_interp_keep) until the vblank; port_interp_vsync, before the vblank's scanout, keeps
@@ -595,6 +592,8 @@ void port_gs_run_vsync(void);
    packets).
    port_interp_forget drops what was kept and the last frame's camera (a state was loaded). */
 void port_interp_keep(int path, const void *data, size_t bytes);
+/* (a packet's IMAGE data that something holds: kept as it is, not copied; the image is this call's to let go) */
+void port_interp_keep_image(int path, const PortHeldImage *image);
 void port_interp_vsync(const uint64_t *privileged);
 /* A picture between at this point of the vblank (phase 0 to 1): the frame kept drawn again into the
    buffer shown, everything moved to where it is at that time (1 when it was drawn; 0: the buffer shown
@@ -633,6 +632,7 @@ void port_interp_print_stats(void);
    as the other field first; port_field_frames_reset starts the next vblank's (whole: every path is
    between packets; 0 also drops what was kept). */
 void port_field_frames_keep(int path, const void *data, size_t bytes);
+void port_field_frames_keep_image(int path, const PortHeldImage *image); /* (as port_interp_keep_image) */
 int port_field_frames_vsync(const uint64_t *privileged, void (*send)(int path, const void *data, size_t bytes),
                             uint32_t *drawn);
 void port_field_frames_reset(int whole);
@@ -785,6 +785,9 @@ void port_pad_poll(void);
 double port_wall_seconds(void);
 /* Sleeps for about the given seconds. */
 void port_sleep(double seconds);
+/* (a thread that sleeps to a picture's time) This thread's sleeps are not put off to be grouped with others': Linux
+   wakes them up to 50 microseconds later otherwise. Nothing elsewhere. */
+void port_sleep_on_time(void);
 /* The host's fastest monotonic counter (for --stats), and its ticks a second. */
 uint64_t port_ticks(void);
 double port_ticks_per_second(void);
