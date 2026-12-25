@@ -357,7 +357,7 @@ public:
         if (sphere_of_first && group_on_ && !fuse_on_) {
             mark_pair(pair, b);
         }
-        if (!nb.surface.empty()) {
+        if (nb.surface != nullptr) {
             mark_surface(nb);
         }
         if ((fuse_on_ || group_on_) && n280 && !sphere_pass && drawer_.records_on()) {
@@ -467,7 +467,7 @@ public:
         const SurfaceSort sort = !by_z || kept    ? SurfaceSort::none
                                  : m.blend.enable ? SurfaceSort::blended
                                                   : SurfaceSort::solid;
-        d.surface = blended_triangles_.sent(sort, nb.surface);
+        d.surface = blended_.sent(sort, *nb.surface);
         (d.surface == SurfaceSort::none ? counts_.surfaces_kept : counts_.surfaces_ordered)++;
     }
 
@@ -2218,7 +2218,7 @@ private:
             group_skin_passes(draws);
             solid_surfaces_first(draws);
         }
-        blended_triangles_.clear();
+        blended_.clear();
         if (dump_at_ != 0 && vblank_ >= dump_at_ && dumped_ < 3) {
             dump_scene();
             dumped_++;
@@ -6137,7 +6137,7 @@ private:
     // GPU's own depth (Low) the GPU gains nothing by it, and finding what may move costs the CPU. Developers'
     // KF4_SCN_ORDER=0: as sent
     bool order_on_ = !getenv("KF4_SCN_ORDER") || strcmp(getenv("KF4_SCN_ORDER"), "0") != 0;
-    BlendedTriangles blended_triangles_;
+    BlendedSurfaces blended_;
     // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
     // whether that made a material), the scene's steps and the pass then
     struct Fuse {

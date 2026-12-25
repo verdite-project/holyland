@@ -16,7 +16,7 @@
 #include "../../render/pass_draw.hpp"
 #include "../../render/render_internal.hpp"
 #include "../../render/ripple.hpp"
-#include "../../render/surface_triangles.hpp"
+#include "../../render/blended_cover.hpp"
 #include "../../render/vu1_record.hpp"
 
 extern "C" {
@@ -257,6 +257,7 @@ private:
                     continue;
                 }
                 uint32_t prim = front.prim_in_effect();
+                PlacedSurface surface;
                 NativeBatch nb;
                 nb.program = NativeProgram::vu1_000;
                 nb.arena = arena_.buffer;
@@ -272,7 +273,9 @@ private:
                 nb.alpha_is_one = part.alpha_is_one;
                 name_picture(nb);
                 if ((d.kind == RD_KIND_MAP_RECORD || d.kind == RD_KIND_MAP_OBJECT) && !shadow) {
-                    nb.surface = surfaces_.of(*mesh, part, d.model);
+                    surface.shape = shapes_.of(*mesh, part);
+                    std::copy(std::begin(k.vertex), std::end(k.vertex), surface.to_screen.begin());
+                    nb.surface = &surface;
                 }
                 canvas.native_batch(front.registers(), prim, nb);
                 counts_.triangles += part.triangle_count;
@@ -918,7 +921,7 @@ private:
     Device &device_;
     GpuList arena_, triangles_, records_, records_280_, records_ripple_, kicked_;
     std::vector<uint8_t> adc_; // (a water strip's ADC)
-    SurfaceTriangles surfaces_;
+    SurfaceShapes shapes_;
     PassMoves passes_;
     PassStream stream_;
     bool shown_kept_ = false;    // (since the frame's first picture between: the frame shown kept, 0xF2)
