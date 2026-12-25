@@ -265,6 +265,14 @@ void Drawer::make_programs() {
         // (the plain shader cut down to what it discards, pcr_prim.h's SCN_HOLES_ONLY, without exact Z whatever the mode:
         // the depth is the GPU's)
         Shader *cutfs = SCN_REC_SHADER_ONE(pcr_prim_frag_holes, &frag);
+        // (the draws whose depth no pixel works out: those that test none, and the effects by their corners')
+        Shader *no_depth[2] = {SCN_REC_SHADER_ONE(pcr_prim_frag_rec, &frag),
+                               SCN_REC_SHADER_ONE(pcr_prim_early_frag_rec, &frag)};
+        for (Program p : {Program::gif, Program::nd700}) {
+            for (size_t early = 0; early < 2; early++) {
+                no_depth_rec_[size_t(p)][early] = device_.request_program(vs_rec[size_t(p)], no_depth[early]);
+            }
+        }
         for (size_t v = 0; v < size_t(Program::count); v++) {
             depth_reset_rec_[v] = device_.request_program(vs_rec[v], resetfs);
             own_cut_rec_[v] = device_.request_program(vs_rec[v], cutfs);
@@ -422,6 +430,9 @@ bool Drawer::make_records_into(const Scene &scene, SceneRecords &p) {
     // a record a draw's pass, in the draws' order
     std::vector<pcr::PrimPush> records;
     records.reserve(scene.draws.size() + scene.draws.size() / 4);
+    const auto record_flags = [](const Material &m) {
+        return m.corner_depth ? (m.push.flags & ~pcr::F_EXACT_Z) | pcr::F_SCN_CORNER_DEPTH : m.push.flags;
+    };
     auto record_of = [&](const Material &m, uint32_t mi) {
         pcr::PrimPush r = m.push;
         r.table = table_of[mi] == no_record ? 0xFFFFu : table_of[mi];
@@ -434,6 +445,7 @@ bool Drawer::make_records_into(const Scene &scene, SceneRecords &p) {
         r.clut_at = m.clut != no_clut ? m.clut * 256u : 0xFFFFFFFFu;
         r.merged = 0;
         r.factors = 0;
+        r.flags = record_flags(m);
         return r;
     };
     // (slice 3d) the fused first passes' records, to point at their sphere pass's (after the draws' records: merged)
@@ -453,7 +465,7 @@ bool Drawer::make_records_into(const Scene &scene, SceneRecords &p) {
             fused.push_back({uint32_t(records.size()), m.fuse});
         }
         for (uint32_t i = 0; i < m.pass_count; i++) {
-            r.flags = (m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | m.passes[i].mode << pcr::F_PASS_SHIFT;
+            r.flags = (record_flags(m) & ~(3u << pcr::F_PASS_SHIFT)) | m.passes[i].mode << pcr::F_PASS_SHIFT;
             r.factors = alpha_one(m, i) ? scn_alpha_one : 0;
             records.push_back(r);
         }
@@ -481,7 +493,8 @@ bool Drawer::make_records_into(const Scene &scene, SceneRecords &p) {
         for (uint32_t i = 0; i < p.own_offset; i++) {
             pcr::PrimPush own = records[i];
             // (no plane worked out: the GPU's own depth)
-            own.flags = (own.flags & ~(pcr::F_DECAL | pcr::F_EXACT_Z | pcr::F_SCN_SURFACE_TIE)) | pcr::F_SCN_OWN_DEPTH;
+            own.flags = (own.flags & ~(pcr::F_DECAL | pcr::F_EXACT_Z | pcr::F_SCN_SURFACE_TIE | pcr::F_SCN_CORNER_DEPTH)) |
+                        pcr::F_SCN_OWN_DEPTH;
             records.push_back(own);
         }
     }
@@ -1394,6 +1407,8 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             key.program = m.fuse != no_material && records ? fused_280_
                           : m.picture_layer               ? picture_layer_
                           : pass.kind == PassKind::darken ? (records ? first_rec_[v] : first_[v])
+                          : records && no_depth_rec_[v][early] && (m.corner_depth || !m.ztest)
+                              ? no_depth_rec_[v][early]
                           : early                         ? (records ? early_rec_[v] : early_[v])
                                                           : (records ? plain_rec_[v] : plain_[v]);
             key.ztest = m.ztest;
@@ -1657,6 +1672,7 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
     for (size_t v = 0; v < size_t(Program::count); v++) {
         firsts.insert(firsts.end(), {first_id_[v], first_id_rec_[v]});
         others.insert(others.end(), {plain_[v], early_[v], first_[v], plain_rec_[v], early_rec_[v], first_rec_[v]});
+        others.insert(others.end(), no_depth_rec_[v].begin(), no_depth_rec_[v].end());
         if (flat_on_) {
             others.insert(others.end(), {flat_[v], flat_rec_[v]});
         }
