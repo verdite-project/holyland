@@ -1,0 +1,12 @@
+{
+  "about": "Map 0x63, horizontal bands on the ground beside the lava while turning on MoltenVK with Depth High.",
+  "map": 99,
+  "position": [-5893.5034, 0.0, -10363.3047],
+  "heading": -0.15,
+  "pitch": -0.143345,
+  "motion": "turn",
+  "scale": 4,
+  "frame_rate": "60",
+  "region": [0.24, 0.72, 0.78, 0.97],
+  "args": ["--scene-depth", "high", "--antialias", "smaa_t2x", "--native-aniso", "16", "--fov", "70"]
+}
