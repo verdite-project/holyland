@@ -163,7 +163,12 @@ int port_video_presenter(void) {
     return __atomic_load_n(&presenter, __ATOMIC_ACQUIRE);
 }
 
-static int picture_out_height; /* port_video_picture_height: written by port_video_present */
+/* port_video_picture_width, port_video_picture_height: written by port_video_present */
+static int picture_out_width, picture_out_height;
+
+int port_video_picture_width(void) {
+    return __atomic_load_n(&picture_out_width, __ATOMIC_ACQUIRE);
+}
 
 int port_video_picture_height(void) {
     return __atomic_load_n(&picture_out_height, __ATOMIC_ACQUIRE);
@@ -1185,7 +1190,7 @@ void port_video_present(void) {
         return;
     }
     if (window != NULL) {
-        /* the height the picture is shown at, for --native-scale auto (port_gs_native_scale) */
+        /* the size the picture is shown at, for --native-scale auto (port_gs_native_scale) */
         int out_w, out_h, x, y, w, h;
 
         out_w = out_h = 0;
@@ -1193,6 +1198,7 @@ void port_video_present(void) {
         port_widescreen_window_seen(out_w, out_h); /* (Fill's shape) */
         if (out_w > 0 && out_h > 0) {
             port_video_fit(out_w, out_h, &x, &y, &w, &h);
+            __atomic_store_n(&picture_out_width, w, __ATOMIC_RELEASE);
             __atomic_store_n(&picture_out_height, h, __ATOMIC_RELEASE);
         }
     }

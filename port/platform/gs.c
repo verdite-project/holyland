@@ -1239,13 +1239,16 @@ void port_gs_set_antialias(int method) {
    than down: the shape's width over 4:3's times --native-scale, rounded up (16:9: 1x 2, 2x 3, 3x 4, 4x 6;
    port_shape_scale_x),
    so that a GS pixel's width on the 16:9 screen is never more than one of the target's pixels'
-   height, and the window shrinks the picture across instead of stretching it. Nothing in the game or
+   height, and the window shrinks the picture across instead of stretching it. --native-scale auto draws no wider than
+   the window needs (port_shape_scale_x_shown: at 1280x800, 1280 across, not 1920). Nothing in the game or
    the GS's coordinates changes: the targets are only drawn finer across. */
 int port_gs_native_scale_x(void) {
     int s = port_gs_native_scale();
 
     if (port_options.native_widescreen && port_widescreen()) {
-        return port_shape_scale_x(port_picture_shape(), s);
+        return port_options.native_scale >= 1
+                   ? port_shape_scale_x(port_picture_shape(), s)
+                   : port_shape_scale_x_shown(port_picture_shape(), s, port_video_picture_width());
     }
     return s;
 }

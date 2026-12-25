@@ -486,11 +486,13 @@ void port_gs_set_native_scale(int scale);
    on an integrated GPU, 1 on any other that is not a discrete one (lavapipe) and with no window
    (headless) */
 int port_gs_native_scale(void);
-/* The height in pixels the window shows the picture at (port_video_fit), 0 with no window: written
-   at each present, read by the GS's thread */
+/* The width and height in pixels the window shows the picture at (port_video_fit), 0 with no window:
+   written at each present, read by the GS's thread */
+int port_video_picture_width(void);
 int port_video_picture_height(void);
 /* The renderer's scale across: native_scale, or with --native-widescreen (and widescreen on) the
-   smallest whole number at least the shape's width over 4:3's times it (port_shape_scale_x) */
+   smallest whole number at least the shape's width over 4:3's times it (port_shape_scale_x); for auto no
+   more than gives each pixel the window shows across one of its own (port_shape_scale_x_shown) */
 int port_gs_native_scale_x(void);
 /* The picture's shape now (port_options.widescreen; Fill's follows the window): any thread. port/platform/gs.c. */
 PortShape port_picture_shape(void);
