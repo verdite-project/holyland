@@ -217,13 +217,18 @@ def map_places(data, count):
     objects, spawns, items = struct.unpack_from("<HHH", data, 0x40)
     floors, hazards = map_floors(data)
 
-    def take(x, floor_y, z, where):
-        if len(places) >= count or any(math.hypot(x - p[0], z - p[2]) < 1500 for p in places):
-            return
+    def on_hazard(x, floor_y, z):
         for triangle in hazards:
             y = height_at(triangle, x, z)
             if y is not None and abs(y - floor_y) < 300:
-                return
+                return True
+        return False
+
+    def take(x, floor_y, z, where):
+        if len(places) >= count or any(math.hypot(x - p[0], z - p[2]) < 1500 for p in places):
+            return
+        if on_hazard(x, floor_y, z):
+            return
         places.append((x, floor_y - 50.0, z, 0.0, where))  # y grows downward: from a little over it
 
     # Map_ParseFile: the records, the flag blocks, the 32 origins, the object placements, the spawns, the items
@@ -238,11 +243,25 @@ def map_places(data, count):
         (ax, _, az), (bx, _, bz), (cx, _, cz) = triangle
         return abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2
 
+    # As in teleport.c, keep the other place numbers when moving a start off lava (025).
+    nearest = 1500 if on_hazard(*start[:3]) else 0
+    landing = places[0]
     for triangle, r in sorted(floors, key=lambda f: -area(f[0])):
         if area(triangle) < 200 * 200:
             break
         x, y, z = (sum(p[i] for p in triangle) / 3 for i in range(3))
+        if nearest and abs(y - start[1]) < 500:
+            distance = math.hypot(x - start[0], z - start[2])
+            if distance < nearest and not on_hazard(x, y, z):
+                nearest = distance
+                landing = (x, y - 50, z, start[3], "start")
         take(x, y, z, "record %d" % r)
+    places[0] = landing
+    # South Cliffs item 0 sits on the lip of a cliff (teleport.c).
+    if len(places) > 1:
+        x, y, z, heading, label = places[1]
+        if (x, z, label) == (11799, -580, "item 0"):
+            places[1] = (x - 140, y, z + 240, heading, label)
     return places
 
 

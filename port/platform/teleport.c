@@ -381,6 +381,19 @@ static int by_area(const void *a, const void *b) {
     return x > y ? -1 : x < y ? 1 : *(const int *)a - *(const int *)b;
 }
 
+static int on_hazard(const Triangles *hazards, double x, double floor_y, double z) {
+    int i;
+
+    for (i = 0; i < hazards->count; i++) {
+        double y;
+
+        if (height_at(&hazards->items[i], x, z, &y) && fabs(y - floor_y) < 300) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Takes a place: not on a hazard, and far enough from those taken */
 static void take(MapEntry *m, const Triangles *hazards, double x, double floor_y, double z, const char *label) {
     int i;
@@ -393,12 +406,8 @@ static void take(MapEntry *m, const Triangles *hazards, double x, double floor_y
             return;
         }
     }
-    for (i = 0; i < hazards->count; i++) {
-        double y;
-
-        if (height_at(&hazards->items[i], x, z, &y) && fabs(y - floor_y) < 300) {
-            return;
-        }
+    if (on_hazard(hazards, x, floor_y, z)) {
+        return;
     }
     {
         PortTeleportPlace *place = &m->places[m->place_count++];
@@ -469,6 +478,11 @@ static void read_places(MapEntry *m) {
     order = malloc((size_t)(floors.count ? floors.count : 1) * sizeof(int));
     if (order != NULL) {
         int t;
+        /* Map 025's raw start is over lava. Keep the heading and the other place
+           numbers, but move a hazardous start to a nearby floor if there is one. */
+        const float *start = m->places[0].position;
+        PortTeleportPlace landing = m->places[0];
+        double nearest = on_hazard(&hazards, start[0], start[1], start[2]) ? PLACE_SPACING : 0.0;
 
         for (t = 0; t < floors.count; t++) {
             order[t] = t;
@@ -482,12 +496,30 @@ static void read_places(MapEntry *m) {
             if (area(tri) < 200.0 * 200.0) {
                 break;
             }
+            double x = (tri->p[0][0] + tri->p[1][0] + tri->p[2][0]) / 3;
+            double y = (tri->p[0][1] + tri->p[1][1] + tri->p[2][1]) / 3;
+            double z = (tri->p[0][2] + tri->p[1][2] + tri->p[2][2]) / 3;
+            if (nearest > 0.0 && fabs(y - start[1]) < 500.0) {
+                double distance = hypot(x - start[0], z - start[2]);
+                if (distance < nearest && !on_hazard(&hazards, x, y, z)) {
+                    nearest = distance;
+                    landing.position[0] = (float)x;
+                    landing.position[1] = (float)(y - 50.0);
+                    landing.position[2] = (float)z;
+                }
+            }
             snprintf(label, sizeof(label), port_own_text(OWN_WORD("floor %d")), tri->record);
-            take(m, &hazards, (tri->p[0][0] + tri->p[1][0] + tri->p[2][0]) / 3,
-                 (tri->p[0][1] + tri->p[1][1] + tri->p[2][1]) / 3, (tri->p[0][2] + tri->p[1][2] + tri->p[2][2]) / 3,
-                 label);
+            take(m, &hazards, x, y, z, label);
         }
+        m->places[0] = landing;
         free(order);
+    }
+    /* South Cliffs item 0 sits 20 units from the drop. Collision pushes the player
+       over it. Move inland on the same ledge after spacing the numbered places. */
+    if (m->map == 16 && m->place_count > 1 && m->places[1].position[0] == 11799.0f &&
+        m->places[1].position[2] == -580.0f) {
+        m->places[1].position[0] -= 140.0f;
+        m->places[1].position[2] += 240.0f;
     }
     free(floors.items);
     free(hazards.items);
