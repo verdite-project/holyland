@@ -150,12 +150,13 @@ process's CPU, ms a second of play, two runs each. Not measured on a Deck.
   0.588 -> 0.578. Pictures within 4 of 255 (the sampler's finer fractions). `KF4_SCN_SURFACE_SAMPLER=0`: the shader's.
 - **Solid scenery first** (`port/gs/scene/scn_order.h`): the game sends each ground and then the moss that fades over
   it, a piece at a time, so the state changed at every piece and Depth High settled each piece's decals on their own.
-  A pass's solid scenery is drawn first now, then what blends. A solid piece laid exactly over a blended one sent
-  before it keeps its place (`port/render/surface_triangles.hpp`). GPU ms a picture on Depth High, 2x: Head Eaters
-  0.952 -> 0.627, map 000 1.104 -> 0.748, map 023 0.604 -> 0.263, map 027 1.014 -> 0.790; on Low the same as before
-  (0.386). Draw calls a scene 311 -> 38, 304 -> 33 and 342 -> 111 (Head Eaters, 000, 027). CPU 7-30% less at four
-  places. Pictures are not all identical: of 43 places 26 are (52 pictures each), the rest differ by some pixels at edges (up to 354
-  of 1.1 million), but for one view from outside map 027. `KF4_SCN_ORDER=0`: as sent.
+  A pass's solid scenery is drawn first now, then what blends. A solid piece that is behind a blended one sent before
+  it, or at its Z, keeps its place (`port/render/blended_cover.hpp`: the blended ones' nearest Z, a sample every 4
+  pixels): the PS2 hid it, and drawn first it would be seen through. (The first rule, only a triangle laid exactly on a
+  blended one, striped map 032's lit walls.) GPU ms a picture on Depth High, 2x, as sent -> now: Head Eaters 0.914 ->
+  0.614, map 023 0.646 -> 0.246, map 032 0.662 -> 0.313; on Low as sent. The process's CPU, ms a second at 90 Hz: Head
+  Eaters 268 -> 256, map 032 245 -> 202. Of 73,269 pictures turning and walking at 493 places of the 64 maps (1x),
+  71,124 are identical, 8 have 20 or more pixels off by more than 8, the worst 190. `KF4_SCN_ORDER=0`: as sent.
 
 - Close triangles are cut by the GPU in the game's own frames too, not on the CPU with exact VU0 maths.
 - The game's thread hands a DMA transfer to a sleeping thread; the PS2's registers are no longer polled. The pictures'

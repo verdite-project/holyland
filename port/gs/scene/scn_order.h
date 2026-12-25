@@ -3,16 +3,17 @@
 // with exact Z each piece's decals are settled on their own (Drawer::settle_run). Drawn solid first, a room's ground is
 // one run of calls and its decals another.
 //
-// A surface drawn earlier than it was sent changes no pixel where the Z test decides: both sorts are tested GEQUAL and
-// write Z. Where a blended surface was sent before the solid one behind it, it now blends over that rather than over
-// what was there before it. Where the two are in one plane the last sent is the one seen, so a solid surface that has a
-// triangle of a blended one sent before it (surface_triangles.hpp) keeps its place, and nothing moves across it.
+// A solid surface may be moved before a blended one only where it is nearer (blended_cover.hpp). Behind it, the PS2 hid
+// it: the blended one, sent first, wrote its Z; drawn before, it would be seen through it. At the same Z the last sent
+// is the one seen. A solid surface that is either to a blended one sent before it keeps its place, and nothing moves
+// across it.
 #pragma once
 
 #include <algorithm>
 #include <cstdint>
 #include <span>
-#include <vector>
+
+#include "../../render/blended_cover.hpp"
 
 namespace scn {
 
@@ -22,87 +23,27 @@ enum class SurfaceSort : uint8_t {
     blended, // blended, tested GEQUAL, writes Z
 };
 
-// A set of triangles' numbers (surface_triangles.hpp's: evenly spread, so their low bits are the slot), filled and
-// emptied many times a scene: emptied without touching its slots, each of which knows the filling it is from
-class TriangleSet {
+// The blended surfaces sent since the last draw nothing moves across
+class BlendedSurfaces {
 public:
-    bool empty() const {
-        return count_ == 0;
-    }
-    bool contains(uint64_t triangle) const {
-        return count_ != 0 && slots_[slot_of(triangle)].filling == filling_;
-    }
-    void insert(uint64_t triangle) {
-        if (2 * (count_ + 1) > slots_.size()) {
-            grow();
-        }
-        Slot &slot = slots_[slot_of(triangle)];
-        count_ += slot.filling != filling_;
-        slot = {triangle, filling_};
-    }
-    void clear() {
-        count_ = 0;
-        if (++filling_ == 0) { // (come round: no slot may look like this filling's)
-            std::fill(slots_.begin(), slots_.end(), Slot{});
-            filling_ = 1;
-        }
-    }
-
-private:
-    struct Slot {
-        uint64_t triangle = 0;
-        uint32_t filling = 0; // (0: never filled)
-    };
-
-    // The slot the triangle is in, or the free one it would go in (there is one: at most half are filled)
-    size_t slot_of(uint64_t triangle) const {
-        const size_t mask = slots_.size() - 1;
-        size_t at = size_t(triangle) & mask;
-        while (slots_[at].filling == filling_ && slots_[at].triangle != triangle) {
-            at = (at + 1) & mask;
-        }
-        return at;
-    }
-
-    void grow() {
-        std::vector<Slot> before(std::max<size_t>(1024, 2 * slots_.size())); // (a power of two)
-        before.swap(slots_);
-        for (const Slot &s : before) {
-            if (s.filling == filling_) {
-                slots_[slot_of(s.triangle)] = s;
-            }
-        }
-    }
-
-    std::vector<Slot> slots_;
-    size_t count_ = 0;
-    uint32_t filling_ = 1;
-};
-
-// The triangles of the blended surfaces sent since the last draw nothing moves across
-class BlendedTriangles {
-public:
-    // A surface sent, its triangles' numbers: its sort as the scene may order it
-    SurfaceSort sent(SurfaceSort sort, std::span<const uint64_t> triangles) {
-        if (sort == SurfaceSort::blended) {
-            for (uint64_t t : triangles) {
-                seen_.insert(t);
-            }
-        } else if (sort == SurfaceSort::solid && !seen_.empty() &&
-                   std::any_of(triangles.begin(), triangles.end(), [&](uint64_t t) { return seen_.contains(t); })) {
+    // A surface sent, and where it is: its sort as the scene may order it
+    SurfaceSort sent(SurfaceSort sort, const PlacedSurface &surface) {
+        if (sort == SurfaceSort::solid && cover_.hides(surface)) {
             sort = SurfaceSort::none;
         }
-        if (sort == SurfaceSort::none) {
-            seen_.clear();
+        if (sort == SurfaceSort::blended) {
+            cover_.add(surface);
+        } else if (sort == SurfaceSort::none) {
+            cover_.clear();
         }
         return sort;
     }
     void clear() {
-        seen_.clear();
+        cover_.clear();
     }
 
 private:
-    TriangleSet seen_;
+    BlendedCover cover_;
 };
 
 // Each run of draws with a sort (D::surface) reordered: its solid ones, then its blended ones, each in their order
