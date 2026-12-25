@@ -84,3 +84,24 @@ No measurable change on the owner's GPU (the first pull run's 43 was not seen ag
 
 Above 60 a second, pull's choice is replaced by `ready_choice`: begun at its moment, made however late, shown as soon
 as drawn (`docs/port/PERFORMANCE.md`, "Built 2026-12-08: drawn when ready"). `KF4_DRAW_WHEN_READY=0`: pull as above.
+
+## The game first (2026-12-24, issue 397)
+
+A GTX 750 Ti at 144 a second in map 07's archers' hall: "my screen lags behind my controls several seconds", gone with
+the rate at 30. Two causes, both only above 60 a second and only with a renderer that cannot keep up:
+
+- The sender's wait (at most two vblanks behind) was made only for a vblank whose own picture is shown. Above 60 none
+  is, so nothing held the game back and the queue grew: 251 vblanks, 4 s. The wait is every vblank's of a window's run now.
+- Pictures between were made while the game's own waited. They give way now (`pcr_pull.h`, `gives_way`); where that
+  leaves fewer than 28 pictures a second they rest (`BetweenRest`: 1 s, doubling to 16) and the game's own are shown.
+
+The issue's save and settings, gamescope 1920x1080 at 144 Hz, four cores, `KF4_DIAG_GPU_COPIES`, 1,100 vblanks (18.8 s at
+full speed; the wall time has the start and the queue's end in it):
+
+| copies | | wall | pictures shown over half a vblank late | mean gap |
+|---|---|---|---|---|
+| 0 | before / after | 18.9 / 18.8 s | 8 / 9 | 7.8 / 7.7 ms |
+| 150 | before / after | 19.9 / 18.8 s | 956 / 55 | 17.6 / 19.1 ms |
+| 300 | before / after | 34.6 / 19.0 s | 1007 / 137 | 31.2 / 29.1 ms |
+
+`--stats`' "by pull" line tells how many vblanks the picture was ever behind (3 now).

@@ -232,6 +232,7 @@ public:
         }
         held_bytes_ += bytes;
         vblanks_sent_ += vblank ? 1 : 0;
+        most_behind_ = std::max(most_behind_, vblanks_sent_ - vblanks_done_);
         puts_++;
         messages_.push_back(std::move(message));
         wake_.notify_one();
@@ -372,6 +373,12 @@ public:
         }
     }
 
+    // (--stats) The most vblanks sent and not handed out at one time: how far the picture ever was behind the game
+    uint64_t most_behind() {
+        std::lock_guard<std::mutex> hold(lock_);
+        return most_behind_;
+    }
+
     int backlog() {
         std::lock_guard<std::mutex> hold(lock_);
         return int(vblanks_sent_ - vblanks_done_);
@@ -404,6 +411,7 @@ private:
     std::deque<Message> messages_;
     size_t held_bytes_ = 0;
     uint64_t vblanks_sent_ = 0, vblanks_done_ = 0, puts_ = 0;
+    uint64_t most_behind_ = 0;
     bool busy_ = false, stopping_ = false, gone_ = false;
 };
 
@@ -1969,31 +1977,48 @@ public:
         return m.frame == &presented_;
     }
 
+    // The rectangle of the GS's memory v's display registers show, and the field (none: nothing shown)
+    static std::optional<pcr::ShownRect> scanned_out(const VblankPicture &v) {
+        GsnRect rect;
+        if (!display_rect(v.privileged.data(), rect)) {
+            return std::nullopt;
+        }
+        const uint64_t smode2 = v.privileged[2 * 2];
+        const bool field_doubled = (smode2 & 3) == 3 && v.deinterlace;
+        return pcr::ShownRect{rect.bp, rect.bw, rect.psm, rect.x, rect.y, rect.w, rect.h,
+                              uint32_t(field_doubled && v.field == LOWER_FIELD)};
+    }
+
     // (slice 5, docs/plans/scene-slice5-results.md) A vblank's own picture asked as the last one made was (the buffer
     // shown, its size, the scale and the final pass's settings), its drawing's scanout of that buffer unchanged since
     // (Drawing::scanout_unchanged): the same picture, which repeat publishes again from its slot with no GPU work. Not
     // with the temporal anti-aliasing (its history moves on each picture), nor for pixels.
     bool can_repeat(const VblankPicture &v, uint32_t scale, pcr::Drawing *canvas) {
         const LastMade &l = last_made_;
-        GsnRect rect;
         if (!l.valid || !canvas || (v.want & (GSN_EXTRA | GSN_WANT_PIXELS)) || v.want != l.want ||
             history_.wanted() || scale != l.scale ||
             settings().present_size.load(std::memory_order_relaxed) != l.present_size ||
             settings().present_sharpen.load(std::memory_order_relaxed) != l.sharpen ||
-            settings().antialias.load(std::memory_order_relaxed) != l.aa || !display_rect(v.privileged.data(), rect)) {
+            settings().antialias.load(std::memory_order_relaxed) != l.aa) {
+            return false;
+        }
+        const std::optional<pcr::ShownRect> shown = scanned_out(v);
+        if (!shown) {
             return false;
         }
         std::optional<PictureSize> size = picture_size(v, false, scale & 0xFF, picture_down(scale));
-        uint64_t smode2 = v.privileged[2 * 2];
-        bool field_doubled = (smode2 & 3) == 3 && v.deinterlace;
-        const pcr::ShownRect r = {rect.bp, rect.bw, rect.psm, rect.x, rect.y, rect.w, rect.h,
-                                  uint32_t(field_doubled && v.field == LOWER_FIELD)};
-        const pcr::ShownRect &o = l.shown;
+        const pcr::ShownRect &r = *shown, &o = l.shown;
         if (!size || size->width != l.size.width || size->height != l.size.height || r.bp != o.bp || r.bw != o.bw ||
             r.psm != o.psm || r.x != o.x || r.y != o.y || r.w != o.w || r.h != o.h || r.lower_field != o.lower_field) {
             return false;
         }
         return canvas->scanout_unchanged(r);
+    }
+
+    // Whether the buffer v shows is as it was at the last picture made (false: drawn into since, or nothing shown)
+    bool scanout_unchanged(const VblankPicture &v, pcr::Drawing *canvas) const {
+        const std::optional<pcr::ShownRect> shown = scanned_out(v);
+        return canvas && shown && canvas->scanout_unchanged(*shown);
     }
 
     // (slice 5) A vblank whose picture is left out: the last picture made (any), its slot published again under v's tag
@@ -3075,8 +3100,10 @@ public:
             if (!direct && !inbox_.put(std::move(v), 0, !extra)) {
                 return 0;
             }
-            if ((want & GSN_PRESENT) && !extra) {
-                // (a window's picture at most two vblanks behind the game, and the vblank the pump holds its pictures)
+            if (!extra && (!port_options.headless || (want & GSN_PRESENT))) {
+                // (a window's picture at most two vblanks behind the game, and the vblank the pump holds its pictures.
+                // Every vblank of a window's run, not only one whose own picture is shown: above 60 a second none is, and
+                // a renderer that could not keep up fell 250 vblanks behind, the picture 4 s behind the player; issue 397)
                 inbox_.wait_behind_at_most(2 + uint64_t(held_vblanks()));
             }
             return want & (GSN_PRESENT | GSN_WANT_IMAGE);
@@ -3590,14 +3617,19 @@ private:
             pay_frame_contexts(); // (the canvas submitted at the vblank)
         }
         if (extra && between_left_out_) {
-            // (slice 5: the picture between it shows left out by the budget) nothing made, nothing shown
+            // (slice 5: the picture between it shows left out by the budget) nothing made, nothing shown; but while the
+            // pictures between rest (pcr_pull.h's BetweenRest), the game's own picture once it is a new one: above 60 no
+            // vblank shows its own
             between_left_out_ = false;
-            MadePicture none;
-            none.want = v.want & ~GSN_PRESENT;
-            none.tag = v.tag;
-            none.reply = v.reply;
-            hand_out_in_order(none);
-            return;
+            if (!between_rest_.resting(port_wall_seconds()) || out_->scanout_unchanged(v, intake_.drawing())) {
+                MadePicture none;
+                none.want = v.want & ~GSN_PRESENT;
+                none.tag = v.tag;
+                none.reply = v.reply;
+                hand_out_in_order(none);
+                return;
+            }
+            last_between_ = {};
         }
         if (!extra && between_left_out_ && left_out_frame_own_) {
             // (the game frame's first vblank, the mouse turned: the picture between left out showed the frame at t 0)
@@ -3783,9 +3815,28 @@ private:
     // it can be), once the GPU has room for it (the picture before it alone in flight), and made unless its moment has
     // passed or the next moment offered is the nearer to when it would be ready
     bool pull_between(pcr::PictureKind kind, double shown, double phase) {
-        if (port_video_draw_when_ready()) {
-            return ready_between(shown);
+        // (asked before the waits for the picture's moment and the GPU, which would put the game's own off further, and
+        // after them)
+        if (between_gives_way()) {
+            return false;
         }
+        const bool made = port_video_draw_when_ready() ? ready_between(shown) : timed_between(kind, shown, phase);
+        return made && !between_gives_way();
+    }
+
+    // (kf4-pc) Whether the game's own pictures wait, so that none between them is made (pcr_pull.h's gives_way)
+    bool between_gives_way() {
+        const double now = port_wall_seconds();
+        const bool behind = pcr::gives_way(inbox_.backlog());
+        if (behind) {
+            between_rest_.gave_way(now);
+        }
+        const bool gives_way = behind || between_rest_.resting(now);
+        pull_choices_[size_t(pcr::PullChoice::game_first)] += gives_way ? 1 : 0;
+        return gives_way;
+    }
+
+    bool timed_between(pcr::PictureKind kind, double shown, double phase) {
         wait_until(watch_.with([&](const pcr::PictureBudget &b, const pcr::GpuQueueTime &) {
                        return b.between_begin_at_s(kind, shown, phase, port_vblank_wall_seconds(), false);
                    }),
@@ -3865,7 +3916,8 @@ private:
                 // (the frame's own picture instead only where no picture between reaches the screen: where the others
                 // do, the frame's own shows its camera before the mouse's turn, two game frames behind the pictures
                 // around it, a step back and forth 30 times a second while the mouse turns)
-                left_out_frame_own_ = phase == 0 && p.picture.t == 0 && !(now - between_made_s_ < BETWEEN_LATELY_S);
+                left_out_frame_own_ = phase == 0 && p.picture.t == 0 &&
+                                      (between_rest_.resting(now) || !(now - between_made_s_ < BETWEEN_LATELY_S));
                 budget_left_out_++;
                 budget_left_out_own_ += phase == 0 ? 1 : 0;
                 direct_serial_.store(0, std::memory_order_release);
@@ -3874,6 +3926,7 @@ private:
             timing_ = {true, kind, now, shown};
         }
         between_made_s_ = port_wall_seconds();
+        between_rest_.made(between_made_s_);
         double before_s = turn_to_hand(p.picture, turn_lead_);
         last_turned_s_ = port_wall_seconds();
         last_between_ = p.picture;
@@ -4085,12 +4138,15 @@ public:
             if (pull_on_) {
                 fprintf(out,
                         "[stats] scene renderer pictures between by pull: %llu made, %llu passed (their moment gone), %llu "
-                        "for a nearer moment, %llu for a newer one come (drawn when ready); %llu waits for the GPU's room "
+                        "for a nearer moment, %llu for a newer one come (drawn when ready), %llu for the game's own pictures "
+                        "(the renderer behind: %llu vblanks at most); %llu waits for the GPU's room "
                         "(%.1f ms on average)\n",
                         (unsigned long long)pull_choices_[size_t(pcr::PullChoice::make)],
                         (unsigned long long)pull_choices_[size_t(pcr::PullChoice::passed)],
                         (unsigned long long)pull_choices_[size_t(pcr::PullChoice::later_nearer)],
                         (unsigned long long)pull_choices_[size_t(pcr::PullChoice::later_due)],
+                        (unsigned long long)pull_choices_[size_t(pcr::PullChoice::game_first)],
+                        (unsigned long long)inbox_.most_behind(),
                         (unsigned long long)pull_room_waits_,
                         pull_room_waits_ ? pull_room_waited_s_ * 1e3 / double(pull_room_waits_) : 0.0);
             }
@@ -4191,6 +4247,7 @@ private:
     Timing timing_;
     uint64_t timed_serial_ = 0;
     bool between_left_out_ = false;
+    pcr::BetweenRest between_rest_;
     bool left_out_frame_own_ = false; // (the one left out was the game frame's first vblank's own, at t 0)
     double between_made_s_ = -1e9;    // (when the last picture between was made: not left out)
     static constexpr double BETWEEN_LATELY_S = 2.5 * VBLANK_S; // (made this lately: since the game frame before, at 30)
@@ -4200,7 +4257,7 @@ private:
     // (pull pacing, pcr_pull.h; KF4_SCN_PULL=0: the budget's admission) on, and its counts: the pictures between by
     // what was chosen (PullChoice), the waits for the GPU's room and their time
     const bool pull_on_ = pull_wanted();
-    std::array<uint64_t, 4> pull_choices_{};
+    std::array<uint64_t, size_t(pcr::PullChoice::count)> pull_choices_{};
     uint64_t pull_room_waits_ = 0;
     double pull_room_waited_s_ = 0;
     double budget_waited_s_ = 0, budget_late_s_ = 0;
