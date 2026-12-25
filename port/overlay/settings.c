@@ -949,10 +949,12 @@ void port_settings_save(void) {
     if (!active || !dirty) {
         return;
     }
-    dirty = 0;
     if (active == 2) {
+        dirty = 0;
         return; /* a file that could not be read, or a broken one that could not be moved aside, is left alone */
     }
+    /* Keep changes pending until the entire file is in place. Avoid retrying every frame. */
+    dirty_since = port_wall_seconds();
     put(document, "version", cJSON_CreateNumber(SETTINGS_VERSION));
     display = section("display");
     put(display, "window_height", cJSON_CreateNumber(s->window_height));
@@ -1076,13 +1078,18 @@ void port_settings_save(void) {
         cJSON_free(text);
         return;
     }
-    fputs(text, file);
-    fputc('\n', file);
-    fclose(file);
+    int written = fputs(text, file) >= 0 && fputc('\n', file) != EOF;
+    /* A buffered write can first report a full disk on close. */
+    written = fclose(file) == 0 && written;
     cJSON_free(text);
-    if (!port_replace_file(temporary, port_settings_path())) {
+    if (!written) {
+        fprintf(stderr, "[settings] cannot finish writing %s\n", temporary);
+        remove(temporary);
+    } else if (!port_replace_file(temporary, port_settings_path())) {
         fprintf(stderr, "[settings] cannot replace %s\n", port_settings_path());
         remove(temporary);
+    } else {
+        dirty = 0;
     }
 }
 
