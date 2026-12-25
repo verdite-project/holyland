@@ -49,6 +49,7 @@ public:
 
     // (the times kept forgotten: the next one added is the only one)
     void restart() {
+        high_s(); // (found while the times are still kept: what is answered until the next is added)
         next_ = 0;
         count_ = 0;
     }
@@ -59,14 +60,19 @@ public:
         kept_[next_] = seconds;
         next_ = (next_ + 1) % KEPT;
         count_ += count_ < KEPT ? 1 : 0;
-        std::array<double, KEPT> sorted = kept_;
-        auto end = sorted.begin() + std::ptrdiff_t(count_);
-        auto at = sorted.begin() + std::ptrdiff_t(PERCENTILE * double(count_ - 1) + 0.5);
-        std::nth_element(sorted.begin(), at, end);
-        high_s_ = *at;
+        high_known_ = false;
     }
 
+    // (found when asked for: many more are added than asked for)
     double high_s() const {
+        if (!high_known_) {
+            std::array<double, KEPT> sorted = kept_;
+            auto end = sorted.begin() + std::ptrdiff_t(count_);
+            auto at = sorted.begin() + std::ptrdiff_t(PERCENTILE * double(count_ - 1) + 0.5);
+            std::nth_element(sorted.begin(), at, end);
+            high_s_ = *at;
+            high_known_ = true;
+        }
         return high_s_;
     }
 
@@ -77,7 +83,8 @@ public:
 private:
     std::array<double, KEPT> kept_{};
     size_t next_ = 0, count_ = 0;
-    double high_s_;
+    mutable double high_s_;           // (as last found; the start's until a time is added)
+    mutable bool high_known_ = true;  // it is of the times kept
 };
 
 class PictureBudget {

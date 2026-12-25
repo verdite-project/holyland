@@ -472,6 +472,9 @@ static void *dmac_thread(void *unused)
         Work work = take_work();
 
         run_work(&work);
+        if (count_of(&queue_head) == queue_tail) {
+            port_gs_send_packets();
+        }
         lock_queue();
         __atomic_store_n(&works_done, works_done + 1, __ATOMIC_RELEASE);
         SIGNAL(work_done);

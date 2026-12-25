@@ -47,6 +47,7 @@
 #include "known_uploads.h"
 #include "pcr_late.h"
 #include "pcr_pipelines.h"
+#include "gif_packets.h"
 #include "pcr_pull.h"
 #include "pcr_shell.h"
 #include "pcr_shaders.h"
@@ -112,17 +113,14 @@ struct Reply {
     bool done = false;
 };
 
-struct GifPacket {
-    int path;
-    std::vector<uint8_t> bytes;
+// Packets of the GS's input, sent together
+struct GifMessage {
+    pcr::GifPackets packets;
     // (gs.c's own at a vblank, among the vblank's pictures: frame_interp.c's replays, the fields' screens) never taken
-    // ahead of a picture (Inbox::take_packet_ahead), nor the packets behind it
+    // ahead of a picture (Inbox::take_packets_ahead), nor the packets behind them
     bool vblanks = false;
-    // The size of the game's packets the bytes stand for (smaller where known blocks are named in them:
-    // known_uploads.h), in which the frames' stretches are counted (frame_interp.c's packet_bytes)
-    size_t game_bytes = 0;
-    // (KF4_SCN_AHEAD_FORCE's) sent past pictures between held back: taken ahead of them (Renderer::take_forced), and
-    // how many
+    // (KF4_SCN_AHEAD_FORCE's, one packet a message) sent past pictures between held back: taken ahead of them
+    // (Renderer::take_forced), and how many
     bool ahead = false;
     uint32_t passed = 0;
 };
@@ -212,7 +210,7 @@ struct Job {
     Reply *reply;
 };
 
-using Message = std::variant<GifPacket, VblankPicture, InterpFrame, InterpPicture, Job>;
+using Message = std::variant<GifMessage, VblankPicture, InterpFrame, InterpPicture, Job>;
 
 // The queue from the senders (the DMA controller's thread, mostly) to the PC renderer's thread, and the waits on
 // it: for the thread to be idle, for a picture's reply, for room (the packets' bytes held), for a window's
@@ -220,23 +218,56 @@ using Message = std::variant<GifPacket, VblankPicture, InterpFrame, InterpPictur
 class Inbox {
 public:
     // Any thread. False once the PC renderer's thread has stopped (the message is dropped).
-    bool put(Message message, size_t bytes, bool vblank) {
-        std::unique_lock<std::mutex> hold(lock_);
-        auto room = [&] { return stopping_ || held_bytes_ == 0 || held_bytes_ + bytes <= MAX_HELD_BYTES; };
-        if (!room()) {
-            ZoneScope zone(pc_inbox_waits_for_room_zone);
-            room_.wait(hold, room);
-        }
+    bool put(Message message, bool vblank) {
+        std::lock_guard<std::mutex> hold(lock_);
         if (stopping_) {
             return false;
         }
-        held_bytes_ += bytes;
+        send_gathered();
         vblanks_sent_ += vblank ? 1 : 0;
         most_behind_ = std::max(most_behind_, vblanks_sent_ - vblanks_done_);
-        puts_++;
-        messages_.push_back(std::move(message));
-        wake_.notify_one();
+        push(std::move(message));
         return true;
+    }
+
+    // Any thread: a packet of the GS's input. It is gathered with those before it, and they are sent when they are
+    // enough, before any other message, before a wait for what was sent, and when the sender has no more for now
+    // (send_packets). vblanks: GifMessage's.
+    void put_packet(int path, std::span<const uint8_t> bytes, bool vblanks, size_t game_bytes) {
+        std::unique_lock<std::mutex> hold(lock_);
+        wait_for_room(hold, bytes.size());
+        if (stopping_) {
+            return;
+        }
+        if (gathered_.vblanks != vblanks) {
+            send_gathered();
+            gathered_.vblanks = vblanks;
+        }
+        held_bytes_ += bytes.size();
+        gathered_.packets.add(path, bytes, game_bytes);
+        if (gathered_.packets.full()) {
+            send_gathered();
+        }
+    }
+
+    void send_packets() {
+        std::lock_guard<std::mutex> hold(lock_);
+        send_gathered();
+    }
+
+    // (KF4_SCN_AHEAD_FORCE's) A packet in a message of its own, sent past `passed` pictures held back
+    void put_packet_ahead(int path, std::span<const uint8_t> bytes, size_t game_bytes, uint32_t passed) {
+        std::unique_lock<std::mutex> hold(lock_);
+        wait_for_room(hold, bytes.size());
+        if (stopping_) {
+            return;
+        }
+        send_gathered();
+        held_bytes_ += bytes.size();
+        gathered_.packets.add(path, bytes, game_bytes);
+        gathered_.ahead = true;
+        gathered_.passed = passed;
+        send_gathered();
     }
 
     // (the PC renderer's thread) The next message, or none when it is to stop
@@ -264,21 +295,21 @@ public:
         idle_.notify_all();
     }
 
-    // (kf4-pc, slice 5: the packets taken ahead, docs/plans/scene-slice5-results.md) The first of the game's packets
+    // (kf4-pc, slice 5: the packets taken ahead, docs/plans/scene-slice5-results.md) The first message of the game's packets
     // queued behind nothing but pictures between and the extra pictures that show them, taken out of its turn: the
     // scene it adds to is not drawn until its vblank closes it. None behind a vblank's own picture (its scene closed
-    // there), a frame handed over, a job, or a vblank's own packets (GifPacket::vblanks). Its bytes are held until
-    // packet_ahead_done. seen: the puts so far, for wait_put_until; passed: the pictures queued before it.
-    std::optional<GifPacket> take_packet_ahead(uint64_t &seen, uint32_t &passed) {
+    // there), a frame handed over, a job, or a vblank's own packets (GifMessage::vblanks). Its bytes are held until
+    // packets_ahead_done. seen: the puts so far, for wait_put_until; passed: the pictures queued before it.
+    std::optional<GifMessage> take_packets_ahead(uint64_t &seen, uint32_t &passed) {
         std::lock_guard<std::mutex> hold(lock_);
         seen = puts_;
         passed = 0;
         for (auto it = messages_.begin(); it != messages_.end(); ++it, passed++) {
-            if (GifPacket *packet = std::get_if<GifPacket>(&*it)) {
-                if (packet->vblanks) {
+            if (GifMessage *gif = std::get_if<GifMessage>(&*it)) {
+                if (gif->vblanks) {
                     return std::nullopt;
                 }
-                GifPacket out = std::move(*packet);
+                GifMessage out = std::move(*gif);
                 messages_.erase(it);
                 return out;
             }
@@ -313,8 +344,15 @@ public:
         return 0;
     }
 
-    // (kf4-pc) A packet taken ahead done (the message kf4-pc is on is not: busy as it was)
-    void packet_ahead_done(size_t bytes) {
+    // (kf4-pc) Packets taken ahead that were not all taken in: back where they were, behind the `passed` messages before
+    // them (only kf4-pc takes messages, so those are there still)
+    void put_back(GifMessage rest, uint32_t passed) {
+        std::lock_guard<std::mutex> hold(lock_);
+        messages_.insert(messages_.begin() + std::ptrdiff_t(passed), std::move(rest));
+    }
+
+    // (kf4-pc) Packets taken ahead done, these bytes of them (the message kf4-pc is on is not: busy as it was)
+    void packets_ahead_done(size_t bytes) {
         std::lock_guard<std::mutex> hold(lock_);
         held_bytes_ -= bytes;
         room_.notify_all();
@@ -345,11 +383,13 @@ public:
     // Any thread: everything sent before is done (or the thread is gone)
     void wait_idle() {
         std::unique_lock<std::mutex> hold(lock_);
+        send_gathered();
         idle_.wait(hold, [&] { return gone_ || (messages_.empty() && !busy_); });
     }
 
     bool wait_idle_for(std::chrono::milliseconds most) {
         std::unique_lock<std::mutex> hold(lock_);
+        send_gathered();
         return idle_.wait_for(hold, most, [&] { return gone_ || (messages_.empty() && !busy_); });
     }
 
@@ -405,10 +445,31 @@ public:
     }
 
 private:
+    // (lock_ held, these three)
+    void push(Message message) {
+        puts_++;
+        messages_.push_back(std::move(message));
+        wake_.notify_one();
+    }
+    void send_gathered() {
+        if (!gathered_.packets.empty()) {
+            push(std::exchange(gathered_, GifMessage{}));
+        }
+    }
+    void wait_for_room(std::unique_lock<std::mutex> &hold, size_t bytes) {
+        auto room = [&] { return stopping_ || held_bytes_ == 0 || held_bytes_ + bytes <= MAX_HELD_BYTES; };
+        if (!room()) {
+            send_gathered(); // (their bytes are among those held)
+            ZoneScope zone(pc_inbox_waits_for_room_zone);
+            room_.wait(hold, room);
+        }
+    }
+
     static constexpr size_t MAX_HELD_BYTES = size_t(32) << 20; // (the packets not yet worked on)
     std::mutex lock_;
     std::condition_variable wake_, idle_, room_;
     std::deque<Message> messages_;
+    GifMessage gathered_; // (packets not sent yet)
     size_t held_bytes_ = 0;
     uint64_t vblanks_sent_ = 0, vblanks_done_ = 0, puts_ = 0;
     uint64_t most_behind_ = 0;
@@ -1151,8 +1212,8 @@ public:
         frame_census_ = pcr::FrameCensus::from_env();
     }
 
-    // game_bytes: the size of the game's packets the bytes stand for (GifPacket's)
-    void feed(int path, const std::vector<uint8_t> &bytes, size_t game_bytes) {
+    // game_bytes: the size of the game's packets the bytes stand for stand for (GifPackets::Packet's)
+    void feed(int path, std::span<const uint8_t> bytes, size_t game_bytes) {
         ZoneScope zone(pc_gif_packet_fed_zone);
         if (own_walks_ && !stretch_open_ && !in_replay_ && vblanks_ <= frame_taken_at_ + STRETCHES_KEPT_VBLANKS) {
             open_stretch();
@@ -2995,25 +3056,27 @@ public:
         watch_.stop();
     }
 
-    // vblanks: gs.c's own at a vblank (GifPacket::vblanks)
+    // vblanks: gs.c's own at a vblank (GifMessage::vblanks)
     // game_bytes: the size of the game's packets data stands for (0: bytes; known_uploads.h's named feeds are smaller)
     void gif(int path, const void *data, size_t bytes, bool vblanks = false, size_t game_bytes = 0) {
-        bool ahead = false;
-        uint32_t passed = 0;
-        if (ahead_force_) {
-            if (vblanks) {
-                put_later();
-            } else {
-                std::lock_guard<std::mutex> hold(later_lock_);
-                ahead = !later_.empty();
-                passed = uint32_t(later_.size());
-                force_passed_ += ahead ? 1 : 0;
+        const std::span<const uint8_t> packet(static_cast<const uint8_t *>(data), bytes);
+        game_bytes = game_bytes ? game_bytes : bytes;
+        if (ahead_force_ && vblanks) {
+            put_later();
+        } else if (ahead_force_) {
+            std::lock_guard<std::mutex> hold(later_lock_);
+            if (!later_.empty()) {
+                force_passed_++;
+                inbox_.put_packet_ahead(path, packet, game_bytes, uint32_t(later_.size()));
+                return;
             }
         }
-        const uint8_t *p = static_cast<const uint8_t *>(data);
-        inbox_.put(GifPacket{path, std::vector<uint8_t>(p, p + bytes), vblanks, game_bytes ? game_bytes : bytes, ahead,
-                             passed},
-                   bytes, false);
+        inbox_.put_packet(path, packet, vblanks, game_bytes);
+    }
+
+    // The packets given so far are all for now: sent
+    void gif_send() {
+        inbox_.send_packets();
     }
 
     // Everything sent before done: kf4-pc's, then the pump's (which only kf4-pc sends to)
@@ -3091,13 +3154,13 @@ public:
             note.direct = true;
             note.frame = nullptr;
             note.reply = nullptr;
-            if (!inbox_.put(std::move(note), 0, !extra)) {
+            if (!inbox_.put(std::move(note), !extra)) {
                 return 0;
             }
             pump_->send(PumpPicture{std::move(v), scale});
         }
         if (queued) {
-            if (!direct && !inbox_.put(std::move(v), 0, !extra)) {
+            if (!direct && !inbox_.put(std::move(v), !extra)) {
                 return 0;
             }
             if (!extra && (!port_options.headless || (want & GSN_PRESENT))) {
@@ -3108,7 +3171,7 @@ public:
             }
             return want & (GSN_PRESENT | GSN_WANT_IMAGE);
         }
-        if (!direct && !inbox_.put(std::move(v), 0, !extra)) {
+        if (!direct && !inbox_.put(std::move(v), !extra)) {
             return 0;
         }
         return inbox_.wait_reply(reply);
@@ -3116,7 +3179,7 @@ public:
 
     void interp_frame(GsnInterpFrame *frame) {
         put_later();
-        inbox_.put(InterpFrame(frame), 0, false);
+        inbox_.put(InterpFrame(frame), false);
     }
 
     // (developers', KF4_SCN_AHEAD_FORCE=1: a headless run of the scene renderer) The packets taken ahead of the pictures
@@ -3141,7 +3204,7 @@ public:
             list.swap(later_);
         }
         for (Later &later : list) {
-            inbox_.put(std::move(later.message), 0, false);
+            inbox_.put(std::move(later.message), false);
         }
         for (Later &later : list) {
             if (later.reply && (inbox_.wait_reply(*later.reply) & GSN_WANT_PIXELS)) {
@@ -3183,12 +3246,12 @@ public:
                 later_.push_back(std::move(later));
                 return;
             }
-            inbox_.put(std::move(p), 0, false);
+            inbox_.put(std::move(p), false);
             return;
         }
         stats.direct++;
         InterpPicture note = {p.picture, {}, true, false};
-        inbox_.put(std::move(note), 0, false);
+        inbox_.put(std::move(note), false);
         pump_->send(std::move(p));
     }
 
@@ -3268,7 +3331,7 @@ public:
     bool run_job(std::function<void()> fn) {
         put_later();
         Reply reply;
-        if (!inbox_.put(Job{std::move(fn), &reply}, 0, false)) {
+        if (!inbox_.put(Job{std::move(fn), &reply}, false)) {
             return false;
         }
         return inbox_.wait_reply(reply) != 0;
@@ -3426,6 +3489,7 @@ private:
         Util::register_thread_index(0); // (Granite's command pools: this thread's)
         intake_.attach(*device_, hang_notes_);
         port_name_thread("kf4-pc");
+        port_sleep_on_time();
         port_play_thread();
         double idle_from = port_wall_seconds();
         while (std::optional<Message> message = inbox_.take()) {
@@ -3440,18 +3504,19 @@ private:
                 }
             } done_at{*this, idle_from};
             if (ahead_force_) {
-                GifPacket *packet = std::get_if<GifPacket>(&*message);
-                const size_t bytes = packet ? packet->bytes.size() : 0;
-                const bool ahead = packet && packet->ahead;
+                const GifMessage *gif = std::get_if<GifMessage>(&*message);
+                const size_t bytes = gif ? gif->packets.bytes() : 0;
+                const bool ahead = gif && gif->ahead;
                 take_forced(*message); // (taken ahead or held back; or before anything else, those held back)
                 if (ahead) {
                     inbox_.done(bytes);
                     continue;
                 }
             }
-            if (GifPacket *packet = std::get_if<GifPacket>(&*message)) {
-                done_at.ended_s = take_packet(*packet, taken);
-                inbox_.done(packet->bytes.size());
+            if (GifMessage *gif = std::get_if<GifMessage>(&*message)) {
+                const size_t bytes = gif->packets.bytes_left(); // (less those taken ahead)
+                done_at.ended_s = take_packets(gif->packets, taken);
+                inbox_.done(bytes);
             } else if (VblankPicture *v = std::get_if<VblankPicture>(&*message)) {
                 if (v->want & GSN_EXTRA) {
                     picture_taken_for_ahead();
@@ -3492,13 +3557,23 @@ private:
         inbox_.gone();
     }
 
-    // (kf4-pc) A packet of the GS's input taken in (begun at from_s): in its turn, or ahead of the pictures before it
-    // (take_packets_ahead). Its end, the one read of the clock it makes: ~28 000 packets a second, and a clock can cost
-    // 1 to 2 us a read on Windows (port_clock_cost)
-    double take_packet(const GifPacket &packet, double from_s) {
-        stats.packets++;
-        stats.bytes += packet.bytes.size();
-        intake_.feed(packet.path, packet.bytes, packet.game_bytes);
+    // (kf4-pc) Packets of the GS's input taken in (begun at from_s): in their turn, or ahead of the pictures before them
+    // (take_packets_ahead: then no more once ahead_of, the drawing, has drawn the scene so far). Their end, the one read
+    // of the clock it makes: ~28 000 packets a second, and a clock can cost 1 to 2 us a read on Windows
+    // (port_clock_cost)
+    double take_packets(pcr::GifPackets &packets, double from_s, const pcr::Drawing *ahead_of = nullptr) {
+        while (const std::optional<pcr::GifPackets::Packet> packet = packets.take()) {
+            stats.packets++;
+            stats.bytes += packet->bytes.size();
+            intake_.feed(packet->path, packet->bytes, packet->game_bytes);
+            if (ahead_of) {
+                ahead_packets_++;
+                ahead_bytes_ += packet->bytes.size();
+                if (!ahead_of->packets_ahead_open()) {
+                    break;
+                }
+            }
+        }
         const double to = port_wall_seconds();
         intake_times.packet_taken(from_s, to);
         note(DOING_PACKETS, from_s, to);
@@ -3512,23 +3587,21 @@ private:
     // take_packets_ahead would: where the drawing has them come before those pictures (packets_ahead), else held here
     // and taken in their turn, after the pictures (before anything else)
     void take_forced(Message &message) {
-        GifPacket *packet = std::get_if<GifPacket>(&message);
-        if (packet && packet->ahead) {
+        GifMessage *gif = std::get_if<GifMessage>(&message);
+        if (gif && gif->ahead) {
             pcr::Drawing *drawing = intake_.drawing();
             if (forced_held_.empty() && !ahead_stopped_ && drawing && drawing->packets_ahead()) {
-                ahead_left_ = std::max(ahead_left_, packet->passed);
-                take_packet(*packet, port_wall_seconds());
-                ahead_packets_++;
-                ahead_bytes_ += packet->bytes.size();
+                ahead_left_ = std::max(ahead_left_, gif->passed);
+                take_packets(gif->packets, port_wall_seconds(), drawing);
                 if (!drawing->packets_ahead_open()) {
                     ahead_cut_++;
                     ahead_stopped_ = true;
                 }
             } else {
                 if (forced_held_.empty()) {
-                    forced_held_left_ = packet->passed;
+                    forced_held_left_ = gif->passed;
                 }
-                forced_held_.push_back(std::move(*packet));
+                forced_held_.push_back(std::move(*gif));
             }
             return;
         }
@@ -3539,8 +3612,8 @@ private:
             forced_held_left_--; // (one the packets held were sent after)
             return;
         }
-        for (GifPacket &held : forced_held_) {
-            take_packet(held, port_wall_seconds());
+        for (GifMessage &held : forced_held_) {
+            take_packets(held.packets, port_wall_seconds());
         }
         forced_held_.clear();
     }
@@ -4011,7 +4084,7 @@ private:
             // (slept to a little before, then the last of it in turns given up: a sleep may wake a millisecond late,
             // more on Windows)
             const double left = until - port_wall_seconds();
-            if (left > SLEEP_EARLY_S) {
+            if (left > SLEEP_EARLY_S * 2) {
                 std::this_thread::sleep_for(std::chrono::duration<double>(left - SLEEP_EARLY_S));
             }
             while (port_wall_seconds() < until) {
@@ -4048,20 +4121,21 @@ private:
                 return;
             }
             uint32_t passed = 0;
-            if (std::optional<GifPacket> packet = inbox_.take_packet_ahead(seen, passed)) {
+            if (std::optional<GifMessage> gif = inbox_.take_packets_ahead(seen, passed)) {
                 ahead_left_ = std::max(ahead_left_, passed);
-                take_packet(*packet, now);
-                inbox_.packet_ahead_done(packet->bytes.size());
-                const double done = port_wall_seconds();
-                ahead_packets_++;
-                ahead_bytes_ += packet->bytes.size();
+                const size_t bytes_before = gif->packets.bytes_left();
+                const double done = take_packets(gif->packets, now, drawing);
+                inbox_.packets_ahead_done(bytes_before - gif->packets.bytes_left());
                 ahead_s_ += done - now;
                 if (done > until_s) {
                     ahead_over_++;
                     ahead_over_s_ += done - until_s;
                 }
                 if (!drawing->packets_ahead_open()) {
-                    // (the packet drew the scene so far: the pictures to come see what was taken ahead)
+                    // (a packet drew the scene so far: the pictures to come see what was taken ahead, and not the rest)
+                    if (!gif->packets.all_taken()) {
+                        inbox_.put_back(std::move(*gif), passed);
+                    }
                     ahead_cut_++;
                     ahead_stopped_ = true;
                     return;
@@ -4109,11 +4183,13 @@ private:
     uint64_t ahead_packets_ = 0, ahead_bytes_ = 0, ahead_over_ = 0, ahead_cut_ = 0;
     bool ahead_stopped_ = false;           // (no more taken ahead until the vblank)
     uint32_t ahead_left_ = 0;              // (the pictures not yet taken that the packets taken ahead were sent after)
-    std::vector<GifPacket> forced_held_;   // (KF4_SCN_AHEAD_FORCE's: take_forced, and the pictures they passed left)
+    std::vector<GifMessage> forced_held_;   // (KF4_SCN_AHEAD_FORCE's: take_forced, and the pictures they passed left)
     uint32_t forced_held_left_ = 0;
     double ahead_s_ = 0, ahead_over_s_ = 0;
-#ifdef _WIN32
+#if defined(_WIN32)
     static constexpr double SLEEP_EARLY_S = 0.0015;
+#elif defined(__linux__)
+    static constexpr double SLEEP_EARLY_S = 0.00003; // (port_sleep_on_time: woken 10 to 30 microseconds late)
 #else
     static constexpr double SLEEP_EARLY_S = 0.0003;
 #endif
@@ -4348,6 +4424,10 @@ extern "C" void pcr_present_sharpens(int on) {
 
 extern "C" void pcr_gif_named(int path, const void *data, size_t bytes, size_t game_bytes) {
     renderer()->gif(path, data, bytes, false, game_bytes);
+}
+
+extern "C" void pcr_gif_send(void) {
+    renderer()->gif_send();
 }
 
 extern "C" void pcr_gif_vblank(int path, const void *data, size_t bytes) {

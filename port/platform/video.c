@@ -23,9 +23,6 @@
 #include <pthread.h>
 #include <sched.h>
 #include <time.h>
-#ifdef __linux__
-#include <sys/prctl.h>
-#endif
 #define yield_thread() sched_yield()
 #endif
 
@@ -1058,7 +1055,9 @@ static void draw_window(int fresh, int image, uint64_t tag, int overlay) {
             stat_sum += d;
             stat_sum2 += d * d;
             stat_max = d > stat_max ? d : stat_max;
+            LOCK(); /* (the game's thread writes the vblanks' times) */
             stat_late += times_set && now - picture_time(tag) > 0.5 * port_vblank_wall_seconds();
+            UNLOCK();
         }
         stat_last = now;
     }
@@ -1480,9 +1479,7 @@ static void *between_main(void *unused) {
 #endif
     (void)unused;
     port_name_thread("kf4-between");
-#ifdef __linux__
-    prctl(PR_SET_TIMERSLACK, 1000UL, 0UL, 0UL, 0UL); /* (sleeps a microsecond late at most by the kernel's grouping, not 50) */
-#endif
+    port_sleep_on_time();
     port_play_thread();
     while (!__atomic_load_n(&between_stop, __ATOMIC_ACQUIRE)) {
         if (between_on() && thread_shows()) {

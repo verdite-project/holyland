@@ -373,8 +373,8 @@ static void zone_resume(void) {
     }
 }
 
-/* Until `until` (the wall time): asleep, the mouse read every half millisecond meanwhile with --frame-rate above 30
-   (instant mouse look's readings: port_controls_sample_mouse) */
+/* Until `until` (the wall time): asleep, the mouse read meanwhile with --frame-rate above 30, as often as it is due
+   (instant mouse look's readings: port_controls_sample_mouse, port_controls_mouse_rest_s) */
 static void wait_reading_mouse(double until) {
     for (;;) {
         double now = port_wall_seconds(), rest = until - now;
@@ -383,8 +383,11 @@ static void wait_reading_mouse(double until) {
             return;
         }
         if (port_frame_interp()) {
+            double mouse_rest;
+
             port_controls_sample_mouse();
-            rest = rest < 0.0005 ? rest : 0.0005;
+            mouse_rest = port_controls_mouse_rest_s();
+            rest = rest < mouse_rest ? rest : mouse_rest;
         }
         port_sleep(rest);
     }

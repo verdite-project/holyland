@@ -558,6 +558,8 @@ bool parse_mesh(const uint8_t *bytes, uint32_t qwords, RdMeshData &mesh, RdVerte
 struct CacheEntry {
     uint32_t gen;      // the caller's, or the bytes' hash folded (RD_GEN_HASH)
     uint32_t touched;  // rd_mesh_touch since
+    uint32_t qwords;   // the bytes' length the gen is of
+    uint32_t blocks;   // the part's data blocks they are (0: a block)
     uint32_t frame;    // last asked for
     std::shared_ptr<const RdMeshData> mesh; // (null: refused)
 };
@@ -636,20 +638,33 @@ std::atomic<uint64_t> drawn{0}; // rd_draw's calls (rd_capture_poll looks for ne
 
 } // namespace
 
-// The mesh of these bytes: a block (blocks 0) or a part's (RdMeshData::blocks), the one kept while they are the same
-static RdMesh mesh_from(const uint8_t *bytes, uint32_t qwords, uint32_t blocks, uint32_t key, uint32_t gen,
-                        RdVertexFormat fmt) {
-    uint32_t want = gen;
-    if (gen == RD_GEN_HASH) {
-        auto t0 = dump.file() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-        uint64_t h = rd_block_hash(bytes, size_t(qwords) * 16);
-        want = uint32_t(h ^ (h >> 32)) | 1u;
-        rd_stats.hash_bytes += uint64_t(qwords) * 16;
-        if (dump.f) { // (KF4_ND_DUMP)
-            dump.hash_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
-            dump.hashed += uint64_t(qwords) * 16;
-        }
+// The gen of bytes told apart by their hash (RD_GEN_HASH)
+static uint32_t hashed_gen(const uint8_t *bytes, uint32_t qwords) {
+    auto t0 = dump.file() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+    const uint64_t h = rd_block_hash(bytes, size_t(qwords) * 16);
+
+    rd_stats.hash_bytes += uint64_t(qwords) * 16;
+    if (dump.f) { // (KF4_ND_DUMP)
+        dump.hash_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+        dump.hashed += uint64_t(qwords) * 16;
     }
+    return uint32_t(h ^ (h >> 32)) | 1u;
+}
+
+// A mesh asked for again and unchanged
+static RdMesh kept_mesh(CacheEntry &e) {
+    e.frame = frame_count;
+    rd_stats.mesh_hits++;
+    if (!e.mesh) {
+        why_refused = "refused before";
+        return 0;
+    }
+    return e.mesh->id;
+}
+
+// The mesh of these bytes, whose gen is want: a block (blocks 0) or a part's (RdMeshData::blocks), the one kept while they are the same
+static RdMesh mesh_from(const uint8_t *bytes, uint32_t qwords, uint32_t blocks, uint32_t key, uint32_t want,
+                        RdVertexFormat fmt) {
     const uint64_t place = cache_key(key, fmt, blocks != 0);
     auto it = cache.find(place);
     bool hit = it != cache.end() && it->second.gen == want && !it->second.touched;
@@ -661,13 +676,7 @@ static RdMesh mesh_from(const uint8_t *bytes, uint32_t qwords, uint32_t blocks, 
         }
     }
     if (hit) {
-        it->second.frame = frame_count;
-        rd_stats.mesh_hits++;
-        if (!it->second.mesh) {
-            why_refused = "refused before";
-            return 0;
-        }
-        return it->second.mesh->id;
+        return kept_mesh(it->second);
     }
     auto mesh = std::make_shared<RdMeshData>();
     mesh->key = key;
@@ -689,6 +698,8 @@ static RdMesh mesh_from(const uint8_t *bytes, uint32_t qwords, uint32_t blocks, 
     }
     e.gen = want;
     e.touched = 0;
+    e.qwords = qwords;
+    e.blocks = blocks;
     e.frame = frame_count;
     if (!ok) {
         e.mesh.reset();
@@ -712,18 +723,26 @@ static RdMesh mesh_from(const uint8_t *bytes, uint32_t qwords, uint32_t blocks, 
 }
 
 extern "C" RdMesh rd_mesh_from_block(const void *block, uint32_t qwords, uint32_t key, uint32_t gen, RdVertexFormat fmt) {
-    return mesh_from(static_cast<const uint8_t *>(block), qwords, 0, key, gen, fmt);
+    const uint8_t *bytes = static_cast<const uint8_t *>(block);
+    return mesh_from(bytes, qwords, 0, key, gen == RD_GEN_HASH ? hashed_gen(bytes, qwords) : gen, fmt);
 }
 
 extern "C" RdMesh rd_mesh_from_part(const void *first, uint32_t blocks, uint32_t key, RdVertexFormat fmt) {
     const uint8_t *bytes = static_cast<const uint8_t *>(first);
+    // (the blocks' lengths are among the bytes hashed: as many bytes as last time with the same hash are the same
+    // blocks, and need not be walked for their lengths first)
+    auto it = cache.find(cache_key(key, fmt, true));
+    if (it != cache.end() && it->second.blocks == blocks && !it->second.touched &&
+        hashed_gen(bytes, it->second.qwords) == it->second.gen) {
+        return kept_mesh(it->second);
+    }
     uint32_t qwords = 0;
     for (uint32_t i = 0; i < blocks; i++) {
         uint32_t length;
         memcpy(&length, bytes + size_t(qwords) * 16, 4);
         qwords += (length & 0xFFFF) + 1;
     }
-    return mesh_from(bytes, qwords, blocks, key, RD_GEN_HASH, fmt);
+    return mesh_from(bytes, qwords, blocks, key, hashed_gen(bytes, qwords), fmt);
 }
 
 extern "C" int rd_dump_enabled(void) {

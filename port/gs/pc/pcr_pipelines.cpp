@@ -570,8 +570,15 @@ void make_listed(Device &device, DeferredPipelineCompile compile) {
         // draws, so that what is left of the GPU's memory is play's)
         fprintf(stderr, "[pcr] a pipeline made ahead failed: no more made ahead, the rest at their first draws\n");
     }
-    store.ahead_ns +=
+    const int64_t took_ns =
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
+    store.ahead_ns += took_ns;
+    if (warm.log) {
+        fprintf(stderr, "[pcr] listed pipeline: program %016llx pass %016llx hash %016llx, %.1f ms\n",
+                (unsigned long long)compile.program->get_hash(),
+                (unsigned long long)compile.compatible_render_pass->get_hash(), (unsigned long long)compile.hash,
+                double(took_ns) / 1e6);
+    }
 }
 
 // A pipeline to make: a record (the canvas's, or a post-processing pass's) and its program, or one listed whole
@@ -619,7 +626,23 @@ void start_ahead(const std::vector<Record> &list, std::vector<Program *> compute
         auto role = warm.roles.find(record.role);
         graphics->push_back({record, role == warm.roles.end() ? nullptr : role->second});
     }
+    // One program's pipelines one after another on one thread: a driver keeps the shaders it has compiled and finds
+    // most of a program's again for the next kind of pass, but not while another thread is still compiling them
+    // (RADV, 148 pipelines on 4 cores: 38 CPU seconds as they came, 28 so)
+    std::stable_sort(graphics->begin(), graphics->end(), [](const GraphicsJob &a, const GraphicsJob &b) {
+        return std::less<Program *>()(a.program, b.program);
+    });
     auto compute_programs = std::make_shared<std::vector<Program *>>(std::move(compute));
+    // (where each thread's next piece of work starts: a compute program, or a graphics program's first pipeline)
+    auto starts = std::make_shared<std::vector<size_t>>();
+    for (size_t i = 0; i < total; i++) {
+        const size_t g = i - compute_programs->size(); // (among the graphics jobs, past the compute programs)
+        if (i <= compute_programs->size() || !(*graphics)[g].program || (*graphics)[g].program != (*graphics)[g - 1].program) {
+            starts->push_back(i);
+        }
+    }
+    const size_t pieces = starts->size();
+    starts->push_back(total);
     auto next = std::make_shared<std::atomic<size_t>>(0);
     store.ahead_total = total;
     store.ahead_start = std::chrono::steady_clock::now();
@@ -632,7 +655,7 @@ void start_ahead(const std::vector<Record> &list, std::vector<Program *> compute
             // (Granite's compile log names a thread by its index: these threads request no command buffer, the only
             // other use of it, so the canvas thread's index stands in, as an unregistered thread's would)
             Util::register_thread_index(0);
-            for (size_t i = (*next)++; i < total && !store.ahead_stop; i = (*next)++) {
+            auto make_one = [&](size_t i) {
                 char note[192];
                 if (i < compute_programs->size()) {
                     snprintf(note, sizeof note, "making pipeline %zu of %zu ahead (compute program %zu)", i + 1, total,
@@ -677,6 +700,14 @@ void start_ahead(const std::vector<Record> &list, std::vector<Program *> compute
                                 (unsigned long long)store.ahead_skipped.load(), total,
                                 double(store.ahead_wall_ns) / 1e6, threads);
                     }
+                }
+            };
+            for (size_t piece = (*next)++; piece < pieces; piece = (*next)++) {
+                for (size_t i = (*starts)[piece]; i < (*starts)[piece + 1]; i++) {
+                    if (store.ahead_stop) {
+                        return;
+                    }
+                    make_one(i);
                 }
             }
         });
