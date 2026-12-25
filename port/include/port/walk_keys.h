@@ -24,6 +24,14 @@
 #define WALK_KEY_LEFT 4u
 #define WALK_KEY_RIGHT 8u
 
+/* Optional bindings. Only new presses toggle these modes. A menu or loss of focus
+   cancels them, so returning to play never starts walking on its own. */
+typedef struct {
+    int run;
+    int forward;
+} WalkToggles;
+void walk_keys_toggle(WalkToggles *state, int playing, int run_pressed, int forward_pressed, int back_held);
+
 /* (Player_Update, each frame) The game's buttons for moving, which the keys hold in play. Until the game first
    says, Input_SetDefaultControls's. */
 void port_walk_keys_set_buttons(MoveButtons buttons);

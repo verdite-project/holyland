@@ -67,6 +67,8 @@
 #define RADIANS_PER_PIXEL (0.15 * PI / 180.0)
 #define MAX_TURN (PI / 2.0)
 
+_Static_assert(ACTION_COUNT <= 64, "held actions must fit in a uint64_t");
+
 static struct {
     int captured;                /* the mouse is held (SDL's relative mouse mode) */
     int wants_capture;           /* the player has not let it go (ACTION_CAPTURE_MOUSE) */
@@ -93,7 +95,8 @@ static struct {
     int wheel;                   /* wheel movement since the last read: +1 up, -1 down */
     uint32_t tap_until[16];      /* a short press is held this long, so the game's frame sees it */
     uint32_t wheel_until[2];
-    int run;                     /* Run is held, on the keyboard (a controller has no Run) */
+    int run;                     /* Run held or toggled */
+    WalkToggles toggles;
     unsigned int pad_buttons;    /* libpad's buttons held on the controller, at the last read */
     unsigned int action_bit;     /* the game's action button, as its last Player_Update said (cross until then) */
     int listen_action;           /* rebinding: the slot waiting for a press (-1: none) */
@@ -132,6 +135,8 @@ static const struct {
     [ACTION_RIGHT_STICK_LEFT] = {"right_stick_left", OWN_WORD("Right stick left"), 0},
     [ACTION_RIGHT_STICK_RIGHT] = {"right_stick_right", OWN_WORD("Right stick right"), 0},
     [ACTION_RUN] = {"run", OWN_WORD("Run (hold)"), 0},
+    [ACTION_TOGGLE_RUN] = {"toggle_run", OWN_WORD("Run (toggle)"), 0},
+    [ACTION_AUTO_WALK] = {"auto_walk", OWN_WORD("Walk forward (toggle)"), 0},
     [ACTION_CAPTURE_MOUSE] = {"capture_mouse", OWN_WORD("Release / take back the mouse"), 0},
     [ACTION_QUICK_SAVE] = {"quick_save", OWN_WORD("Save state (debugging, same build)"), 0},
     [ACTION_QUICK_LOAD] = {"quick_load", OWN_WORD("Load state (debugging, same build)"), 0},
@@ -1100,6 +1105,7 @@ int port_controls_event(const void *sdl_event) {
     note_device(event);
     if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         pc.focused = 0;
+        pc.toggles = (WalkToggles){0};
         set_captured(0);
     } else if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
         pc.focused = 1;
@@ -1327,6 +1333,7 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         pc.wheel = 0;
         pc.previous_buttons = 0;
         pc.run = 0;
+        pc.toggles = (WalkToggles){0};
         pc.pad_buttons = 0;
         return;
     }
@@ -1440,7 +1447,12 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
             mod_presses[action - ACTION_MOD_FIRST]++;
         }
     }
-    pc.run = (held_keys >> ACTION_RUN & 1u) != 0;
+    walk_keys_toggle(&pc.toggles, gameplay && pc.focused, edges >> ACTION_TOGGLE_RUN & 1u,
+                     edges >> ACTION_AUTO_WALK & 1u, held >> ACTION_LEFT_STICK_DOWN & 1u);
+    if (pc.toggles.forward) {
+        held |= (uint64_t)1 << ACTION_LEFT_STICK_UP;
+    }
+    pc.run = pc.toggles.run || (held_keys >> ACTION_RUN & 1u) != 0;
     pc.pad_buttons = pad;
 
     /* the PC's own keys */

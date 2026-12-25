@@ -18,6 +18,11 @@
 static MoveButtons game_buttons = {PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_L1, PAD_R1, PAD_R2, PAD_L2};
 static int instant_setting = 0;
 
+void walk_keys_toggle(WalkToggles *state, int playing, int run_pressed, int forward_pressed, int back_held) {
+    state->run = playing && (state->run != run_pressed);
+    state->forward = playing && !back_held && (state->forward != forward_pressed);
+}
+
 void port_walk_keys_set_buttons(MoveButtons buttons) {
     game_buttons = buttons;
 }

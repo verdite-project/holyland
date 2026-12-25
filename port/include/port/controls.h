@@ -67,6 +67,8 @@ typedef enum {
     ACTION_RIGHT_STICK_LEFT,
     ACTION_RIGHT_STICK_RIGHT,
     ACTION_RUN,           /* running apart from the action key, keyboard and mouse only (port_controls_run_held) */
+    ACTION_TOGGLE_RUN,
+    ACTION_AUTO_WALK,
     ACTION_CAPTURE_MOUSE, /* let the mouse go in play, or take it back (unbound by default) */
     ACTION_QUICK_SAVE,    /* save states (port/include/port/savestate.h), the quick slot: F5, F7 */
     ACTION_QUICK_LOAD,

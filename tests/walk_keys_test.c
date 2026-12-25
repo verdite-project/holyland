@@ -172,7 +172,29 @@ static void test_instant(void) {
     check("instant, nothing held: the stick at rest", held == 0 && axis[3] == 0x80 && axis[2] == 0x80);
 }
 
+static void test_toggles(void) {
+    WalkToggles t = {0};
+    walk_keys_toggle(&t, 1, 1, 0, 0);
+    check("toggle run does not move", t.run && !t.forward);
+    walk_keys_toggle(&t, 1, 0, 1, 0);
+    walk_keys_toggle(&t, 1, 0, 0, 0);
+    check("both stay on after release", t.run && t.forward);
+    walk_keys_toggle(&t, 1, 1, 0, 0);
+    check("walk without running", !t.run && t.forward);
+    walk_keys_toggle(&t, 1, 0, 1, 0);
+    check("second press stops walking", !t.forward);
+    walk_keys_toggle(&t, 1, 1, 1, 0);
+    walk_keys_toggle(&t, 1, 0, 0, 1);
+    check("back cancels only walking", t.run && !t.forward);
+    walk_keys_toggle(&t, 1, 0, 1, 0);
+    walk_keys_toggle(&t, 0, 0, 0, 0);
+    check("menu cancels both", !t.run && !t.forward);
+    walk_keys_toggle(&t, 0, 1, 1, 0);
+    check("menu ignores presses", !t.run && !t.forward);
+}
+
 int main(void) {
+    test_toggles();
     test_bits();
     test_instant();
     test_twin_stick();
