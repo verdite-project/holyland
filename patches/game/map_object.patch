@@ -73,7 +73,7 @@ index 22c57f5f873812a6442640267f8592f88c9d1da3..2abd2ff5a45b1a599021b655fc66ce73
          bit = game_status.bit1;
          game_status.bit1 = 1;
 diff --git a/src/game/map_object/door.c b/src/game/map_object/door.c
-index ca11e10ff92986756121d2db0239f82cd2f37acd..3b975964d7b4ebe2cc384240012513d10cd3fa47 100644
+index ca11e10ff92986756121d2db0239f82cd2f37acd..5b3d5ba88cf89a348bd6b65a3f140af7a73ddde3 100644
 --- a/src/game/map_object/door.c
 +++ b/src/game/map_object/door.c
 @@ -1,6 +1,7 @@
@@ -84,7 +84,7 @@ index ca11e10ff92986756121d2db0239f82cd2f37acd..3b975964d7b4ebe2cc384240012513d1
  
  void Vector_Copy(void *, void *);
  void MapObject_UpdateOpeningDoor(MapObject *);
-@@ -15,11 +16,35 @@ void ModelMatrix_Build(ModelInstance *, Vector4 *, Vector4 *, f32 *);
+@@ -15,11 +16,41 @@ void ModelMatrix_Build(ModelInstance *, Vector4 *, Vector4 *, f32 *);
  void ModelMatrix_BuildPartLocal(ModelInstance *, ModelPart *, ModelPart *);
  void Model_MultiplyChildMatrices(ModelPart *);
  void sceVu0CopyMatrix(void *, void *);
@@ -97,8 +97,7 @@ index ca11e10ff92986756121d2db0239f82cd2f37acd..3b975964d7b4ebe2cc384240012513d1
  extern u8 item_counts[];
  extern float player_state[];
  
-+/* PC: the one door --door-speed leaves at the PS2's speed: "the black door" in map 0x22 (The Mansion of Howling
-+   Winds, Interior), object definition 194, at (4400, 640, -350). */
++/* PC: doors whose animations have to stay at the original speed. */
 +#include "map/map.h"
 +extern s32 current_map_slot;
 +extern MapSlot map_slots[];
@@ -106,7 +105,14 @@ index ca11e10ff92986756121d2db0239f82cd2f37acd..3b975964d7b4ebe2cc384240012513d1
 +static int DoorKeepsOriginalSpeed(MapObject *object) {
 +    MapObjectUnk08 *source = object->source;
 +
-+    return map_slots[current_map_slot & 1].tag == 0x22 && source->def_index == 194 && source->position.x == 4400.0f &&
++    int map = map_slots[current_map_slot & 1].tag;
++
++    /* The Holy Forest gate opens in time with the golem's animation (issue 337). */
++    if (map == 0x0D && source->def_index == 124 && source->use_script == 0x1006) {
++        return 1;
++    }
++    /* The black door in the Mansion of Howling Winds. */
++    return map == 0x22 && source->def_index == 194 && source->position.x == 4400.0f &&
 +           source->position.y == 640.0f && source->position.z == -350.0f;
 +}
 +
@@ -122,7 +128,7 @@ index ca11e10ff92986756121d2db0239f82cd2f37acd..3b975964d7b4ebe2cc384240012513d1
  /* Start handler of the door-like kinds: closed (animation 4) or already open
     (animation 5). Kind 6 remembers where its second part sits and, when it starts
     open, is run until it gets there. */
-@@ -118,7 +143,7 @@ void MapObject_UpdateOpeningDoor(MapObject *object) {
+@@ -118,7 +149,7 @@ void MapObject_UpdateOpeningDoor(MapObject *object) {
          work->timer--;
      }
      if (MODEL_CHANNEL(object->model)->frame != 0) {
@@ -131,7 +137,7 @@ index ca11e10ff92986756121d2db0239f82cd2f37acd..3b975964d7b4ebe2cc384240012513d1
          kind = object->definition->kind;
          if (kind == 6) {
              Vector_Subtract(&delta, object->model->parts[1].position, work);
-@@ -193,7 +218,7 @@ void MapObject_UpdateClosingDoor(MapObject *object) {
+@@ -193,7 +224,7 @@ void MapObject_UpdateClosingDoor(MapObject *object) {
          work->timer--;
      }
      if (MODEL_CHANNEL(object->model)->frame != 0) {

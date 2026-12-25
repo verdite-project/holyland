@@ -19,7 +19,7 @@
 #define DROVE_LOOK 2
 
 static int setting = 0;
-static int view_speed_percent = PORT_TWIN_STICK_VIEW_SPEED_MIN; /* Stick Turn Speed: the right stick's top speeds */
+static int view_speed_percent = PORT_TWIN_STICK_VIEW_SPEED_DEFAULT; /* Stick Turn Speed: the right stick's top speeds */
 static int replayed = -1; /* a recording's ts= at this vblank (port_twin_stick_replayed); -1 none */
 static unsigned char drove; /* DROVE_: what the right stick drove last call */
 

@@ -19,7 +19,7 @@ Holyland is a native PC port of King's Field: The Ancient City (*King's Field IV
 - Anti-aliasing (FXAA, SMAA, SMAA T2x)
 - Anisotropic filtering
 - 60+ fps, up to unlocked
-- Adjustable field of view and draw distance
+- Adjustable field of view. Release builds use the original 1x draw distance. Longer distances are experimental and available in developer builds.
 - Sharp font
 - Quick save and quick load anywhere
 - Automap and minimap

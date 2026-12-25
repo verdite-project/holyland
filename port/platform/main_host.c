@@ -414,6 +414,7 @@ static void parse_options(int argc, char **argv) {
     port_options.door_speed = 1;
     port_options.equipped_mark = 0; /* (settings.json's, off by default; no command-line switch) */
     port_options.item_categories = 0; /* (the same) */
+    port_options.narrow_map_arrow = 0;
     port_options.detailed_notices = 0; /* (the same) */
     port_options.instant_smith = 0;
     port_options.smith_jobs = 0;

@@ -5,6 +5,7 @@
 #include "common.h"
 #include "gfx/packet.h"
 #include "input/pad.h"
+#include "sound/sound_game.h"
 #include "ui/menu_draw.h"
 
 #define PAGE_LINES 7
@@ -12,7 +13,6 @@
 extern s32 menu_text_first_line;
 extern s32 menu_text_line_count;
 extern s32 menu_text_lines;
-void Sound_PlayMenu(int);
 extern u16 menu_buttons;
 extern u32 image_part_count;
 extern SpritePacket *image_parts;

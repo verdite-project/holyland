@@ -192,6 +192,7 @@ typedef struct {
     /* the menu's Item line lists categories first (port_item_categories()); settings.json's mods.item_categories,
        off by default (no command-line switch) */
     int item_categories;
+    int narrow_map_arrow;  /* mods.narrow_map_arrow, off by default */
     /* notices say what changed (port_detailed_notices()); settings.json's mods.detailed_notices, off by default (no
        command-line switch) */
     int detailed_notices;

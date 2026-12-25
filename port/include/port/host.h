@@ -203,6 +203,9 @@ int port_equipped_mark(void);
    (settings.json's mods.item_categories, the player menu's Interface tab; off by default). Read by the patched
    ui/menu_screens.c. */
 int port_item_categories(void);
+
+/* Use a narrower directional marker on the picture maps (ui/map_viewer.c). */
+int port_narrow_map_arrow(void);
 /* port_detailed_notices(): 1 while notices say what changed ("Magic Learned: Fire Ball", "Level UP: 51",
    "Weapon Level UP: Moonlight Sword Lv 2"...) (settings.json's mods.detailed_notices, the player menu's Gameplay tab;
    off by default). Read by the patched ui/message.c. */

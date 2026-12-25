@@ -23,8 +23,8 @@ one() {
 # a delta kept only when it is under half the whole file
 keep_if_small() {
     local delta="$1" whole="$2" delta_bytes whole_bytes
-    delta_bytes=$(stat -c %s "$delta")
-    whole_bytes=$(stat -c %s "$whole")
+    delta_bytes=$(wc -c < "$delta")
+    whole_bytes=$(wc -c < "$whole")
     if [ $((delta_bytes * 2)) -ge "$whole_bytes" ]; then
         echo "delta: $(basename "$delta") is $delta_bytes bytes of $whole_bytes, not worth it; dropped"
         rm -f "$delta"

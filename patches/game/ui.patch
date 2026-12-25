@@ -183,7 +183,7 @@ index 304150659bbc58d3906b3f06ea4d296c605830b6..7bf73550a34875ee71c43c3c49921af0
  
  #endif
 diff --git a/src/game/ui/map_viewer.c b/src/game/ui/map_viewer.c
-index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc7990655c9ef655 100644
+index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa0de27d07 100644
 --- a/src/game/ui/map_viewer.c
 +++ b/src/game/ui/map_viewer.c
 @@ -12,6 +12,10 @@
@@ -292,7 +292,32 @@ index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc799065
      GsDraw_QueueTexturedSprite(&viewer_picture_rect);
      found = ((int (*)(int *, int *))entry->locate_player_fn)(&x, &y);
      if (found == 1) {
-@@ -362,11 +361,11 @@ void MapViewer_DrawPictureMap(void) {
+@@ -345,14 +344,16 @@ void MapViewer_DrawPictureMap(void) {
+         pulse_frame = (pulse_frame + 1) % 60;
+         cosine = cosf(player_state.rotation.y);
+         sine = sinf(player_state.rotation.y);
+-        corner_xs[0] = x + (int)((cosine * -32.0f - sine * -44.0f) * 0.5f);
+-        corner_ys[0] = y + (int)((sine * -32.0f + cosine * -44.0f) * 0.5f);
+-        corner_xs[1] = x + (int)((cosine * 32.0f - sine * -44.0f) * 0.5f);
+-        corner_ys[1] = y + (int)((sine * 32.0f + cosine * -44.0f) * 0.5f);
+-        corner_xs[2] = x + (int)((cosine * -32.0f - sine * 20.0f) * 0.5f);
+-        corner_ys[2] = y + (int)((sine * -32.0f + cosine * 20.0f) * 0.5f);
+-        corner_xs[3] = x + (int)((cosine * 32.0f - sine * 20.0f) * 0.5f);
+-        corner_ys[3] = y + (int)((sine * 32.0f + cosine * 20.0f) * 0.5f);
++        /* PC: narrow the marker across its local axis before rotation, keeping the same tip and pivot. */
++        const f32 half_width = port_narrow_map_arrow() ? 18.0f : 32.0f;
++        corner_xs[0] = x + (int)((cosine * -half_width - sine * -44.0f) * 0.5f);
++        corner_ys[0] = y + (int)((sine * -half_width + cosine * -44.0f) * 0.5f);
++        corner_xs[1] = x + (int)((cosine * half_width - sine * -44.0f) * 0.5f);
++        corner_ys[1] = y + (int)((sine * half_width + cosine * -44.0f) * 0.5f);
++        corner_xs[2] = x + (int)((cosine * -half_width - sine * 20.0f) * 0.5f);
++        corner_ys[2] = y + (int)((sine * -half_width + cosine * 20.0f) * 0.5f);
++        corner_xs[3] = x + (int)((cosine * half_width - sine * 20.0f) * 0.5f);
++        corner_ys[3] = y + (int)((sine * half_width + cosine * 20.0f) * 0.5f);
+         packet_start = packet = Packet_Alloc(0x13);
+         *packet++ = 0x10000011;
+         *packet++ = 0;
+@@ -362,11 +363,11 @@ void MapViewer_DrawPictureMap(void) {
          *packet++ = 0;
          *packet++ = 0;
          *packet++ = 0x6C0FC000;
@@ -307,7 +332,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc799065
          packet += 2;
          *packet++ = 6;
          *packet++ = 0;
-@@ -436,6 +435,7 @@ void MapViewer_DrawPictureMap(void) {
+@@ -436,6 +437,7 @@ void MapViewer_DrawPictureMap(void) {
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(GS_REG_ZBUF_1, 0xA000118);
      Packet_EndGsRegisters();
@@ -315,7 +340,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc799065
      Game_ApplyBrightness(game_options[10]);
  }
  
-@@ -594,7 +594,7 @@ int MapViewer_LocateOnEarthFolksMap(int *map_x, int *map_y) {
+@@ -594,7 +596,7 @@ int MapViewer_LocateOnEarthFolksMap(int *map_x, int *map_y) {
      int area;
      char *entry;
  
@@ -324,7 +349,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc799065
      area = ((u8 *)entry)[1];
      if (area >= 0x11) {
          if (area < 0x14) {
-@@ -650,7 +650,9 @@ void MapViewer_RunKingsMap(void) {
+@@ -650,7 +652,9 @@ void MapViewer_RunKingsMap(void) {
          int held;
          int pressed;
  
@@ -335,7 +360,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc799065
          do {
              VuVector4 move;
  
-@@ -774,16 +776,16 @@ static void MapViewer_DrawKingsMap(void) {
+@@ -774,16 +778,16 @@ static void MapViewer_DrawKingsMap(void) {
      Packet_AddGsRegister(GS_REG_TEST_2, 0x51001);
      Packet_AddGsRegister(GS_REG_ALPHA_2, ((s64)alpha << 32) | 0x68);
      Packet_EndGsRegisters();
@@ -355,7 +380,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc799065
      Packet_EndGsRegisters();
      GsDraw_QueueFlush();
      for (map = 0; map < 2; map++) {
-@@ -812,16 +814,16 @@ static void MapViewer_DrawKingsMap(void) {
+@@ -812,16 +816,16 @@ static void MapViewer_DrawKingsMap(void) {
                              continue;
                          }
                          if (flags & 0x10) {
@@ -380,7 +405,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc799065
                      }
                      break;
              }
-@@ -855,6 +857,7 @@ static void MapViewer_DrawKingsMap(void) {
+@@ -855,6 +859,7 @@ static void MapViewer_DrawKingsMap(void) {
      Packet_EndGsRegisters();
      GsDraw_QueueFlush();
      GsDraw_QueueTexturedSprite(kings_map_overlay_rect);
@@ -388,7 +413,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..7ef561cf365c8865260200fbbc799065
      TextureTable_QueueOne((TextureTableHeader *)viewer_data, 2);
      GsDraw_QueueTexFlush();
      GsDraw_QueueFlush();
-@@ -874,6 +877,7 @@ static void MapViewer_DrawKingsMap(void) {
+@@ -874,6 +879,7 @@ static void MapViewer_DrawKingsMap(void) {
      Packet_EndGsRegisters();
      GsDraw_QueueFlush();
      GsDraw_QueueTexturedSprite(kings_map_corner_rect);

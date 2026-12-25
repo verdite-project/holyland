@@ -245,7 +245,13 @@ static void test_view_speed(void) {
     port_twin_stick_set_view_speed(1000);
     check("view speed clamped to 3x", port_twin_stick_view_speed() == PORT_TWIN_STICK_VIEW_SPEED_MAX);
     port_twin_stick_set_view_speed(10);
-    check("view speed clamped to 1x", port_twin_stick_view_speed() == PORT_TWIN_STICK_VIEW_SPEED_MIN);
+    check("view speed clamped to 0.5x", port_twin_stick_view_speed() == 50);
+    speeds = twin_stick_speeds(after, right_at(1.0, 0.0), limits, defaults, PAD_RIGHT);
+    check("view speed 0.5x: half turn", near(speeds.turn, 0.5 * limits.top_turn, 1e-6));
+    port_twin_stick_set_view_speed(75);
+    speeds = twin_stick_speeds(after, right_at(0.0, -1.0), limits, defaults, PAD_L2);
+    check("view speed 0.75x: three-quarter look", near(speeds.look, 0.75 * limits.top_look, 1e-6));
+    port_twin_stick_set_view_speed(100);
 }
 
 /* Invert Right Stick X / Y: the byte mirrored about the PS2's middle */

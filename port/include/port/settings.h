@@ -106,6 +106,7 @@ typedef struct {
     int equipped_mark;     /* the shops' and the smith's lists show " (E)" after what is equipped (port_equipped_mark;
                               on by default) */
     int item_categories;   /* the menu's Item line lists categories first (port_item_categories; off by default) */
+    int narrow_map_arrow;  /* narrower direction marker on picture maps */
     int detailed_notices;  /* notices say what changed (port_detailed_notices; off by default) */
     int attack_tracking;   /* an enemy's attack turns at you this much faster before it strikes, in hundredths, or
                               PORT_ATTACK_TRACKING_AUTO (port_attack_tracking_scale; 100, the PS2's, by default) */
