@@ -478,6 +478,14 @@ int port_quick_write(const uint8_t *image, size_t size, const PortQuickInfo *gam
     return 1;
 }
 
+/* These files live outside an exact state. Both load paths must also tell plugins
+   about the save before the first frame of play can be mistaken for a new game. */
+static void quick_loading(const char *path) {
+    port_automap_quick_loading(path); /* the automap mod: the save's explored maps brought back */
+    port_hands_quick_loading(path); /* the hands mod: the save's hands brought back */
+    port_mod_quick_loading(path); /* the mods' plugins: HL_EVENT_SAVE_LOADED */
+}
+
 uint8_t *port_quick_read(size_t *size, PortQuickInfo *info) {
     char path[1024], name[1100];
     const char *why;
@@ -492,9 +500,7 @@ uint8_t *port_quick_read(size_t *size, PortQuickInfo *info) {
         return NULL;
     }
     expected = *info;
-    port_automap_quick_loading(path); /* the automap mod: the save's explored maps brought back */
-    port_hands_quick_loading(path); /* the hands mod: the save's hands brought back */
-    port_mod_quick_loading(path); /* the mods' plugins: HL_EVENT_SAVE_LOADED */
+    quick_loading(path);
     return image;
 }
 
@@ -526,9 +532,7 @@ int port_quick_load_exact(void) {
     }
     request.kind = PORT_QUICK_NONE;
     expected = info;
-    /* the mods' files live outside the state, as for an image load (port_quick_read) */
-    port_automap_quick_loading(path); /* the automap mod: the save's explored maps brought back */
-    port_hands_quick_loading(path); /* the hands mod: the save's hands brought back */
+    quick_loading(path);
     port_state_request_load_file(state);
     port_event("quick load of %s: its exact state", name);
     set_message(OWN_WORD("loaded %s: map %02X, level %d, HP %d/%d"), name, info.map_tag, info.level, info.hp, info.hp_max);
