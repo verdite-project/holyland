@@ -70,7 +70,8 @@ typedef enum {
 } HlEvent;
 
 /* HL_EVENT_SAVE_*: which save. Keep the mod's own data for it in a file named by `key` in api->data_folder(mod)
-   ("save1" for the first of the save points' three saves, "quick_<file>" for a quick save) */
+   ("save1" for the first of the save points' three saves, "quick_<file>" for a quick save).
+   A slot save also written to history sends a separate SAVE_WRITTEN for the history key first. */
 typedef struct {
     const char *key;
     int slot; /* 1 to 3 for the save points' saves, 0 for a quick save */

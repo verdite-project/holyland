@@ -427,6 +427,8 @@ static void keep_in_history(const uint8_t *header, const uint8_t *info, const ui
     }
     port_automap_quick_saved(path);
     port_hands_quick_saved(path);
+    /* Loading from history uses the history file's own key, independent of the slot. */
+    port_mod_quick_saved(path);
     port_quick_history_added();
 }
 
