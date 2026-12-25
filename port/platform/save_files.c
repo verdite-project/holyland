@@ -275,6 +275,8 @@ static int write_whole(const char *path, const uint8_t *record, const uint8_t *d
     return ok;
 }
 
+static void mend(int index);
+
 int port_save_write(int index, const uint8_t record[PORT_SAVE_RECORD_SIZE], const uint8_t *data, size_t size) {
     char path[PATH_SIZE], temp[PATH_SIZE], backup[PATH_SIZE];
 
@@ -290,6 +292,15 @@ int port_save_write(int index, const uint8_t record[PORT_SAVE_RECORD_SIZE], cons
         !save_path(backup, sizeof(backup), index, ".bak")) {
         set_message("save %d: the save folder's name is too long", index + 1);
         return 0;
+    }
+    /* A previous write may still be waiting for its final rename. Do not truncate
+       the only complete copy when the destination remains unavailable. */
+    if (file_exists(temp) && !file_exists(path)) {
+        mend(index);
+        if (file_exists(temp)) {
+            set_message("save %d: cannot finish the previous write of %s", index + 1, temp);
+            return 0;
+        }
     }
     if (!write_whole(temp, record, data, size)) {
         set_message("save %d: cannot write %s (%s)", index + 1, temp, strerror(errno));
@@ -347,9 +358,15 @@ static void mend(int index) {
             free(data);
             if (rename(temp, path) == 0) {
                 fprintf(stderr, "[saves] save %d: finished the write a crash cut short\n", index + 1);
-                return;
+            } else {
+                set_message("save %d: cannot rename %s (%s), kept for retry", index + 1, temp, strerror(errno));
             }
-        } else if (file_exists(backup) && rename(backup, path) == 0) {
+            return;
+        }
+        if (file_exists(backup)) {
+            if (rename(backup, path) != 0) {
+                return; /* keep the .tmp so the next open retries restoring the backup */
+            }
             fprintf(stderr, "[saves] save %d: brought back from %s after a crash\n", index + 1, backup);
         }
     }

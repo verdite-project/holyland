@@ -348,6 +348,22 @@ static int make_folder(const char *path) {
 #endif
 }
 
+/* A whole .tmp must survive even if it cannot yet be put in place. */
+static void recovery_retry(void) {
+    char path[600], temp[600];
+    remove_all();
+    path_of(path, sizeof(path), 1, "");
+    path_of(temp, sizeof(temp), 1, ".tmp");
+    check("prepare a complete interrupted save", write_save(0, 0x43, 0x2000) && rename(path, temp) == 0);
+    /* A directory occupying the final name makes rename fail on all supported systems. */
+    check("block the rename", make_folder(path));
+    check("failed recovery leaves the save for a retry", port_saves_open(folder) && exists(1, ".tmp"));
+    check("an attempted new write leaves the interrupted save alone", !write_save(0, 0x44, 0x2000));
+    check("unblock the rename", rmdir(path) == 0);
+    check("reopen recovers the original data", port_saves_open(folder) && reads_as(0, 0x43, 0x2000) &&
+                                              !exists(1, ".tmp"));
+}
+
 /* A PCSX2 folder card: the game's files as plain files */
 static int write_folder_card(const char *path) {
     char game[700], file[760];
@@ -468,6 +484,7 @@ int main(int argc, char **argv) {
     round_trip();
     damage();
     crashes();
+    recovery_retry();
     card_import();
     no_folder();
     remove_all();
