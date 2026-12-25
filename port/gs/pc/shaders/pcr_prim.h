@@ -467,6 +467,9 @@ uvec4 sample_texture() {
         }
         return uvec4(round(t * 255.0));
     }
+    if (src_kind() == PCR_SRC_SURFACE && (pc.tex1 & PCR_TEX1_SURFACE_SAMPLER) != 0u) {
+        return uvec4(round(textureLod(u_surface, uv * vec2(pc.src_scale) / vec2(textureSize(u_surface, 0)), lod) * 255.0));
+    }
     uint mmin = (pc.tex1 >> 1) & 7u;
     if (lod <= 0.0 || pc.levels <= 1u) {
         bool linear = lod <= 0.0 ? (pc.tex1 & 1u) != 0u : mmin == 1u || mmin == 4u || mmin == 5u;

@@ -16,6 +16,7 @@
 #include "../../render/pass_draw.hpp"
 #include "../../render/render_internal.hpp"
 #include "../../render/ripple.hpp"
+#include "../../render/surface_triangles.hpp"
 #include "../../render/vu1_record.hpp"
 
 extern "C" {
@@ -270,6 +271,9 @@ private:
                 // lights' w 1)
                 nb.alpha_is_one = part.alpha_is_one;
                 name_picture(nb);
+                if ((d.kind == RD_KIND_MAP_RECORD || d.kind == RD_KIND_MAP_OBJECT) && !shadow) {
+                    nb.surface = surfaces_.of(*mesh, part, d.model);
+                }
                 canvas.native_batch(front.registers(), prim, nb);
                 counts_.triangles += part.triangle_count;
             }
@@ -914,6 +918,7 @@ private:
     Device &device_;
     GpuList arena_, triangles_, records_, records_280_, records_ripple_, kicked_;
     std::vector<uint8_t> adc_; // (a water strip's ADC)
+    SurfaceTriangles surfaces_;
     PassMoves passes_;
     PassStream stream_;
     bool shown_kept_ = false;    // (since the frame's first picture between: the frame shown kept, 0xF2)

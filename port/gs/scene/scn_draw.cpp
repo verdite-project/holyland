@@ -1115,7 +1115,8 @@ void Drawer::bind_own(const Scene &scene, const Pass &pass, const Draw &d, const
     c.set_storage_buffer(1, merged_binding, *zeros_);
     c.set_storage_buffer(1, planes_binding, *zeros_);
     c.set_texture(1, 0, m.texels ? m.texels->get_view() : dummy_uint_->get_view(), StockSampler::NearestClamp);
-    c.set_texture(1, 1, m.surface ? image(m.surface).get_view() : dummy_float_->get_view(), StockSampler::NearestClamp);
+    c.set_texture(1, 1, m.surface ? image(m.surface).get_view() : dummy_float_->get_view(),
+                  m.surface && m.sampler ? *m.sampler : nearest);
     if (m.sampled && m.sampler) {
         c.set_texture(1, 4, m.sampled->get_view(), *m.sampler);
     } else {

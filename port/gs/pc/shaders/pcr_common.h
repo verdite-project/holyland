@@ -204,6 +204,8 @@ void pcr_take_record() {
 // (tex1) the sampled texture read at the level the GPU picks from the pixel's footprint, with the sampler's anisotropy,
 // not the GS's from Q: its levels made on the PC (scn_build.cpp's gpu_levels_for, mip_chain.h)
 #define PCR_TEX1_GPU_LEVELS 0x2000u
+// (PCR_SRC_SURFACE, in tex1) the surface is read by its sampler (scn_build.cpp's surface_sampler), not pixel by pixel
+#define PCR_TEX1_SURFACE_SAMPLER 0x4000u
 
 #define PCR_F_TME 0x1u
 #define PCR_F_FST 0x2u

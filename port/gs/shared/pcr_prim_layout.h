@@ -47,6 +47,7 @@ constexpr uint32_t no_trace = 0xFFFFFFFFu; // (pcr_common.h's PCR_NO_TRACE)
 constexpr uint32_t no_plane = 0xFFFFFFFFu; // (pcr_exact_z.h's PCR_NO_PLANE)
 // (tex1) the sampled texture read at the GPU's own level, its levels made on the PC (pcr_common.h's PCR_TEX1_GPU_LEVELS)
 constexpr uint32_t tex1_gpu_levels = 0x2000u;
+constexpr uint32_t tex1_surface_sampler = 0x4000; // (a drawn surface read by the GPU's sampler)
 
 constexpr uint32_t F_TME = 0x1;
 constexpr uint32_t F_FST = 0x2;

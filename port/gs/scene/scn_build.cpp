@@ -356,6 +356,9 @@ public:
         if (sphere_of_first && group_on_ && !fuse_on_) {
             mark_pair(pair, b);
         }
+        if (!nb.surface.empty()) {
+            mark_surface(nb);
+        }
         if ((fuse_on_ || group_on_) && n280 && !sphere_pass && drawer_.records_on()) {
             // (a first pass drawn as a draw of its own in the open pass: its sphere pass, next, may be drawn in it)
             counts_.fuse_firsts++;
@@ -444,6 +447,28 @@ private:
     struct Fuse;
 
 public:
+
+    // The scenery's draw nb was just made or added to, marked with what it may be drawn before (scn_order.h)
+    void mark_surface(const NativeBatch &nb) {
+        if (!order_on_ || scene_.draws.empty()) {
+            return;
+        }
+        Draw &d = scene_.draws.back();
+        if (!d.native || d.instance != nb.instance ||
+            d.first_triangle + d.triangle_count != nb.first_triangle + nb.triangle_count) {
+            return; // (nothing drawn of it)
+        }
+        const Material &m = scene_.materials[d.material];
+        const bool by_z = m.pass_count == 1 && m.passes[0].zwrite && m.ztest &&
+                          m.zcompare == VK_COMPARE_OP_GREATER_OR_EQUAL && (m.push.flags & F_DATE) == 0;
+        // (added to a draw that keeps its place: so does this)
+        const bool kept = d.first_triangle != nb.first_triangle && d.surface == SurfaceSort::none;
+        const SurfaceSort sort = !by_z || kept    ? SurfaceSort::none
+                                 : m.blend.enable ? SurfaceSort::blended
+                                                  : SurfaceSort::solid;
+        d.surface = blended_triangles_.sent(sort, nb.surface);
+        (d.surface == SurfaceSort::none ? counts_.surfaces_kept : counts_.surfaces_ordered)++;
+    }
 
     // The first pass's draw and the sphere pass's just made (sb) marked to be drawn apart (scn_group.h), where their
     // order makes no difference: all that fusing asks, and both tested GEQUAL with the first writing Z, neither a decal
@@ -2008,6 +2033,11 @@ public:
         if (group_on_ && !fuse_on_) {
             fprintf(stderr, "[stats] scene renderer 0x280 grouped: %llu pairs\n", (unsigned long long)counts_.grouped);
         }
+        if (order_on_) {
+            fprintf(stderr,
+                    "[stats] scene renderer scenery: %llu batches drawn solid first, %llu kept in place\n",
+                    (unsigned long long)counts_.surfaces_ordered, (unsigned long long)counts_.surfaces_kept);
+        }
         if (fuse_on_) {
             std::string why;
             for (const auto &[k, n] : fuse_refused_) {
@@ -2181,8 +2211,11 @@ private:
         }
         scene_.vblank = vblank_;
         for (const Pass &p : scene_.passes) {
-            group_skin_passes(std::span<Draw>(scene_.draws).subspan(p.first_draw, p.draw_count));
+            const std::span<Draw> draws = std::span<Draw>(scene_.draws).subspan(p.first_draw, p.draw_count);
+            group_skin_passes(draws);
+            solid_surfaces_first(draws);
         }
+        blended_triangles_.clear();
         if (dump_at_ != 0 && vblank_ >= dump_at_ && dumped_ < 3) {
             dump_scene();
             dumped_++;
@@ -4072,7 +4105,9 @@ private:
             return b;
         }
         if (a.source == TextureSource::DrawnSurface) {
-            return target_texture(s.tex0, cols, rows);
+            b = target_texture(s.tex0, cols, rows);
+            surface_sampler(s, b);
+            return b;
         }
         counts_.textures_missing++;
         return b;
@@ -4354,6 +4389,19 @@ private:
             return device_.get_stock_sampler(StockSampler::NearestClamp);
         }
         return *samplers_.emplace(key, made).first->second;
+    }
+
+    // A drawn surface's texture read by the GPU's sampler where that reads the same pixels: wrapped at the copy's own
+    // edges, its colours not cut to 16 bits
+    void surface_sampler(const DrawState &s, BoundTexture &b) {
+        static const bool on = !(getenv("KF4_SCN_SURFACE_SAMPLER") && atoi(getenv("KF4_SCN_SURFACE_SAMPLER")) == 0);
+        const uint32_t wms = bits(s.clamp, 0, 2), wmt = bits(s.clamp, 2, 2);
+        const uint32_t tw = 1u << std::min(bits(s.tex0, 26, 4), 10u), th = 1u << std::min(bits(s.tex0, 30, 4), 10u);
+        if (!on || !b.ok || is_colour_16(bits(s.tex0, 20, 6)) || wms >= 2 || wmt >= 2 || b.cols != tw || b.rows != th) {
+            return;
+        }
+        b.sampler = &sampler_for(s.tex1, s.clamp, 1, 1);
+        b.sampling |= tex1_surface_sampler;
     }
 
     // A texture where a target was drawn: the target's part copied (an op), as the canvas's surface_texture
@@ -5206,6 +5254,7 @@ private:
                 m.sampler = bt.sampler;
             } else if (bt.src == SRC_SURFACE) {
                 m.surface = bt.image;
+                m.sampler = bt.sampler;
             } else {
                 m.texels = bt.image;
                 if (bt.src == SRC_INDEX) {
@@ -5984,6 +6033,9 @@ private:
     const bool fuse_on_ = getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") != 0;
     // Program 0x280's skins drawn together, then its shines (scn_group.h); developers' KF4_SCN_GROUP_280=0: as sent
     const bool group_on_ = !getenv("KF4_SCN_GROUP_280") || strcmp(getenv("KF4_SCN_GROUP_280"), "0") != 0;
+    // The scenery's solid surfaces drawn before its blended ones (scn_order.h); developers' KF4_SCN_ORDER=0: as sent
+    const bool order_on_ = !getenv("KF4_SCN_ORDER") || strcmp(getenv("KF4_SCN_ORDER"), "0") != 0;
+    BlendedTriangles blended_triangles_;
     // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
     // whether that made a material), the scene's steps and the pass then
     struct Fuse {
@@ -6028,6 +6080,7 @@ private:
         uint64_t texture_bytes_peak = 0, textures_let_go_for_size = 0; // (evict_textures)
         uint64_t textures_gpu_levels = 0; // (of textures_sampled: read at the GPU's own level, gpu_levels_for)
         uint64_t shader_blends = 0, read_backs = 0;
+        uint64_t surfaces_ordered = 0, surfaces_kept = 0; // (the scenery's batches, and those kept in place: scn_order.h)
         uint64_t grouped = 0; // (0x280 pairs marked to be drawn apart: scn_group.h)
         uint64_t fuse_firsts = 0, fused = 0, fused_same = 0; // (slice 3d: first passes, pairs drawn as one, of them the
                                                              // pair before's materials again)

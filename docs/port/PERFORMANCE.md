@@ -140,6 +140,23 @@ process's CPU, ms a second of play, two runs each. Not measured on a Deck.
 
 31 other places: 156-400. What changed:
 
+- **Exact depth only where depth is used** (`scn_build.cpp`): on Depth High every draw was marked for exact Z, the
+  full-screen ones that neither test nor write it too, so the brightness was never drawn by its lean shader
+  (`lean_layer`): 0.064 -> 0.021 ms a picture. It also kept a fade's fill out of the pictures between, which were shown
+  at full brightness between the game's dark ones (since 2026-11-20, v0.4.4 too, at 60 and above).
+- **Drawn surfaces read by the sampler** (`surface_sampler`): water, lava and reflections textured from a picture drawn
+  before were filtered in the shader, four reads and their wraps a pixel; the GPU's sampler reads them now, unless their
+  wrap, size or 16-bit colours need the shader's. GPU ms a picture, Depth High, 2x: map 000 0.588 -> 0.557, map 019
+  0.588 -> 0.578. Pictures within 4 of 255 (the sampler's finer fractions). `KF4_SCN_SURFACE_SAMPLER=0`: the shader's.
+- **Solid scenery first** (`port/gs/scene/scn_order.h`): the game sends each ground and then the moss that fades over
+  it, a piece at a time, so the state changed at every piece and Depth High settled each piece's decals on their own.
+  A pass's solid scenery is drawn first now, then what blends. A solid piece laid exactly over a blended one sent
+  before it keeps its place (`port/render/surface_triangles.hpp`). GPU ms a picture on Depth High, 2x: Head Eaters
+  0.952 -> 0.627, map 000 1.104 -> 0.748, map 023 0.604 -> 0.263, map 027 1.014 -> 0.790; on Low the same as before
+  (0.386). Draw calls a scene 311 -> 38, 304 -> 33 and 342 -> 111 (Head Eaters, 000, 027). CPU 7-30% less at four
+  places. Pictures are not all identical: of 43 places 26 are (52 pictures each), the rest differ by some pixels at edges (up to 354
+  of 1.1 million), but for one view from outside map 027. `KF4_SCN_ORDER=0`: as sent.
+
 - Close triangles are cut by the GPU in the game's own frames too, not on the CPU with exact VU0 maths.
 - The game's thread hands a DMA transfer to a sleeping thread; the PS2's registers are no longer polled. The pictures'
   thread (`kf4-between`) sleeps until a picture is due.

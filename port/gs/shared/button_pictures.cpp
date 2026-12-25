@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <deque>
 #include <functional>
 #include <optional>
 
@@ -320,20 +321,56 @@ void draw_round_button(const data::Button &button, const Cell &cell, const CellT
 // The keyboard's: a key as the PC versions of the late 2000s drew them, seen a little from above: a black cap, its
 // top face raised and lit from above, its sides falling away darker (the front's the deepest), a dark rim and a soft
 // shadow under it, the key's label printed light on the top face. All of it in the cell's texels.
-// A key drawn into the finer picture with its corner at the texel (x0, y0) of the picture (cell gives the
-// alpha: the key opaque as the button's body was, its shadow part way, the picture's background beyond)
-void draw_key_at(const Cell &cell, uint32_t x0, uint32_t y0, const KeyDrawing &key, std::span<uint32_t> fine,
-                 uint32_t fine_width) {
-    const uint32_t across = uint32_t(std::ceil(key.width_u() * key_unit)) * k;
-    const float step = 1.0f / k;
-    each_row_apart(data::cell * k, [&](uint32_t fy) {
-        for (uint32_t fx = 0; fx < across; fx++) {
-            double share = 0;
-            uint32_t out = key.texel(float(fx) * step, float(fy) * step, step, step, share);
-            out |= byte(cell.background + (double(cell.opaque) - cell.background) * share) << 24;
-            fine[size_t(y0 * k + fy) * fine_width + x0 * k + fx] = out;
+// A key drawn once, for every place of the picture that shows it: its colours (no alpha) and how much of each finer
+// texel it and its shadow cover
+struct DrawnKey {
+    std::string name;
+    float width_u;
+    uint32_t across;
+    std::vector<uint32_t> colours;
+    std::vector<double> shares;
+
+    DrawnKey(const std::string &key, float wide_u)
+        : name(key), width_u(wide_u), across(uint32_t(std::ceil(wide_u * key_unit)) * k),
+          colours(size_t(across) * data::cell * k), shares(colours.size()) {
+        const KeyDrawing drawing(key, wide_u);
+        const float step = 1.0f / k;
+        each_row_apart(data::cell * k, [&](uint32_t fy) {
+            for (uint32_t fx = 0; fx < across; fx++) {
+                const size_t at = size_t(fy) * across + fx;
+                colours[at] = drawing.texel(float(fx) * step, float(fy) * step, step, step, shares[at]);
+            }
+        });
+    }
+};
+
+// The keys of one picture, each drawn when it is first asked for
+class DrawnKeys {
+public:
+    const DrawnKey &key(const std::string &name, float width_u) {
+        for (const DrawnKey &d : drawn_) {
+            if (d.name == name && d.width_u == width_u) {
+                return d;
+            }
         }
-    });
+        return drawn_.emplace_back(name, width_u);
+    }
+
+private:
+    std::deque<DrawnKey> drawn_; // (a deque: the keys given out stay where they are)
+};
+
+// A key put into the finer picture with its corner at the texel (x0, y0) of the picture (cell gives the
+// alpha: the key opaque as the button's body was, its shadow part way, the picture's background beyond)
+void put_key_at(const Cell &cell, uint32_t x0, uint32_t y0, const DrawnKey &key, std::span<uint32_t> fine,
+                uint32_t fine_width) {
+    for (uint32_t fy = 0; fy < data::cell * k; fy++) {
+        for (uint32_t fx = 0; fx < key.across; fx++) {
+            const size_t at = size_t(fy) * key.across + fx;
+            const uint32_t alpha = byte(cell.background + (double(cell.opaque) - cell.background) * key.shares[at]);
+            fine[size_t(y0 * k + fy) * fine_width + x0 * k + fx] = key.colours[at] | alpha << 24;
+        }
+    }
 }
 
 // Where on the hints' sheet each face button's wide key is drawn (FaceButton's order): a row the sheet leaves bare
@@ -397,6 +434,7 @@ struct Redraw {
     const CellTerms &shared;
     const ButtonLooks &looks;
     std::span<const data::Button> picture_buttons; // (all of the picture's)
+    DrawnKeys &keys;                               // (... and the keys drawn for it so far)
     std::span<uint32_t> fine;
     uint32_t fine_width;
 };
@@ -450,7 +488,7 @@ void draw_xbox(const Redraw &r) {
 }
 
 void draw_keyboard(const Redraw &r) {
-    draw_key_at(r.cell, r.cell.x0, r.cell.y0, KeyDrawing(r.looks.keys[size_t(r.face)], 1.0f), r.fine, r.fine_width);
+    put_key_at(r.cell, r.cell.x0, r.cell.y0, r.keys.key(r.looks.keys[size_t(r.face)], 1.0f), r.fine, r.fine_width);
 }
 
 struct Style {
@@ -604,6 +642,7 @@ bool draw_listed_buttons(size_t picture, std::span<const uint32_t> colours, uint
         return false;
     }
     static const CellTerms shared = cell_terms(); // (the same for every picture)
+    DrawnKeys keys;
     const bool on_hints = std::string_view(p.name) == hints_picture;
     for (uint32_t b = 0; b < p.button_count; b++) {
         const data::Button &button = data::buttons[p.first_button + b];
@@ -613,14 +652,14 @@ bool draw_listed_buttons(size_t picture, std::span<const uint32_t> colours, uint
         }
         const Cell cell = cell_at(colours, width, button.cell_x, button.cell_y);
         style->draw({button, *face, cell, shared, looks,
-                     std::span<const data::Button>(&data::buttons[p.first_button], p.button_count), fine, width * k});
+                     std::span<const data::Button>(&data::buttons[p.first_button], p.button_count), keys, fine, width * k});
         // (the hints' wider keys, at their width where hint_parts shows them)
         if (on_hints && looks.style == ButtonStyle::keyboard) {
             const std::string &key = looks.keys[size_t(*face)];
             const float width_u = std::min(key_width_u(key), hint_key_most_u);
             if (width_u > 1.0f) {
-                draw_key_at(cell, hint_key_first + hint_key_step * uint32_t(*face), hint_key_row,
-                            KeyDrawing(key, width_u), fine, width * k);
+                put_key_at(cell, hint_key_first + hint_key_step * uint32_t(*face), hint_key_row,
+                           keys.key(key, width_u), fine, width * k);
             }
         }
     }
