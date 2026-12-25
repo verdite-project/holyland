@@ -253,6 +253,9 @@ Vu1Record vu1_record_000(const RdDraw &d, const RdCamera &cam) {
     if (d.flags & RD_DRAW_FAR_Z) {
         k.info[3] |= VU1_FAR;
     }
+    if (d.flags & RD_DRAW_WHOLE) {
+        k.info[3] |= VU1_WHOLE;
+    }
     return k;
 }
 

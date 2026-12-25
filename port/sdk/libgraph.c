@@ -45,13 +45,6 @@ static uint32_t dma_address(const void *packet, void *bounce, size_t bounce_size
     return word;
 }
 
-/* (the channels the game started before are queued first, port/platform/dmac.c) */
-static void start_channel(EeChcr *chcr, int value) {
-    port_dmac_wake();
-    *chcr = value;
-    port_dmac_wake();
-}
-
 /* CSR = FINISH: the write clears the flag */
 static void clear_finish(void) {
     __atomic_fetch_and(GS_CSR, ~(uint64_t)GS_CSR_FINISH, __ATOMIC_RELAXED);
@@ -59,7 +52,7 @@ static void clear_finish(void) {
 
 /* Sony's waits give up after 0x1000000 polls; on the PC the controller always finishes */
 static void wait_channel(int channel) {
-    port_dmac_wait(channel);
+    port_dma_wait(channel);
 }
 
 /* The kernel's SetGsCrt: the video mode in SMODE1 and SMODE2. */
@@ -311,7 +304,7 @@ int sceGsPutDrawEnv(void *pkt) {
     memcpy(put_draw_env_copy, pkt, bytes);
     *D2_QWC = qwc + 1;
     *D2_MADR = (int)dma_address(put_draw_env_copy, NULL, 0, bytes);
-    start_channel(D2_CHCR, 0x101);
+    port_dma_start(2, 0x101);
     return 0;
 }
 
@@ -432,11 +425,10 @@ int sceGsSyncPath(int mode, unsigned short timeout) {
 
     (void)timeout;
     if (mode == 0) {
-        port_dmac_wait(1);
-        port_dmac_wait(2);
+        port_dma_wait(1);
+        port_dma_wait(2);
         return 0;
     }
-    port_dmac_wake();
     r = 0;
     if (*D1_CHCR & CHCR_STR) {
         r |= 1;
@@ -535,13 +527,13 @@ int sceGsExecLoadImage(void *pkt, void *img) {
     wait_channel(2);
     *D2_QWC = 6;
     *D2_MADR = (int)dma_address(pkt, load_image_copy, sizeof(load_image_copy), 0x60);
-    start_channel(D2_CHCR, 0x101);
+    port_dma_start(2, 0x101);
     wait_channel(2);
     qwc = (int)(*(int64_t *)((char *)pkt + 0x50) & 0x7FFF);
     *D2_QWC = qwc;
     /* (Vram_Clear's image is on the stack) */
     *D2_MADR = (int)dma_address(img, image_copy, sizeof(image_copy), (size_t)qwc * 16);
-    start_channel(D2_CHCR, 0x101);
+    port_dma_start(2, 0x101);
     return 0;
 }
 
@@ -663,7 +655,7 @@ int sceGsExecStoreImage(void *pkt, void *img) {
     clear_finish();
     *D1_QWC = 7;
     *D1_MADR = (int)dma_address(pkt, store_image_copy, sizeof(store_image_copy), 0x70);
-    start_channel(D1_CHCR, 0x101);
+    port_dma_start(1, 0x101);
     wait_channel(1);
     /* the packet's FINISH has been through the GS */
     while (!(*GS_CSR & GS_CSR_FINISH)) {
@@ -683,7 +675,7 @@ int sceGsExecStoreImage(void *pkt, void *img) {
             *D1_MADR = (int)dma_address(image_copy, NULL, 0, 0);
         }
         *D1_QWC = n8;
-        start_channel(D1_CHCR, 0x100);
+        port_dma_start(1, 0x100);
         wait_channel(1);
         if (!ee_word_try(img, &word)) {
             memcpy(img, image_copy, (size_t)n8 * 16);

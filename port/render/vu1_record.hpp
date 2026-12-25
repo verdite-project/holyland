@@ -50,6 +50,7 @@ enum : int32_t {
     VU1_MOVE_EYE = 0x8,    // (with VU1_MOVE_MODEL) the matrices are the eye's (the arm): not moved by the camera
     VU1_WAVE = 0x10,       // the wave UVs on the GPU (RD_DRAW_WAVE_UVS): S and T moved by their wave's offsets
     VU1_FAR = 0x20,        // at the far plane (RD_DRAW_FAR_Z: the modern sky): Z 0
+    VU1_WHOLE = 0x40,      // what VU1 leaves out drawn whole in the frame too (RD_DRAW_WHOLE)
 };
 
 // The draw's record for program 0x000: VU1's set-up of the vertex matrix, the light directions and the point lights;

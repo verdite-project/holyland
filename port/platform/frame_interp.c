@@ -244,57 +244,45 @@ int port_interp_schedule(uint64_t vblank, double *phases, int max) {
 }
 
 /* ---- The GIF packets of the last vblank --------------------------------------------------------
-   Each as a record: its path (bits 0-7), 1 << 8 when VU1's 3D programs sent it, its size, and for
-   those the run that sent it (port_vif1_run_serial) and what that run's batch was (port_vif1_run_key). */
-typedef struct {
-    uint32_t what;
-    uint32_t bytes;
-    uint32_t serial;
-    uint32_t program;  /* RECORD_EFFECTS: sent by VU1 program 0x700 */
-    uint64_t key;
-} Record;
+   Each a KeptPacket; what: RECORD_3D when VU1's 3D programs sent it, and for those the run that sent it
+   (serial: port_vif1_run_serial) and what that run's batch was (key: port_vif1_run_key); program: RECORD_EFFECTS,
+   RECORD_SHADOW. */
 #define RECORD_3D 0x100
-#define RECORD_EFFECTS 1
+#define RECORD_EFFECTS 1 /* sent by VU1 program 0x700 */
 #define RECORD_SHADOW 2 /* sent by VU1 program 0x5A0 (the shadows: Entity_DrawPoolModels) */
 
-static uint8_t *kept;
-static size_t kept_size, kept_room;
+static KeptPackets kept;
 static int kept_whole; /* the paths were between packets when keeping began */
 
 void port_interp_reset(int whole) {
-    kept_size = 0;
+    kept_packets_clear(&kept);
     kept_whole = whole;
 }
 
 void port_interp_keep(int path, const void *data, size_t bytes) {
-    Record r;
+    KeptPacket packet = {.path = (uint32_t)path, .bytes = (uint32_t)bytes};
 
     if (!kept_whole) {
         return;
     }
-    if (kept_size + sizeof(r) + bytes > kept_room) {
-        size_t room = (kept_size + sizeof(r) + bytes) * 2;
-        uint8_t *grown = realloc(kept, room);
-
-        if (grown == NULL) {
-            kept_whole = 0;
-            return;
-        }
-        kept = grown;
-        kept_room = room;
-    }
-    r.what = (uint32_t)path;
     if (path == 1 && !(port_vu1_run_pc >= 0x276 && port_vu1_run_pc < 0x280)) {
-        r.what |= RECORD_3D; /* not program 0x276, which passes the game's own GIF packets on */
+        packet.what = RECORD_3D; /* not program 0x276, which passes the game's own GIF packets on */
     }
-    r.bytes = (uint32_t)bytes;
-    r.serial = port_vif1_run_serial;
-    r.program = path == 1 && port_vu1_run_pc >= 0x700 && port_vu1_run_pc < 0x7D2 ? RECORD_EFFECTS : 0;
-    r.program |= path == 1 && port_vu1_run_pc >= 0x5A0 && port_vu1_run_pc < 0x642 ? RECORD_SHADOW : 0;
-    r.key = port_vif1_run_key;
-    memcpy(kept + kept_size, &r, sizeof(r));
-    memcpy(kept + kept_size + sizeof(r), data, bytes);
-    kept_size += sizeof(r) + bytes;
+    packet.serial = port_vif1_run_serial;
+    packet.program = path == 1 && port_vu1_run_pc >= 0x700 && port_vu1_run_pc < 0x7D2 ? RECORD_EFFECTS : 0;
+    packet.program |= path == 1 && port_vu1_run_pc >= 0x5A0 && port_vu1_run_pc < 0x642 ? RECORD_SHADOW : 0;
+    packet.key = port_vif1_run_key;
+    kept_whole = kept_packets_add(&kept, &packet, data);
+}
+
+void port_interp_keep_image(int path, const PortHeldImage *image) {
+    KeptPacket packet = {.path = (uint32_t)path, .image = *image};
+
+    if (kept_whole) {
+        kept_whole = kept_packets_add_image(&kept, &packet);
+    } else {
+        image->let_go(image->hold);
+    }
 }
 
 /* ---- Cameras ------------------------------------------------------------------------------------ */
@@ -2495,8 +2483,8 @@ static void gpu_mesh_vertex(Walk *w, GifWalk *p, const uint8_t *q, int xyzf, con
 
 /* One record: in REPLAY, data is the copy to send, and is changed (uploads left out are taken out of
    it). Returns the bytes left. */
-static size_t walk_record(Walk *w, const Record *r, uint8_t *data) {
-    int path = (int)(r->what & 0xFF), is_3d = (r->what & RECORD_3D) != 0;
+static size_t walk_record(Walk *w, const KeptPacket *r, uint8_t *data) {
+    int path = (int)r->path, is_3d = (r->what & RECORD_3D) != 0;
 
     w->effects = (r->program & RECORD_EFFECTS) != 0;
     GifWalk *p = &w->paths[path];
@@ -2767,8 +2755,7 @@ static size_t walk_record(Walk *w, const Record *r, uint8_t *data) {
    at 2k + 1 from its start; a picture at phase f of the vblank shows the time (age + f) / 2 of the way
    from the frame shown to the one drawn. */
 typedef struct {
-    uint8_t *data;
-    size_t size;
+    KeptPackets packets; /* (none: no frame pending) */
     int age;          /* vblanks since it was kept */
     int cut;          /* the cameras are a cut apart: no pictures between */
     Walk scan;        /* what the walk found in it */
@@ -2796,8 +2783,7 @@ static Flat *flat_new = &flat_pool[0], *flat_last = &flat_pool[1], *flat_before 
 static Uploads uploads_new_frame;
 static Uploads *uploads_new = &uploads_new_frame;
 
-static Pending pending; /* a frame drawn and not yet shown (size 0: none) */
-static size_t pending_room;
+static Pending pending; /* a frame drawn and not yet shown (no packets: none) */
 static Camera last_camera; /* the camera of the last frame drawn */
 static MouseTurn last_mouse_spent; /* and the mouse turn it had spent */
 static int last_camera_set;
@@ -2811,7 +2797,7 @@ static uint64_t stat_sent;  /* the bytes they sent */
 void port_interp_forget(void) {
     last_camera_set = 0;
     objects_last_set = objects_before_set = 0;
-    pending.size = 0;
+    kept_packets_clear(&pending.packets);
     pending.have_before = 0;
     port_interp_reset(0);
 }
@@ -2829,7 +2815,9 @@ static int interp_still(void) {
     return still;
 }
 
-static void walk_all(Walk *w, uint8_t *data, size_t size, int mode, Objects *objects, Flat *flat, Uploads *uploads) {
+static void walk_all(Walk *w, const KeptPackets *packets, int mode, Objects *objects, Flat *flat, Uploads *uploads) {
+    const KeptPacket *r;
+    uint8_t *data;
     size_t at;
 
     memset(w, 0, sizeof(*w));
@@ -2849,12 +2837,12 @@ static void walk_all(Walk *w, uint8_t *data, size_t size, int mode, Objects *obj
     if (uploads != NULL) {
         uploads_reset(uploads);
     }
-    for (at = 0; at < size;) {
-        Record r;
-
-        memcpy(&r, data + at, sizeof(r));
-        walk_record(w, &r, data + at + sizeof(r));
-        at += sizeof(r) + r.bytes;
+    for (at = 0; (r = kept_packets_next(packets, &at, &data)) != NULL;) {
+        if (data == NULL) {
+            w->paths[r->path].left -= r->bytes / 16; /* (an upload's data, behind its tag in the packet before) */
+        } else {
+            walk_record(w, r, data);
+        }
     }
     if (objects != NULL) {
         objects_finish(objects);
@@ -2869,6 +2857,8 @@ static void replay_pending(const Camera *between, double t, int exact, void (*se
     const Walk *scan = &pending.scan;
     uint64_t fix[2 * 9];
     uint64_t start = port_options.stats ? port_ticks() : 0;
+    const KeptPacket *r;
+    uint8_t *data;
     size_t at;
     int n = 0, i;
 
@@ -2920,40 +2910,36 @@ static void replay_pending(const Camera *between, double t, int exact, void (*se
         w.eye_move[i] = scan->camera.eye[i] - pending.before.eye[i];
     }
     move_between(&scan->camera, &w.mid, &w.move);
-    for (at = 0; at < pending.size;) {
-        Record r;
-
-        memcpy(&r, pending.data + at, sizeof(r));
+    for (at = 0; (r = kept_packets_next(&pending.packets, &at, &data)) != NULL;) {
         {
             /* a record that is all an upload's data: sent as it is, or left out when the PC renderer has
                the upload (no copy, no walk) */
-            GifWalk *pw = &w.paths[r.what & 0xFF];
-            size_t qwords = r.bytes / 16;
+            GifWalk *pw = &w.paths[r->path];
+            size_t qwords = r->bytes / 16;
 
-            if (pw->flg == 2 && pw->left >= qwords && qwords > 0 && !(r.what & RECORD_3D)) {
+            if (pw->flg == 2 && pw->left >= qwords && qwords > 0 && !(r->what & RECORD_3D)) {
                 pw->left -= (uint32_t)qwords;
                 if (!pw->dropping) {
-                    send((int)(r.what & 0xFF), pending.data + at + sizeof(r), r.bytes);
-                    stat_sent += r.bytes;
+                    send((int)r->path, data != NULL ? data : r->image.bytes, r->bytes);
+                    stat_sent += r->bytes;
                 }
-                at += sizeof(r) + r.bytes;
                 continue;
             }
         }
-        if (copy_room < r.bytes) {
+        if (copy_room < r->bytes) {
             free(copy);
-            copy_room = r.bytes * 2;
+            copy_room = (size_t)r->bytes * 2;
             copy = malloc(copy_room);
             if (copy == NULL) {
                 PORT_FATAL("out of memory");
             }
         }
-        memcpy(copy, pending.data + at + sizeof(r), r.bytes);
+        memcpy(copy, data, r->bytes);
         {
             size_t bytes;
 
             w.record_reads_prev = 0;
-            bytes = walk_record(&w, &r, copy);
+            bytes = walk_record(&w, r, copy);
             if (bytes != 0) {
                 /* a record that reads the frame shown before (Game_BlendPreviousFrame's packet is one of
                    its own): between marks that have the PC renderer read its copy (take_snapshot) */
@@ -2963,7 +2949,7 @@ static void replay_pending(const Camera *between, double t, int exact, void (*se
                 if (w.record_reads_prev) {
                     send(3, mark, sizeof(mark));
                 }
-                send((int)(r.what & 0xFF), copy, bytes);
+                send((int)r->path, copy, bytes);
                 stat_sent += bytes;
                 if (w.record_reads_prev) {
                     mark[2] = (uint64_t)0xF5 << 32;
@@ -2971,7 +2957,6 @@ static void replay_pending(const Camera *between, double t, int exact, void (*se
                 }
             }
         }
-        at += sizeof(r) + r.bytes;
     }
     /* the registers the replay changed, back to what the game left in them (by PATH3: every path is
        between packets) */
@@ -3022,18 +3007,18 @@ void port_interp_vsync(const uint64_t *privileged) {
     uint64_t dispfb = (privileged[0] & 2) ? privileged[0x90 / 8] : privileged[0x70 / 8];
     uint32_t shown = (uint32_t)(dispfb & 0x1FF);
 
-    if (pending.size != 0) {
+    if (pending.packets.size != 0) {
         /* the vblank after the one that kept it: nothing sent since, the same buffer shown */
-        if (pending.age == 0 && kept_size == 0 && kept_whole && shown == pending.shown) {
+        if (pending.age == 0 && kept.size == 0 && kept_whole && shown == pending.shown) {
             pending.age = 1;
         } else {
-            pending.size = 0;
+            kept_packets_clear(&pending.packets);
         }
     }
-    if (!kept_whole || kept_size == 0) {
+    if (!kept_whole || kept.size == 0) {
         return;
     }
-    walk_all(&w, kept, kept_size, SCAN, objects_new, flat_new, uploads_new);
+    walk_all(&w, &kept, SCAN, objects_new, flat_new, uploads_new);
     if (!w.world_seen) {
         return;
     }
@@ -3055,16 +3040,12 @@ void port_interp_vsync(const uint64_t *privileged) {
     }
     if (w.draw_fbp != 0xFFFFFFFFu && w.draw_fbp != shown && w.screen.sx != 0 && w.screen.sy != 0) {
         /* kept for the pictures between: the buffers swap, so the packets' becomes the pending one's */
-        uint8_t *data = pending.data;
-        size_t room = pending_room;
+        KeptPackets last = pending.packets;
 
-        pending.data = kept;
-        pending_room = kept_room;
-        pending.size = kept_size;
+        pending.packets = kept;
         pending.age = 0;
-        kept = data;
-        kept_room = room;
-        kept_size = 0;
+        kept = last;
+        kept_packets_clear(&kept);
         pending.scan = w;
         pending.shown = shown;
         pending.before = last_camera;
@@ -3103,7 +3084,7 @@ void port_interp_vsync(const uint64_t *privileged) {
 }
 
 int port_interp_active(void) {
-    return pending.size != 0 && pending.have_before && !pending.cut;
+    return pending.packets.size != 0 && pending.have_before && !pending.cut;
 }
 
 /* The pictures between on the GPU ("On the GPU"): with the PC renderer alone (it asks for the uploads
@@ -3218,14 +3199,12 @@ static int gpu_frame(const Camera *between, double t, void (*send)(int path, con
     f->runs = o != NULL ? (uint32_t)o->nruns : 0;
     {
         /* (for a renderer that makes the stream's walk from the frame's own: replay_pending's choices) */
+        const KeptPacket *packet;
+        uint8_t *data;
         size_t at;
 
-        for (at = 0; at < pending.size;) {
-            Record r;
-
-            memcpy(&r, pending.data + at, sizeof(r));
-            f->packet_bytes += r.bytes;
-            at += sizeof(r) + r.bytes;
+        for (at = 0; (packet = kept_packets_next(&pending.packets, &at, &data)) != NULL;) {
+            f->packet_bytes += packet->bytes;
         }
         f->draw_fbp = pending.scan.draw_fbp;
         f->shown_fbp = pending.shown;
@@ -3585,7 +3564,7 @@ int port_interp_picture(uint64_t vblank, double phase, void (*send)(int path, co
    read them.) Also after a frame with a COPY_RESTORE copy (the map change's last frame): the uploads go
    again in their order, then the copy, from the game's frame. */
 void port_interp_end_vblank(void (*send)(int path, const void *data, size_t bytes)) {
-    if (pending.size != 0 && pending.age == 1 && pending.dirty && !(pending.gpu > 0 && port_gs_between_leaves_memory())) {
+    if (pending.packets.size != 0 && pending.age == 1 && pending.dirty && !(pending.gpu > 0 && port_gs_between_leaves_memory())) {
         replay_pending(&pending.scan.camera, 1.0, 1, send, 0);
         pending.dirty = 0;
     }

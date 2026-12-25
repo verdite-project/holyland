@@ -51,6 +51,18 @@ extern "C" {
    the next call. */
 const void *pcr_known_uploads_rewrite(const void *feed, size_t bytes, uint32_t ee_address, const PcrImageRun *runs,
                                       size_t run_count, size_t *out_bytes);
+/* An IMAGE tag the last rewrite named: its qword in the feed as given, its data's qwords, and the block's bytes (the
+   same as the data's) */
+typedef struct PcrNamedImage {
+    uint32_t tag_qword;
+    uint32_t qwords;
+    const uint8_t *bytes;
+} PcrNamedImage;
+/* (kf4-dma) Those of the last pcr_known_uploads_rewrite, in order; valid until the next */
+const PcrNamedImage *pcr_known_uploads_named(size_t *count);
+/* (kf4-dma) The index-th's bytes kept as they are, whatever happens to the block, until let go of (any thread) */
+void *pcr_known_uploads_hold(size_t index);
+void pcr_known_uploads_let_go(void *hold);
 /* The counts (KnownUploads::counts) as a line, for --stats */
 void pcr_known_uploads_print(FILE *out);
 
@@ -110,6 +122,9 @@ public:
                                      std::span<const PcrImageRun> runs);
 
     const KnownUploadsCounts &counts() const { return counts_; }
+    // The IMAGE tags the last rewrite named, in order, and the index-th's block
+    std::span<const PcrNamedImage> named() const { return named_; }
+    KnownBlocks::Bytes named_bytes(size_t index) const { return named_blocks_[index]; }
 
 private:
     struct Block {
@@ -118,7 +133,7 @@ private:
         uint64_t last_named = 0;
     };
     // The block for data at address: found again, or added (the old one at address let go)
-    uint32_t name(uint64_t key, std::span<const uint8_t> data);
+    const Block &name(uint64_t key, std::span<const uint8_t> data);
     void let_go_past_cap(uint64_t keep_key);
 
     KnownBlocks &blocks_;
@@ -127,6 +142,8 @@ private:
     std::unordered_map<uint64_t, Block> by_place_; // (key: the EE address << 32 | the qwords)
     std::vector<uint32_t> forgets_;                // (let go, not yet written into the feed)
     std::vector<uint8_t> out_;
+    std::vector<PcrNamedImage> named_;
+    std::vector<KnownBlocks::Bytes> named_blocks_; // (theirs)
     uint32_t next_id_ = 1;
     uint64_t serial_ = 0;
     KnownUploadsCounts counts_;

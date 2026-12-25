@@ -319,8 +319,11 @@ public:
         const Fuse pair = fuse_; // (the first pass before, for its sphere pass)
         fuse_.valid = false;
         counts_.native_batches++;
+        const DrawState state = state_of(file, prim);
+        size_t draws = scene_.draws.size(), materials = scene_.materials.size();
+        const bool repeated = !(sphere_of_first && fuse_on_) && draw_repeated(state, nb);
         Batch b;
-        b.state = state_of(file, prim);
+        b.state = state;
         b.native = true;
         b.native_alpha_is_one = nb.alpha_is_one;
         b.nb = nb;
@@ -329,7 +332,7 @@ public:
         b.x1 = int32_t(bits(b.state.scissor, 16, 11));
         b.y0 = int32_t(bits(b.state.scissor, 32, 11));
         b.y1 = int32_t(bits(b.state.scissor, 48, 11));
-        if (bits(b.state.prim, 4, 1)) {
+        if (!repeated && bits(b.state.prim, 4, 1)) {
             // (a native batch's texture read whole; the same state as the batch before, with nothing between that
             // changed what the store answers, the same texture. A target's copy too, while nothing is drawn over its
             // pages (drawn_over) and no op writes another image (add_op): as the canvas copies once for the batches it
@@ -346,8 +349,9 @@ public:
         if (sphere_of_first && fuse_on_ && fuse_280(b)) {
             return;
         }
-        size_t draws = scene_.draws.size(), materials = scene_.materials.size();
-        build_draw(b);
+        if (!repeated) {
+            build_draw(b);
+        }
         if (sphere_of_first && group_on_ && !fuse_on_) {
             mark_pair(pair, b);
         }
@@ -2055,12 +2059,13 @@ public:
         fprintf(stderr,
                 "[stats] scene renderer: %llu scenes drawn; %llu passes, %llu draws (%llu native, %llu GIF, %llu clears in a "
                 "pass), %llu ops, %llu load-op clears; %llu primitives, %llu native batches (%llu joined to the draw "
-                "before, %llu more with its material, %llu draws with their state set)\n",
+                "before, %llu more with its material, %llu of both with nothing worked out again; %llu draws with their state set)\n",
                 (unsigned long long)counts_.scenes, (unsigned long long)d.passes, (unsigned long long)d.draws,
                 (unsigned long long)d.native_draws, (unsigned long long)d.gif_draws, (unsigned long long)d.clears,
                 (unsigned long long)d.ops, (unsigned long long)counts_.load_clears,
                 (unsigned long long)counts_.primitives, (unsigned long long)counts_.native_batches,
                 (unsigned long long)counts_.native_joined, (unsigned long long)counts_.native_same_material,
+                (unsigned long long)counts_.native_repeated,
                 (unsigned long long)d.state_set);
         auto per = [&](uint64_t n) { return d.scenes ? double(n) / double(d.scenes) : 0.0; };
         fprintf(stderr,
@@ -5199,7 +5204,84 @@ private:
         }
     }
 
+    // A native batch with the state of the one before it, nothing between them: what build_draw would make of it is the
+    // last draw's material in the last draw's pass over the pages already marked as drawn, so its triangles are added
+    // to that and nothing is worked out again. false: not one, nothing done. (Most of a frame's: a model's strips.)
+    bool draw_repeated(const DrawState &state, const NativeBatch &nb) {
+        const Repeat &r = repeat_;
+        if (!r.valid || !pass_.open || pass_.index != r.pass || scene_.draws.size() != r.draws ||
+            scene_.steps.size() != r.steps || store_events_ != r.events || nb.program != r.program ||
+            nb.alpha_is_one != r.alpha_is_one || !(state == r.state)) {
+            return false;
+        }
+        const bool textured = bits(state.prim, 4, 1) != 0;
+        if (textured && !(last_native_.valid && last_native_.state == state && last_native_.events == store_events_)) {
+            return false; // (its texture drawn over: bound again)
+        }
+        Draw &last = scene_.draws.back();
+        if (last.material != r.material || last.arena.get() != nb.arena.get() ||
+            last.records.get() != nb.records.get() || last.triangles.get() != nb.triangles.get() ||
+            (last_scanout_.valid && last_scanout_.image.get() == r.colour) ||
+            std::any_of(pending_.begin(), pending_.end(), [&](const PendingClear &c) {
+                return c.image.get() == r.colour || c.image.get() == r.depth;
+            })) {
+            return false;
+        }
+        counts_.textures_reused += textured ? 1 : 0;
+        counts_.native_repeated++;
+        if (!lengthen(last, nb)) {
+            Draw d;
+            d.viewport = last.viewport;
+            d.scissor = last.scissor;
+            d.material = last.material;
+            name_native(d, nb);
+            add_draw(std::move(d));
+            repeat_.draws++;
+        }
+        return true;
+    }
+
+    static void name_native(Draw &d, const NativeBatch &nb) {
+        d.native = true;
+        d.native_program = nb.program;
+        d.arena = nb.arena;
+        d.records = nb.records;
+        d.triangles = nb.triangles;
+        d.first_triangle = nb.first_triangle;
+        d.triangle_count = nb.triangle_count;
+        d.native_first_vertex = nb.first_vertex;
+        d.native_vertex_count = nb.vertex_count;
+        d.instance = nb.instance;
+        d.picture_instance = nb.picture_instance;
+        d.kind = nb.kind;
+        memcpy(d.id, nb.id, sizeof(d.id));
+    }
+
+    // The last draw made longer by a batch of its material whose triangles go on from its own in the same record (and
+    // the vertices its corners are of go on from the last's, or are among them: one range to place). false: they do not
+    bool lengthen(Draw &last, const NativeBatch &nb) {
+        const uint32_t slots = nb.program == NativeProgram::vu1_280 ? 2 : 1;
+        const uint32_t last_end = last.native_first_vertex + slots * last.native_vertex_count;
+        const uint32_t end = nb.first_vertex + slots * nb.vertex_count;
+        const bool longer = last.instance == nb.instance && nb.first_vertex >= last.native_first_vertex &&
+                            nb.first_vertex <= last_end && last.first_triangle + last.triangle_count == nb.first_triangle;
+        counts_.native_joined += longer ? 1 : 0;
+        counts_.native_same_material += longer ? 0 : 1;
+        if (longer) {
+            last.triangle_count += nb.triangle_count;
+            last.native_vertex_count = (std::max(last_end, end) - last.native_first_vertex) / slots;
+        }
+        return longer;
+    }
+
+    // (build_draw, a native batch drawn into colour and depth) What the next batch is compared with
+    void may_repeat(const Batch &b, const Image *colour, const Image *depth) {
+        repeat_ = {true, b.state, store_events_, b.nb.program, b.nb.alpha_is_one, colour, depth, pass_.index,
+                   scene_.draws.size(), scene_.steps.size(), scene_.draws.back().material};
+    }
+
     void build_draw(Batch &b) {
+        repeat_.valid = false;
         const DrawState &s = b.state;
         uint32_t fbp = bits(s.frame, 0, 9), fbw = bits(s.frame, 16, 6), fpsm = bits(s.frame, 24, 6);
         uint64_t scissor = s.scissor;
@@ -5433,19 +5515,7 @@ private:
         d.viewport = vp;
         d.scissor = scissor_px;
         if (b.native) {
-            d.native = true;
-            d.native_program = b.nb.program;
-            d.arena = b.nb.arena;
-            d.records = b.nb.records;
-            d.triangles = b.nb.triangles;
-            d.first_triangle = b.nb.first_triangle;
-            d.triangle_count = b.nb.triangle_count;
-            d.native_first_vertex = b.nb.first_vertex;
-            d.native_vertex_count = b.nb.vertex_count;
-            d.instance = b.nb.instance;
-            d.picture_instance = b.nb.picture_instance;
-            d.kind = b.nb.kind;
-            memcpy(d.id, b.nb.id, sizeof(d.id));
+            name_native(d, b.nb);
         }
         // a clear drawn as a rectangle: held back (pend_clear) until what it cleared is used
         VkClearRect clear_rect;
@@ -5536,22 +5606,10 @@ private:
         if (last && same_material(scene_.materials[last->material], m)) {
             d.material = last->material;
             const Material &mm = scene_.materials[d.material];
-            // (and the vertices its corners are of go on from the last's, or are among them: one range to place)
-            const uint32_t slots = d.native_program == pcr::NativeProgram::vu1_280 ? 2 : 1;
-            const uint32_t last_end = last->native_first_vertex + slots * last->native_vertex_count;
-            const uint32_t end = d.native_first_vertex + slots * d.native_vertex_count;
-            const bool vertices_on = d.native_first_vertex >= last->native_first_vertex &&
-                                     d.native_first_vertex <= last_end;
-            bool longer = last->instance == d.instance && vertices_on &&
-                          last->first_triangle + last->triangle_count == d.first_triangle &&
-                          (!shadow || last->shadow + last->triangle_count == run_.base + run_.next);
-            counts_.native_joined += longer ? 1 : 0;
-            counts_.native_same_material += longer ? 0 : 1;
-            if (longer) {
-                last->triangle_count += d.triangle_count;
-                last->native_vertex_count = (std::max(last_end, end) - last->native_first_vertex) / slots;
+            const uint32_t count = d.triangle_count;
+            if ((!shadow || last->shadow + last->triangle_count == run_.base + run_.next) && lengthen(*last, b.nb)) {
                 if (shadow) {
-                    run_.next += d.triangle_count;
+                    run_.next += count;
                 }
             } else if (shadow) {
                 add_shadow(*colour, depth, std::move(d));
@@ -5566,6 +5624,9 @@ private:
                 }
             }
             drawn_over(b, box, zte && zwrite);
+            if (!shadow && !m.dest) {
+                may_repeat(b, colour->image.get(), depth ? depth->image.get() : nullptr);
+            }
             return;
         }
         uint32_t material = uint32_t(scene_.materials.size());
@@ -5593,6 +5654,9 @@ private:
             }
         }
         drawn_over(b, box, zte && zwrite);
+        if (b.native && !shadow && !mm.dest) {
+            may_repeat(b, colour->image.get(), depth ? depth->image.get() : nullptr);
+        }
     }
 
     // The open pass's last draw where a native batch into colour and depth (a shadow or not) may follow it with its
@@ -5849,6 +5913,18 @@ private:
         BoundTexture texture;
         std::bitset<512> pages; // (what its texture reads: every level's)
     } last_native_;
+    // (draw_repeated) The native batch just drawn, while nothing else has been: its state and where its draw went
+    struct Repeat {
+        bool valid = false;
+        DrawState state;
+        uint64_t events = 0;
+        NativeProgram program = NativeProgram::vu1_000;
+        bool alpha_is_one = false;
+        const Image *colour = nullptr, *depth = nullptr;
+        uint32_t pass = 0;
+        size_t draws = 0, steps = 0;
+        uint32_t material = 0;
+    } repeat_;
 
     // The pages a draw's texture may read: each level's (TEX0's, MIPTBP1's and MIPTBP2's), as the store reads them
     static std::bitset<512> texture_pages(const DrawState &s) {
@@ -5929,6 +6005,7 @@ private:
                  hold_refused_first = 0;
         uint64_t scenes = 0, bound_pictures = 0, frames_kept = 0, frames_not_kept = 0, pictures_between = 0,
                  pictures_not_drawn = 0, scanouts_unchanged = 0, aheads = 0, ahead_refused = 0, ahead_unshown = 0, pictures_shown = 0, pictures_unshown = 0, pictures_without_layers = 0, stand_ins_made = 0, stand_in_copies = 0, primitives = 0, native_batches = 0, load_clears = 0;
+        uint64_t native_repeated = 0; // (of native_joined and native_same_material: draw_repeated's)
         uint64_t native_joined = 0, native_same_material = 0, target_copies_reused = 0;
         uint32_t shadow_triangles_most = 0; // (a frame's)
         uint64_t date_copies = 0, date_copies_native = 0, first_cleared = 0, alpha_resets = 0, alpha_read_frames = 0,

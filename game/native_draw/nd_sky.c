@@ -120,17 +120,17 @@ static int sky_record(ModelInstance *model, const MapDrawRecord *record, int fir
     int drawn;
 
     if (port_native_sky() != PORT_SKY_MODERN || !eye_position(eye)) {
-        return NativeDraw_Posed(model, RD_KIND_MAP_RECORD, record);
+        return NativeDraw_PosedWithFlags(model, RD_KIND_MAP_RECORD, record, RD_DRAW_WHOLE);
     }
     if (!first_in_file(record) || !first) {
-        return NativeDraw_Posed(model, RD_KIND_MAP_RECORD, record); /* (where other records come first, 000 and 004: the PS2's) */
+        return NativeDraw_PosedWithFlags(model, RD_KIND_MAP_RECORD, record, RD_DRAW_WHOLE); /* (where other records come first, 000 and 004: the PS2's) */
     }
     memcpy(&at_eye, model, sizeof(at_eye));
     ((f32 *)at_eye.model_matrix)[12] = eye[0];
     ((f32 *)at_eye.model_matrix)[13] = eye[1];
     ((f32 *)at_eye.model_matrix)[14] = eye[2];
     queue_test(0x3000D);
-    drawn = NativeDraw_PosedWithFlags(&at_eye, RD_KIND_MAP_RECORD, record, RD_DRAW_FAR_Z);
+    drawn = NativeDraw_PosedWithFlags(&at_eye, RD_KIND_MAP_RECORD, record, RD_DRAW_FAR_Z | RD_DRAW_WHOLE);
     queue_test(0x5000D);
     return drawn;
 }
@@ -149,5 +149,5 @@ int NativeDraw_MapRecord(ModelInstance *model, const MapDrawRecord *record) {
     if (kind == PORT_ND_SKY) {
         return sky_record(model, record, first);
     }
-    return NativeDraw_Posed(model, RD_KIND_MAP_RECORD, record);
+    return NativeDraw_PosedWithFlags(model, RD_KIND_MAP_RECORD, record, RD_DRAW_WHOLE);
 }

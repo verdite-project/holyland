@@ -63,10 +63,14 @@ index 8e32a4a39a2cb79ce7211af882d6e12e70b14f33..2a971d9fa0e2c2fef7e44185d4732ce5
      Vector_Subtract(offset, point, origin);
      return atan2f(offset[1], sqrtf(offset[0] * offset[0] + offset[2] * offset[2]));
 diff --git a/src/game/math/vu0.c b/src/game/math/vu0.c
-index a6feffd7fbb0f42c1de1dabf06beddf3c70243d8..c6903aca2e6046572f678d6cec7a4f885c264958 100644
+index a6feffd7fbb0f42c1de1dabf06beddf3c70243d8..e27b59ade5c69e80f76ff63151d9fd1852ed2a07 100644
 --- a/src/game/math/vu0.c
 +++ b/src/game/math/vu0.c
-@@ -6,502 +6,393 @@
+@@ -3,505 +3,379 @@
+    (vf1-vf4 the projection matrix, vf5-vf7 the light directions, vf8-vf11 the light colours, vf12/vf13 the fog
+    terms). */
+ #include "math/vu0.h"
++#include "port/vu_matrix.h"
  
  /* Copies one 16-byte vector (the same code as libvu0's sceVu0CopyVector). */
  void Vector_Copy(void *dst, void *src) {
@@ -560,22 +564,7 @@ index a6feffd7fbb0f42c1de1dabf06beddf3c70243d8..c6903aca2e6046572f678d6cec7a4f88
 +    Vu_Lqc2(23, (u8 *)src + 0x10);
 +    Vu_Lqc2(24, (u8 *)src + 0x20);
 +    Vu_Lqc2(25, (u8 *)src + 0x30);
-+    Vu_MulA(VU_XYZW, 1, VF(22)[0]);
-+    Vu_MaddA(VU_XYZW, 2, VF(22)[1]);
-+    Vu_MaddA(VU_XYZW, 3, VF(22)[2]);
-+    Vu_Madd(VU_XYZW, 22, 4, VF(22)[3]);
-+    Vu_MulA(VU_XYZW, 1, VF(23)[0]);
-+    Vu_MaddA(VU_XYZW, 2, VF(23)[1]);
-+    Vu_MaddA(VU_XYZW, 3, VF(23)[2]);
-+    Vu_Madd(VU_XYZW, 23, 4, VF(23)[3]);
-+    Vu_MulA(VU_XYZW, 1, VF(24)[0]);
-+    Vu_MaddA(VU_XYZW, 2, VF(24)[1]);
-+    Vu_MaddA(VU_XYZW, 3, VF(24)[2]);
-+    Vu_Madd(VU_XYZW, 24, 4, VF(24)[3]);
-+    Vu_MulA(VU_XYZW, 1, VF(25)[0]);
-+    Vu_MaddA(VU_XYZW, 2, VF(25)[1]);
-+    Vu_MaddA(VU_XYZW, 3, VF(25)[2]);
-+    Vu_Madd(VU_XYZW, 25, 4, VF(25)[3]);
++    vu_matrix_apply_rows(&VF(22), ee_vu0.acc, &VF(1), &VF(22), 4);
 +    Vu_Sqc2((u8 *)dst + 0x0, 22);
 +    Vu_Sqc2((u8 *)dst + 0x10, 23);
 +    Vu_Sqc2((u8 *)dst + 0x20, 24);
@@ -601,10 +590,7 @@ index a6feffd7fbb0f42c1de1dabf06beddf3c70243d8..c6903aca2e6046572f678d6cec7a4f88
 +    Vu_Lqc2(3, (u8 *)matrix + 0x20);
 +    Vu_Lqc2(4, (u8 *)matrix + 0x30);
 +    Vu_Lqc2(16, src);
-+    Vu_MulA(VU_XYZW, 1, VF(16)[0]);
-+    Vu_MaddA(VU_XYZW, 2, VF(16)[1]);
-+    Vu_MaddA(VU_XYZW, 3, VF(16)[2]);
-+    Vu_Madd(VU_XYZW, 16, 4, VF(16)[3]);
++    vu_matrix_apply_rows(&VF(16), ee_vu0.acc, &VF(1), &VF(16), 1);
 +    Vu_Sqc2(dst, 16);
  }
  
@@ -966,10 +952,10 @@ index 8db4d3b35f0afca78ec4cc0751972bd62faf39d9..5eb973285107011da74845e33f1c6e8b
 +
  #endif
 diff --git a/src/game/math/vu0_macro.c b/src/game/math/vu0_macro.c
-index 13e1d348efd476f6eefc4a14098ef531bb7f72b9..8a4fd75352bb84fb40d9838a650eb79b7dcd0b33 100644
+index 13e1d348efd476f6eefc4a14098ef531bb7f72b9..11e2cac346d58043b629b0ce1c4e1171d6d1dd64 100644
 --- a/src/game/math/vu0_macro.c
 +++ b/src/game/math/vu0_macro.c
-@@ -2,206 +2,159 @@
+@@ -2,214 +2,166 @@
     screen, vf5..vf7 and vf8..vf11 for lighting, vf12..vf14 for texture coordinates, vf21.w a scale), and a GIF DMA
     send. Nothing in the game calls any of them. */
  #include "common.h"
@@ -1263,3 +1249,13 @@ index 13e1d348efd476f6eefc4a14098ef531bb7f72b9..8a4fd75352bb84fb40d9838a650eb79b
  }
  
  /* Waits until DMA channel 2 and the GIF are idle, then sends qword_count quadwords from the scratchpad
+    address src_addr to the GIF. */
+ static void Gif_SendFromScratchpad(s32 src_addr, s32 qword_count) {
+-    while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH)) {
+-    }
++    port_dma_wait(2);
+     *D2_QWC = qword_count;
+     *D2_MADR = (src_addr & 0x7FFFFFFF) | 0x80000000;
+-    *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
++    port_dma_start(2, D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN);
+ }

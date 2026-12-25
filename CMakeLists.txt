@@ -196,6 +196,7 @@ add_library(kf4_port STATIC
     port/platform/interp_camera.c
     port/platform/adaptive_sync.c
     port/platform/field_frames.c
+    port/platform/kept_packets.c
     port/platform/video.c
     port/platform/screen_shader.c
     port/platform/refresh_clock.c
@@ -306,7 +307,7 @@ target_include_directories(kf4_port PRIVATE port/gs/shared)
 # native draw's renderer core (port/include/port/render.h): the game's side hands it draws, the PC renderer
 # draws them (docs/port/NATIVE_DRAW.md)
 enable_language(CXX)
-add_library(kf4_render STATIC port/render/render.cpp port/render/vu1_record.cpp port/render/ripple.cpp)
+add_library(kf4_render STATIC port/render/render.cpp port/render/block_hash.cpp port/render/vu1_record.cpp port/render/ripple.cpp)
 # (vu1_record.cpp's fast arithmetic sets MXCSR's rounding and reads its flags: the compiler must neither assume the
 # rounding nor move a float operation across those). gcc has no -ffp-exception-behavior: its -ftrapping-math (on by
 # default, stated here) with -frounding-math is its equivalent; vu1_record_test compares the fast way with the exact one
@@ -361,7 +362,9 @@ target_compile_options(kf4_port PRIVATE $<$<COMPILE_LANGUAGE:C>:${KF4_GAME_FLAGS
 # VU1 rounds toward zero, which it sets with fesetround: the compiler must not fold float maths
 # across that
 set_source_files_properties(port/platform/vu1.c port/platform/vu1_hle.c port/platform/vu1_hle_280.c port/platform/vu1_hle_5a0.c port/platform/vu1_hle_700.c PROPERTIES COMPILE_OPTIONS "-frounding-math;-falign-functions=64;-falign-loops=64")
-set_source_files_properties(port/sdk/libm_ps2.c port/math/libvu0.c PROPERTIES COMPILE_OPTIONS "${KF4_EE_FLOAT_FLAGS}")
+set_source_files_properties(port/sdk/libm_ps2.c PROPERTIES COMPILE_OPTIONS "${KF4_EE_FLOAT_FLAGS}")
+# (and no product and sum made one operation, which arm64's compiler may: each rounds, as the VU's)
+set_source_files_properties(port/math/libvu0.c PROPERTIES COMPILE_OPTIONS "${KF4_EE_FLOAT_FLAGS};-ffp-contract=off")
 # The fibers switch stacks by hand (port/platform/fiber.c), which a shadow stack would refuse
 if(NOT WIN32)
     set_source_files_properties(port/platform/fiber.c PROPERTIES COMPILE_OPTIONS "-fcf-protection=none")
@@ -1167,8 +1170,13 @@ if(KF4_TESTS)
     add_test(NAME adaptive_sync COMMAND adaptive_sync_test)
 endif()
 
+# GIF packets kept to be sent again (port/platform/kept_packets.c)
+add_executable(kept_packets_test tests/kept_packets_test.c port/platform/kept_packets.c)
+target_include_directories(kept_packets_test PRIVATE port/include)
+add_test(NAME kept_packets COMMAND kept_packets_test)
+
 # Whole frames: which vblanks are drawn again for the other field (port/platform/field_frames.c)
-add_executable(field_frames_test tests/field_frames_test.c port/platform/field_frames.c)
+add_executable(field_frames_test tests/field_frames_test.c port/platform/field_frames.c port/platform/kept_packets.c)
 target_include_directories(field_frames_test PRIVATE port/include)
 if(KF4_TESTS)
     add_test(NAME field_frames COMMAND field_frames_test)
@@ -1704,6 +1712,14 @@ if(NOT WIN32)
     target_link_libraries(vu1_test PRIVATE m)
 endif()
 
+# The VU's matrix and vectors four lanes at once (port/include/port/vu_matrix.h) against the exact arithmetic
+add_executable(vu_matrix_test tests/vu_matrix_test.c port/math/libvu0.c)
+target_include_directories(vu_matrix_test PRIVATE port/include)
+target_compile_options(vu_matrix_test PRIVATE -ffp-contract=off)
+if(NOT WIN32)
+    target_link_libraries(vu_matrix_test PRIVATE m)
+endif()
+
 # A native draw's record for program 0x000 (port/render/vu1_record.cpp) against VU1's own set-up (the HLE's)
 add_executable(vu1_record_test tests/vu1_record_test.cpp port/render/vu1_record.cpp port/platform/vu1.c
                port/platform/vu1_hle.c port/platform/vu1_hle_280.c port/platform/vu1_hle_5a0.c port/platform/vu1_hle_700.c
@@ -1716,6 +1732,17 @@ if(NOT WIN32)
     target_link_libraries(vu1_record_test PRIVATE m)
 endif()
 add_test(NAME vu1_record COMMAND vu1_record_test)
+add_test(NAME vu_matrix COMMAND vu_matrix_test)
+
+# The mesh cache's hash of a block's bytes (port/render/block_hash.cpp)
+add_executable(block_hash_test tests/block_hash_test.cpp port/render/block_hash.cpp)
+set_target_properties(block_hash_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT WIN32)
+    target_compile_options(block_hash_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME block_hash COMMAND block_hash_test)
+endif()
 
 # The reflection's rippled water's record and ADC (port/render/ripple.cpp), and the S and T arithmetic of its shader
 # (port/render/shaders/ripple_maths.h), against Wobble_DrawRippledModel's maths as game/native_draw/nd_water.c writes it

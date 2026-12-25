@@ -125,7 +125,7 @@ index 0dd4b5d966eb4393055ee7e0e73918552420ac51..d27d172e6b96059f6d0f6b61c85c044e
          sceGsSetDefStoreImage(store_image, base, 0xA, 1, 0, 0, 0x280, 0x1C0);
          FlushCache(0);
 diff --git a/src/game/debug/text_log.c b/src/game/debug/text_log.c
-index 0b81cd16bca797b1317c3aea99020df9154b52d4..5c46e20ebb53aff32da43aa0391809c3e55a5e2e 100644
+index 0b81cd16bca797b1317c3aea99020df9154b52d4..8ec9d793c70313adae4cdec9f903d2ba626098f6 100644
 --- a/src/game/debug/text_log.c
 +++ b/src/game/debug/text_log.c
 @@ -3,11 +3,11 @@
@@ -155,25 +155,40 @@ index 0b81cd16bca797b1317c3aea99020df9154b52d4..5c46e20ebb53aff32da43aa0391809c3
  void TextLog_PutChar(char character, int pos_x, int pos_y, int pos_z);
  void TextLog_SendGsRegs(void);
  
-@@ -1075,7 +1071,7 @@ void TextLog_LoadFont(int font_base, int palette_base) {
+@@ -1068,14 +1064,12 @@ void TextLog_LoadFont(int font_base, int palette_base) {
+     sceGsSetDefLoadImage(&image, text_log.font_base, text_log.font_buffer_width, 0x14, 0, 0, 0x100, 0x80);
+     FlushCache(0);
+     sceGsExecLoadImage(&image, text_log_font);
+-    while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH)) {
+-    }
++    port_dma_wait(2);
+     sceGsSetDefLoadImage(&image, text_log.palette_base, 1, 0, 0, 0, 8, 2);
+     FlushCache(0);
      sceGsExecLoadImage(&image, text_log_font_palette);
-     while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH)) {
-     }
+-    while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH)) {
+-    }
 -    packet = (u32 *)((u32)font_flush_packet | 0x20000000);
++    port_dma_wait(2);
 +    packet = UNCACHED(font_flush_packet);
      *packet++ = 0x8001;
      *packet++ = 0x10004000;
      *packet++ = 0xE;
-@@ -1087,7 +1083,7 @@ void TextLog_LoadFont(int font_base, int palette_base) {
-     while (*D2_CHCR & D_CHCR_STR) {
-     }
+@@ -1084,11 +1078,10 @@ void TextLog_LoadFont(int font_base, int palette_base) {
+     *packet++ = 0;
+     *packet++ = 3;
+     *packet = 0;
+-    while (*D2_CHCR & D_CHCR_STR) {
+-    }
++    port_dma_wait(2);
      *D2_QWC = 2;
 -    *D2_MADR = (int)font_flush_packet;
+-    *D2_CHCR = D_CHCR_STR;
 +    *D2_MADR = EE_WORD(font_flush_packet);
-     *D2_CHCR = D_CHCR_STR;
++    port_dma_start(2, D_CHCR_STR);
  }
  
-@@ -1151,7 +1147,7 @@ void TextLog_PutChar(char character, int pos_x, int pos_y, int pos_z) {
+ /* Places the text log's window (x, y, width and height in frame pixels, on a screen of the given size whose
+@@ -1151,7 +1144,7 @@ void TextLog_PutChar(char character, int pos_x, int pos_y, int pos_z) {
  void TextLog_SendGsRegs(void) {
      int *packet;
  
@@ -182,13 +197,18 @@ index 0b81cd16bca797b1317c3aea99020df9154b52d4..5c46e20ebb53aff32da43aa0391809c3
      *packet++ = 0x8005;
      *packet++ = 0x10004000;
      *packet++ = 0xE;
-@@ -1180,12 +1176,12 @@ void TextLog_SendGsRegs(void) {
-     while (*D2_CHCR & D_CHCR_STR) {
-     }
+@@ -1177,15 +1170,14 @@ void TextLog_SendGsRegs(void) {
+     packet += 2;
+     *(u64 *)packet = 1;
+     ((u64 *)packet)[1] = 0x1C;
+-    while (*D2_CHCR & D_CHCR_STR) {
+-    }
++    port_dma_wait(2);
      *D2_QWC = 6;
 -    *D2_MADR = (int)gs_regs_packet;
+-    *D2_CHCR = D_CHCR_STR;
 +    *D2_MADR = EE_WORD(gs_regs_packet);
-     *D2_CHCR = D_CHCR_STR;
++    port_dma_start(2, D_CHCR_STR);
  }
  
  /* printf-style append to the text log, cut off at its 0x800 bytes. */
@@ -197,7 +217,7 @@ index 0b81cd16bca797b1317c3aea99020df9154b52d4..5c46e20ebb53aff32da43aa0391809c3
      char line[0x400];
      TextLog *log;
      char *text;
-@@ -1193,7 +1189,7 @@ void TextLog_AppendV(char *format, char *args) {
+@@ -1193,7 +1185,7 @@ void TextLog_AppendV(char *format, char *args) {
      int used;
  
      vsprintf(line, format, args);
@@ -206,7 +226,7 @@ index 0b81cd16bca797b1317c3aea99020df9154b52d4..5c46e20ebb53aff32da43aa0391809c3
      log = &text_log;
      used = log->used;
      if (length + used >= 0x801) {
-@@ -1210,6 +1206,7 @@ void TextLog_Printf(char *format, ...) {
+@@ -1210,6 +1202,7 @@ void TextLog_Printf(char *format, ...) {
  
      va_start(args, format);
      TextLog_AppendV(format, args);
@@ -214,17 +234,22 @@ index 0b81cd16bca797b1317c3aea99020df9154b52d4..5c46e20ebb53aff32da43aa0391809c3
  }
  
  /* Draws the text log in its window, wrapping at the right edge and stopping at the bottom, then empties it. */
-@@ -1251,8 +1248,8 @@ void TextLog_Flush(void) {
+@@ -1249,11 +1242,10 @@ void TextLog_Flush(void) {
+         packet->tag[2] = 0x413;
+         packet->tag[3] = 0;
          FlushCache(0);
-         while (*D2_CHCR & D_CHCR_STR) {
-         }
+-        while (*D2_CHCR & D_CHCR_STR) {
+-        }
 -        *D2_QWC = ((int)text_log.packet - (int)&text_log_packet) >> 4;
 -        *D2_MADR = (u32)&text_log_packet & 0x7FFFFFFF;
+-        *D2_CHCR = D_CHCR_STR;
++        port_dma_wait(2);
 +        *D2_QWC = (s32)((u8 *)text_log.packet - (u8 *)&text_log_packet) >> 4;
 +        *D2_MADR = EE_WORD(&text_log_packet) & 0x7FFFFFFF;
-         *D2_CHCR = D_CHCR_STR;
++        port_dma_start(2, D_CHCR_STR);
      }
      text_log.used = 0;
+ }
 diff --git a/src/game/debug/text_log.h b/src/game/debug/text_log.h
 index 87f4096d48b94845723a220c3ad56620774158b1..3159b388f286536ae51f22b50196262fa947a679 100644
 --- a/src/game/debug/text_log.h

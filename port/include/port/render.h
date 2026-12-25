@@ -146,6 +146,10 @@ typedef struct {
    drawn, before or after it), where its place, fog, colour and ST are its own. The modern sky (--sky modern,
    game/native_draw/nd_sky.c; P3-2) */
 #define RD_DRAW_FAR_Z 0x4u
+/* (program 0x000) a triangle VU1 would leave out (a corner past its guard band or behind the eye) is drawn whole in the
+   frame too, the GPU cutting it to the screen (whole_triangle.h), as the pictures between always draw it. So the CPU
+   does not cut the map up near the eye (ModelScreen_CutClippedTriangles) for a record drawn natively */
+#define RD_DRAW_WHOLE 0x8u
 
 /* ---- Screen passes (P7: docs/port/NATIVE_DRAW.md 1.3) ------------------------------------------
    A full-screen pass of GameLoop_DrawFrame's (the brightness, a tint, a fill or fade, the flicker filter,
