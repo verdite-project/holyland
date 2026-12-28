@@ -11,6 +11,7 @@
 #include "build_strategy.h"
 #include "launcher_files.h"
 #include "platform.h"
+#include "source_leftovers.h"
 
 #include "port/own_text.h" // OWN_WORD
 
@@ -98,6 +99,12 @@ BuildResult LocalCMakeBuild::build(const Platform &platform, const BuildRequest 
                            error.message()};
 
     progress.stage(OWN_WORD("Preparing the build"));
+    // (one that cannot be removed may do no harm: the build is tried, with the reason in its log)
+    const Leftovers leftovers = remove_source_leftovers(request.content);
+    for (const std::string &name : leftovers.removed)
+        progress.log_line("[launcher] removed an older release's file: " + name);
+    for (const std::string &left : leftovers.kept)
+        progress.log_line("[launcher] an older release's file is left: " + left);
     ProcessSpec configure;
     configure.argv = {tools->cmake.u8string(), "-G", "Ninja", "-S", source.u8string(), "-B", obj.u8string(),
                       path_option("CMAKE_MAKE_PROGRAM", tools->ninja), path_option("CMAKE_C_COMPILER", tools->c_compiler),

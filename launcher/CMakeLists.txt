@@ -51,6 +51,7 @@ add_library(launcher_core STATIC
     rml_text.cpp
     self_update.cpp
     setup_flow.cpp
+    source_leftovers.cpp
     update_check.cpp
     update_delta.cpp)
 target_include_directories(launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${ROOT}/port/include ${ROOT}/third_party/cjson

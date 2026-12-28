@@ -27,6 +27,7 @@
 #include "rml_text.h"
 #include "self_update.h"
 #include "setup_flow.h"
+#include "source_leftovers.h"
 #include "update_delta.h"
 #include "zip_archive.hpp"
 
@@ -85,6 +86,28 @@ void test_ninja() {
     check("total 0", !ninja_step("[0/0] x"));
     check("no closing", !ninja_step("[1/2"));
     check("huge numbers refused", !ninja_step("[99999999999/99999999999] x"));
+}
+
+// a player's 0.4.7: the steps already running finished after the failed one, 13 of them
+void test_failed_step() {
+    FailedStep failure;
+    for (const char *line : {"[552/830] Building CXX object a.obj", "FAILED: scn_draw.cpp.obj ", "clang++ -c scn_draw.cpp",
+                             "scn_draw.cpp:276:25: error: use of undeclared identifier", "2 errors generated.",
+                             "[554/830] Building C object b.obj", "FAILED: c.obj", "clang -c c.c", "c.c:1:1: error: second",
+                             "ninja: build stopped: subcommand failed."})
+        failure.add(line);
+    check("the first failed step, without its command or what came after",
+          failure.lines() == std::vector<std::string>{"FAILED: scn_draw.cpp.obj ",
+                                                      "scn_draw.cpp:276:25: error: use of undeclared identifier",
+                                                      "2 errors generated."});
+    FailedStep fine;
+    fine.add("[1/1] Linking kf4.exe");
+    check("no failed step", fine.lines().empty());
+    FailedStep endless;
+    endless.add("FAILED: a.obj");
+    for (int i = 0; i < 5000; i++)
+        endless.add("error");
+    check("an endless failure cut short", endless.lines().size() == 40);
 }
 
 void test_disc_verdict() {
@@ -365,6 +388,48 @@ bool has(const std::vector<std::string> &args, const std::string &arg) {
         if (a == arg)
             return true;
     return false;
+}
+
+// a new release put over an old one, whose dropped files stay
+void test_source_leftovers() {
+    fs::path dir = temp_dir("holyland_launcher_test_leftovers");
+    const std::string hash(64, 'a');
+    const std::string manifest = hash + "  src/CMakeLists.txt\n" + hash + " *src/port/Case.h\n" + hash +
+                                 "  src/shaders_made/scn_shaders.h\n" + hash + "  toolchain/ID\n";
+    auto old_files = [&] {
+        write(dir / "src/CMakeLists.txt", "cmake");
+        write(dir / "src/port/case.h", "written over: the old name's case kept");
+        write(dir / "src/shaders_made/scn_shaders.h", "new");
+        write(dir / "src/port/gs/scene/scn_shaders.h", "old");
+        write(dir / "toolchain/unlisted", "not the source's");
+    };
+    old_files();
+    fs::path old = dir / "src/port/gs/scene/scn_shaders.h";
+    check("no manifest: nothing removed", remove_source_leftovers(dir).removed.empty() && fs::exists(old));
+    write(dir / "manifest.txt", manifest.substr(0, manifest.size() - 3));
+    check("a manifest cut short: nothing removed", remove_source_leftovers(dir).removed.empty() && fs::exists(old));
+    write(dir / "manifest.txt", hash + "  toolchain/ID\n");
+    check("a manifest without the source: nothing removed",
+          remove_source_leftovers(dir).removed.empty() && fs::exists(old));
+    write(dir / "manifest.txt", manifest);
+    fs::permissions(old, fs::perms::owner_write, fs::perm_options::remove);
+    Leftovers leftovers = remove_source_leftovers(dir);
+    check("the old release's file removed, read-only too",
+          leftovers.removed == std::vector<std::string>{"src/port/gs/scene/scn_shaders.h"} && leftovers.kept.empty() &&
+              !fs::exists(old));
+    check("the release's files kept", fs::exists(dir / "src/CMakeLists.txt") && fs::exists(dir / "src/port/case.h") &&
+                                          fs::exists(dir / "src/shaders_made/scn_shaders.h") &&
+                                          fs::exists(dir / "toolchain/unlisted"));
+    check("nothing left to remove", remove_source_leftovers(dir).removed.empty());
+
+    old_files();
+    FakePlatform platform;
+    Recorder progress;
+    local_cmake_build().build(platform, BuildRequest{dir, dir / "build", "0.4.7"}, progress);
+    check("a build removes them first, and logs it",
+          !fs::exists(old) && !progress.log.empty() &&
+              progress.log[0].find("src/port/gs/scene/scn_shaders.h") != std::string::npos);
+    fs::remove_all(dir);
 }
 
 void test_local_build() {
@@ -758,6 +823,7 @@ int main() {
     test_sha256();
     test_build_key();
     test_ninja();
+    test_failed_step();
     test_disc_verdict();
     test_disc_folder();
     test_disc_chd();
@@ -766,6 +832,7 @@ int main() {
     test_rml_escaped();
     test_setup_flow();
     test_local_build();
+    test_source_leftovers();
     test_update_fetch();
     test_delta_file();
     test_delta_tree();
