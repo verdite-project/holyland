@@ -144,7 +144,7 @@ private:
     }
 
     static void apply_move(Vu1Record280 &k, const PartMove &m) {
-        k.info[1] = m.flags;
+        k.info[1] = (k.info[1] & VU1_AS_KICKED) | m.flags;
         k.bt[0] = m.model;
         k.bt[1] = m.parent;
     }

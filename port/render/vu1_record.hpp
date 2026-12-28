@@ -51,6 +51,7 @@ enum : int32_t {
     VU1_WAVE = 0x10,       // the wave UVs on the GPU (RD_DRAW_WAVE_UVS): S and T moved by their wave's offsets
     VU1_FAR = 0x20,        // at the far plane (RD_DRAW_FAR_Z: the modern sky): Z 0
     VU1_WHOLE = 0x40,      // what VU1 leaves out drawn whole in the frame too (RD_DRAW_WHOLE)
+    VU1_AS_KICKED = 0x80,  // (Vu1Record280) what VU1 leaves out not drawn at all (the arm and the held item)
 };
 
 // The draw's record for program 0x000: VU1's set-up of the vertex matrix, the light directions and the point lights;
@@ -83,7 +84,7 @@ struct Vu1Record280 {
     float scale[4], bias[4]; // the colour's scale and bias (RdDraw.colour[0], [1])
     float point_pos[8][4];  // set A's space (VU1 0x4A-0x4D), set B's (0x53-0x56); w the falloff
     float point_col[4][4];
-    int32_t info[4];        // the point lights; VU1_MOVE_* flags (info[1])
+    int32_t info[4];        // the point lights; VU1_MOVE_* flags and VU1_AS_KICKED (info[1])
     int32_t offset[4];      // XYOFFSET_1's X and Y, XYOFFSET_2's (12.4): the renderer's
     float screen[16];       // view to screen
     Vu1Between bt[2];       // (VU1_MOVE_MODEL) set A's and set B's moves from the frame before
