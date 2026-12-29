@@ -1291,6 +1291,19 @@ bool kept_answers() {
     ok = expect_true(ask(empty, "a page drawn into is not the walk's answer") == TextureSource::DrawnSurface,
                      "a page no upload owns, drawn into, is not DrawnSurface") && ok;
 
+    // two textures sent in turn to one place, as the game does each frame: each answer kept past the other's
+    const std::vector<uint8_t> second = bytes_from(rng, 8192);
+    const auto send_and_ask = [&](const std::vector<uint8_t> &sent) {
+        both([&](pcr::TextureStore &s) { s.upload(upload_regs(page * 32, 1, psm, 64, 32), sent); });
+        ask(regs, "two uploads in turn: not the walk's answer");
+    };
+    send_and_ask(bytes);
+    send_and_ask(second);
+    kept = store.counts().resolves_kept;
+    send_and_ask(bytes);
+    send_and_ask(second);
+    ok = expect_true(kept_since(kept) == 2, "two uploads in turn: their answers were not kept") && ok;
+
     // watched: a kept answer notes the blocks the walk read
     both([&](pcr::TextureStore &s) { s.watch_reads(); });
     kept = store.counts().resolves_kept;

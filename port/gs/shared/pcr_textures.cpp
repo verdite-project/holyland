@@ -575,6 +575,14 @@ struct KeptAnswer {
     std::vector<uint64_t> signatures; // (read's pages')
 };
 
+// The last answers to one question: the game sends one texture after another to the same place each frame, so what a
+// texture there is read from goes round a few answers
+struct KeptAnswers {
+    static constexpr size_t MOST = 4;
+    std::vector<KeptAnswer> last; // (MOST at most)
+    size_t next = 0;              // (the one replaced next, once there are MOST)
+};
+
 // The destination's fields of a transfer: what makes two uploads of the same bytes the same
 TransferRegs destination_of(const TransferRegs &regs) {
     return {regs.bitbltbuf & 0x3F3FFFFF00000000ull, regs.trxpos & 0x07FF07FF00000000ull,
@@ -621,7 +629,7 @@ struct TextureStore::State {
     mutable std::array<uint64_t, kPages + 1> signatures{};
     mutable std::bitset<kPages + 1> signature_stale = std::bitset<kPages + 1>().set();
     // resolve's answers kept, by what was asked (the key without its chunks)
-    std::unordered_map<TextureKey, KeptAnswer, KeyHash> answers;
+    std::unordered_map<TextureKey, KeptAnswers, KeyHash> answers;
     std::unordered_map<uint64_t, Chunk> chunks;
     std::unordered_multimap<uint64_t, uint64_t> chunk_by_hash;
     std::unordered_map<uint64_t, uint64_t> chunk_by_regs; // the chunk last kept or found by a hash of its registers
@@ -851,13 +859,17 @@ const KeptAnswer *TextureStore::State::kept_answer(const TextureKey &asked) cons
     if (found == answers.end()) {
         return nullptr;
     }
-    const KeptAnswer &kept = found->second;
-    for (size_t i = 0; i < kept.read.size(); i++) {
-        if (signature_of(kept.read[i].page) != kept.signatures[i]) {
-            return nullptr;
+    const auto holds = [this](const KeptAnswer &kept) {
+        for (size_t i = 0; i < kept.read.size(); i++) {
+            if (signature_of(kept.read[i].page) != kept.signatures[i]) {
+                return false;
+            }
         }
-    }
-    return &kept;
+        return true;
+    };
+    const std::vector<KeptAnswer> &last = found->second.last;
+    const auto kept = std::find_if(last.begin(), last.end(), holds);
+    return kept != last.end() ? &*kept : nullptr;
 }
 
 // A walk's answer kept for its question (all let go first when the limit is met)
@@ -868,7 +880,13 @@ void TextureStore::State::keep_answer(const TextureKey &asked, const LevelsWalke
     if (answers.size() >= limits.answers_kept) {
         answers.clear();
     }
-    KeptAnswer &kept = answers[asked];
+    KeptAnswers &all = answers[asked];
+    if (all.last.size() < KeptAnswers::MOST) {
+        all.last.emplace_back();
+        all.next = all.last.size() - 1;
+    }
+    KeptAnswer &kept = all.last[all.next];
+    all.next = (all.next + 1) % KeptAnswers::MOST;
     kept.source = walked.owners.source;
     kept.missing = walked.owners.missing;
     kept.chunks = walked.owners.chunks;
