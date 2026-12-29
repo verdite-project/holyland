@@ -127,6 +127,48 @@ the game falls behind (56-58 vblanks a second): about 240 is the ceiling today. 
 | 0.210 | 3 | 2D untextured, Z always write: probably clears drawn as rectangles (not looked at yet) |
 | 0.300 | | native 700 (two states) |
 
+## Built 2026-12-29: a see-through creature drawn as one body (branch `perf/creature-effects`)
+
+A Steam Deck player: the forge area falls from 90 to 30 pictures a second while its ice golems live. Four of them awake
+were 1,411 draw calls of program 0x280 a scene for about 12,000 triangles, 704 of them settled runs, wherever they were
+(behind walls too).
+
+**Why.** VU1 draws a skinned model a batch at a time, a strip of 2 to 28 triangles: the skin, then the same strip's
+sphere-mapped shine. Skins that hide what is behind them have been drawn all first, then their shines
+(`shine_may_wait`, `scn_group.h`). A golem's skin is about 75% opaque (its texture's alpha 96), so it went as sent: skin,
+shine, skin, shine, the state changed at each, and with exact Z each strip's depth settled on its own.
+
+**What was done.**
+- Skin and shine in one draw (`Material::fuse_over`, `pcr_prim.h`'s `SCN_FUSE_OVER`): both blends are linear in what is
+  behind them, so the shader makes both and the blend takes what is behind by the second colour (dual-source; without
+  it, as before). When the two may be one: `not_fusable_over` and `scn_fuse.h` (unit test `scn_fuse`).
+- The rest of the part follows as the same draw (`NativeSink::lengthen_pair`), and parts with no shine use the same
+  shader, so that a body is one run, settled once. A part with holes brings the program that discards to its run
+  (`Drawer::merge`): drawn by the early one, a hole wrote Z, and 2,000 pixels of map 021's fish were wrong.
+- A creature fading in or out goes the same way (`NativeBatch::corner_alpha`).
+
+RX 9070 XT, 1280x800 at 2x, Depth High, 90 a second in gamescope, ms a picture:
+
+| | GPU before | GPU after | `kf4-pc` before | after |
+|---|---|---|---|---|
+| 017, ice golems awake | 4.7 | 0.4 | 7.5 | 1.3 |
+| 024, a lava lizard's breath | 2.3 | 0.6 | 3.7 | 1.3 |
+| 036, chr 59 | 4.3 | 0.65 | | |
+| 021, chr 43 | 2.1 | 0.85 | | |
+
+Not measured on a Deck.
+
+**The pictures.** Each of the 132 kinds of creature stood before, three pictures each: at most 40 pixels more than 8
+apart from before. Nearer the GS emulator's at the golem on Depth High. Known to differ: where a strip overlaps itself,
+the GS draws all of its skin before any of its shine, and here the hidden triangle's shine shows through the skin (a
+golem on Depth Low: about 1,400 pixels in 21 pictures at 2x, up to 33 of 255).
+
+**Tried, no gain:** the parts that hide what is behind them in the same run (0.27 ms against 0.29); every solid piece
+of scenery before every blended one, wrong pictures and all (the most `scn_order.h` could still give: 0 to 0.1 ms).
+**Not reproduced:** the Passage of Light (030): a fight with its Sentinels is 0.5 to 0.6 ms of GPU, before and after.
+
+`KF4_SCN_FUSE_OVER=0`: the passes apart, as sent.
+
 ## Built 2026-12-24: what was still done the PS2's way (branch `perf/native-not-ps2`)
 
 Aimed at slower CPUs (the Steam Deck and the like): work the port did only because the PS2 did it. Measured on the
