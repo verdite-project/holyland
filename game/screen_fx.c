@@ -38,6 +38,7 @@
      frames, as using it does
    - trade=N: the shop's screen N opened once, when the player has had control 60 frames, as a script does
      (ScriptCmd_OpenTrade); smith: the smith's (ScriptCmd_OpenSmith)
+   - faded=A: every creature drawn at alpha A (0 to 128: as it fades in, or out when it dies)
    - savepoint: the save screen opened once, when the player has had control 60 frames, as a save point opens it
      (game_status.save_requested: SaveScreen_Run, its backdrop of the frame; this one changes the game)
    KF4_FX_LOG=1 prints, every 60 frames, the map, the player's place and the Dark Succubus' distance. */
@@ -100,6 +101,7 @@ enum {
     FX_CRYSTAL = 1 << 23,
     FX_TRADE = 1 << 24,
     FX_SMITH = 1 << 25,
+    FX_FADED = 1 << 26,
 };
 
 static const struct {
@@ -115,6 +117,7 @@ static const struct {
 };
 
 static int fx_mapchange, fx_in_play, fx_crystal, fx_trade;
+static float fx_faded;
 static int fx_read, fx, fx_log, fx_spell, fx_mapview, fx_creature, fx_creature_done, fx_creature_seen;
 static float fx_creature_distance = 600.0f;
 static float fx_creature_heading = -1.0f; /* degrees; below 0: the player's own */
@@ -165,6 +168,9 @@ static void fx_parse(void) {
             } else if (n > 8 && strncmp(p, "mapview=", 8) == 0) {
                 fx |= FX_MAPVIEW;
                 fx_mapview = atoi(p + 8);
+            } else if (n > 6 && strncmp(p, "faded=", 6) == 0) {
+                fx |= FX_FADED;
+                fx_faded = (float)atof(p + 6);
             } else if (n > 6 && strncmp(p, "trade=", 6) == 0) {
                 fx |= FX_TRADE;
                 fx_trade = atoi(p + 6);
@@ -254,6 +260,13 @@ void ScreenFx_Frame(void) {
     if ((fx & FX_SAVEPOINT) && fx_in_play == 60) {
         fprintf(stderr, "[fx] frame %u: the save screen asked for\n", frame_counter);
         game_status.save_requested = TRUE;
+    }
+    if (fx & FX_FADED) {
+        for (Entity *e = active_entities_head; e != NULL; e = e->next) {
+            if (e->model != NULL) {
+                ENTITY_MODEL(e)->alpha = e->model_alpha = fx_faded;
+            }
+        }
     }
     if (fx & FX_SPELL) {
         player_state.equipped_magic = (u8)fx_spell;
