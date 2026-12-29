@@ -32,7 +32,8 @@ void CreatureOwners::left(PeerId peer) {
 }
 
 void CreatureOwners::clear() {
-    entries_ = {};
+    for (auto &map : entries_)
+        map.fill({});
 }
 
 PeerId CreatureOwners::owner(PeerId self, std::uint8_t map, std::uint8_t spawn, std::uint16_t distance, std::uint32_t now_ms) {

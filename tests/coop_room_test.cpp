@@ -60,8 +60,10 @@ private:
 struct Machine {
     std::array<std::uint8_t, 0x8000> flags{};
     std::array<std::uint8_t, 380> pack{};
-    Room room;
-    Machine(Post &post, PeerId self, const char *name, bool hosting) : room(std::make_unique<Mailbox>(post, self), name, hosting) {}
+    std::unique_ptr<Room> owned; // (a room is 400 KB: three on the stack are more than Windows gives)
+    Room &room;
+    Machine(Post &post, PeerId self, const char *name, bool hosting)
+        : owned(std::make_unique<Room>(std::make_unique<Mailbox>(post, self), name, hosting)), room(*owned) {}
     void share() { room.share({{flags, RegionKind::state}, {pack, RegionKind::counts}}); }
 };
 
