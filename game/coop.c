@@ -40,6 +40,7 @@
 #define CREATURES_VBLANKS 4
 #define WORLD_VBLANKS 8
 #define CHARACTER_VBLANKS (60 * 30)
+#define GUEST_SAVES_APART (60 * 30) /* asked for faster, they would push the host's own out of the history */
 
 #define DOWN_FRAMES_LEAST (30 * 5)  /* a downed player lies this long, */
 #define DOWN_FRAMES_MOST (30 * 30)  /* and no longer, when others are still up */
@@ -99,7 +100,7 @@ static struct {
     u8 *own_game;             /* a guest's, set aside */
     u8 *last_save;            /* the host's, which a party that is all down goes back to */
     u32 world;                /* the host's world's number */
-    u32 vblanks, pose_at, creatures_at, world_at, character_at, trace_at, traced_objects;
+    u32 vblanks, pose_at, creatures_at, world_at, character_at, trace_at, traced_objects, saved_at;
     u8 act, act_count;
     s32 last_power, last_magic, last_hp, hurt_frames;
     f32 last_place[3];
@@ -454,7 +455,8 @@ void Coop_PollGame(void) {
         arrive();
         return;
     }
-    if (in_room() && port_coop_take_save()) {
+    if (in_room() && port_coop_take_save() && (coop.saved_at == 0 || coop.vblanks - coop.saved_at > GUEST_SAVES_APART)) {
+        coop.saved_at = coop.vblanks;
         port_quick_request_save(port_settings.quick_slot);
     }
 }
