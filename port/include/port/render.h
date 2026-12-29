@@ -163,6 +163,7 @@ typedef struct {
    the packets would have been drawn (the PC renderer: port/render/pass_draw.cpp); a pass is a draw of the side buffer of its own kind (RD_KIND_PASS,
    program RD_PROGRAM_PASS), its identity the pass and the call site's count in the frame. */
 #define RD_KIND_PASS 11u
+#define RD_KIND_MAP_VIEWER 12u /* the King's Map: the world and the pointer from above (MapViewer_DrawKingsMap) */
 #define RD_PROGRAM_PASS 0x20000u
 enum {
     RD_PASS_SCALE = 1,  /* the frame times RGB / 128 (Game_ApplyBrightness, Game_TintScreen): arg 0-2 RGB */

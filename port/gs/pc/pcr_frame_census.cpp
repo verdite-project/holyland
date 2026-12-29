@@ -22,7 +22,8 @@ uint32_t bits(uint64_t v, int at, int count) {
 
 const char *kind_name(uint32_t kind) {
     static const char *names[] = {"?",       "map_record", "map_object", "item",   "gold",   "entity",
-                                  "arm",     "effect",     "shadow",     "picked", "water",  "pass"};
+                                  "arm",     "effect",     "shadow",     "picked", "water",  "pass",
+                                  "map_viewer"};
     return kind < sizeof(names) / sizeof(names[0]) ? names[kind] : "?";
 }
 

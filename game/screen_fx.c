@@ -30,10 +30,12 @@
      into its 256 x 256 texture at 0x3540, then a 256 x 256 sprite in the middle of the screen drawn
      from that texture
    - mapview=N: the map viewer of map item N (1 to 4 the picture maps, 5 the King's Map: the world drawn
-     from above with Game_BlendScreenOffsetDown and Game_TintScreen over it), opened once, 60 frames into
-     play, as using the item does
+     from above with Game_BlendScreenOffsetDown and Game_TintScreen over it), opened once, when the player
+     has had control 60 frames, as using the item does
    - mapchange=N: the change to map N started once, when the player has had control 60 frames (MapChange_StartToMap, as a door
      without a link: the frame captured to 0x2BC0, its fade, the new map's start; this one changes the game)
+   - crystal=N: the crystal of item N (70 to 82) shown before the player once, when the player has had control 60
+     frames, as using it does
    - savepoint: the save screen opened once, when the player has had control 60 frames, as a save point opens it
      (game_status.save_requested: SaveScreen_Run, its backdrop of the frame; this one changes the game)
    KF4_FX_LOG=1 prints, every 60 frames, the map, the player's place and the Dark Succubus' distance. */
@@ -54,6 +56,7 @@ void GsDraw_ResetDrawTarget(void);
 void GsDraw_QueueTexFlush(void);
 void GsDraw_QueueTexturedSprite(void *sprite);
 void MapViewer_OpenForItem(int viewer_number);
+void ItemEffect_Start(int kind, int marked);
 void MapChange_StartToMap(int new_value);
 
 extern PlayerState player_state;
@@ -92,6 +95,7 @@ enum {
     FX_CREATURE = 1 << 20,
     FX_MAPCHANGE = 1 << 21,
     FX_SAVEPOINT = 1 << 22,
+    FX_CRYSTAL = 1 << 23,
 };
 
 static const struct {
@@ -105,8 +109,8 @@ static const struct {
     {"succubus", FX_SUCCUBUS}, {"copytex", FX_COPYTEX}, {"savepoint", FX_SAVEPOINT},
 };
 
-static int fx_mapchange, fx_in_play;
-static int fx_read, fx, fx_log, fx_spell, fx_mapview, fx_frames, fx_creature, fx_creature_done, fx_creature_seen;
+static int fx_mapchange, fx_in_play, fx_crystal;
+static int fx_read, fx, fx_log, fx_spell, fx_mapview, fx_creature, fx_creature_done, fx_creature_seen;
 static float fx_creature_distance = 600.0f;
 static float fx_creature_heading = -1.0f; /* degrees; below 0: the player's own */
 
@@ -156,6 +160,9 @@ static void fx_parse(void) {
             } else if (n > 8 && strncmp(p, "mapview=", 8) == 0) {
                 fx |= FX_MAPVIEW;
                 fx_mapview = atoi(p + 8);
+            } else if (n > 8 && strncmp(p, "crystal=", 8) == 0) {
+                fx |= FX_CRYSTAL;
+                fx_crystal = atoi(p + 8);
             } else if (n > 10 && strncmp(p, "mapchange=", 10) == 0) {
                 fx |= FX_MAPCHANGE;
                 fx_mapchange = atoi(p + 10);
@@ -212,17 +219,20 @@ void ScreenFx_Frame(void) {
     if (!fx_read) {
         fx_parse();
     }
-    fx_frames++;
-    if ((fx & FX_MAPVIEW) && fx_frames == 60) {
-        fprintf(stderr, "[fx] frame %u: map viewer %d asked for\n", frame_counter, fx_mapview);
-        MapViewer_OpenForItem(fx_mapview);
-    }
-    /* (these two once the player has had control 60 frames: in play, not in the opening) */
+    /* (these once the player has had control 60 frames: in play, not in the opening) */
     if (game_status.player_control == 0) {
         fx_in_play = 0;
     } else if (++fx_in_play == 60 && (fx & FX_MAPCHANGE)) {
         fprintf(stderr, "[fx] frame %u: the change to map %d asked for\n", frame_counter, fx_mapchange);
         MapChange_StartToMap(fx_mapchange);
+    }
+    if ((fx & FX_MAPVIEW) && fx_in_play == 60) {
+        fprintf(stderr, "[fx] frame %u: map viewer %d asked for\n", frame_counter, fx_mapview);
+        MapViewer_OpenForItem(fx_mapview);
+    }
+    if ((fx & FX_CRYSTAL) && fx_in_play == 60) {
+        fprintf(stderr, "[fx] frame %u: the crystal of item %d asked for\n", frame_counter, fx_crystal);
+        ItemEffect_Start(fx_crystal, 0);
     }
     if ((fx & FX_SAVEPOINT) && fx_in_play == 60) {
         fprintf(stderr, "[fx] frame %u: the save screen asked for\n", frame_counter);
