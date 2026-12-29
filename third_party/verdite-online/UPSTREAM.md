@@ -12,3 +12,5 @@ Changed here:
 - `src/session.cpp`: no WebSocket ping of the library's own; built with Mbed TLS, libdatachannel ends an idle connection at it.
 - `src/session.cpp`: a first connection not open after 5 s is made again, up to 6 times (`connect_again`): the relay sometimes
   leaves one side's request unanswered.
+- Built with a copy of libdatachannel's `websocket.cpp` that checks the service's certificate on Windows too, where the library
+  turns the check off (`cmake/verdite_online.cmake`, `tests/coop_certificates_test.cpp`).
