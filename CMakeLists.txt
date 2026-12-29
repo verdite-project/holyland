@@ -1701,6 +1701,18 @@ if(KF4_TESTS)
     add_test(NAME pcr_blend COMMAND pcr_blend_test)
 endif()
 
+# What the log says of a lost GPU (port/gs/pc/pcr_device_fault.h), from drivers made in the test
+add_executable(pcr_device_fault_test tests/pcr_device_fault_test.cpp port/gs/pc/pcr_device_fault.cpp)
+target_include_directories(pcr_device_fault_test PRIVATE port/gs/pc
+                           ${CMAKE_CURRENT_SOURCE_DIR}/third_party/parallel-gs/Granite/third_party/khronos/vulkan-headers/include)
+set_target_properties(pcr_device_fault_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(pcr_device_fault_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME pcr_device_fault COMMAND pcr_device_fault_test)
+endif()
+
 # The watch for a GPU that has stopped answering (port/gs/pc/pcr_hang_notes.h, pcr_hang_watch.h): the notes kept, the
 # report, and (pcr_hang_watch, about 4 s) a wait that never ends ending the process with the report written
 add_executable(pcr_hang_watch_test tests/pcr_hang_watch_test.cpp port/gs/pc/pcr_hang_watch.cpp)

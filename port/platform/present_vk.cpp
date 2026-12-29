@@ -270,6 +270,7 @@ void fold_check_print(); // (KF4_PRESENT_FOLD_CHECK's, below)
 // renderer's hang watch does, with the code the launcher's crash page explains.
 [[noreturn]] void device_lost(const char *where) {
     std::fprintf(stderr, "[present] the GPU was lost (%s): its driver reset it or stopped; the game ends\n", where);
+    gsr_log_device_lost();
     std::fflush(stderr);
     std::_Exit(PORT_EXIT_GPU_LOST);
 }

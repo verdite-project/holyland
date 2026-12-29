@@ -174,6 +174,9 @@ static inline void gsr_enable_present(PcrMakeSurface make_surface) {
 static inline int gsr_present_device(GsnPresentDevice *out) {
     return pcr_present_device(out);
 }
+static inline void gsr_log_device_lost(void) {
+    pcr_log_device_lost();
+}
 static inline void gsr_queue_lock(void) {
     pcr_queue_lock();
 }

@@ -91,6 +91,9 @@ void pcr_interp_picture(const GsnInterpPicture *picture);
 /* The picture handed out: the presenter's callbacks, its device and queue, the scanout ring */
 void pcr_set_presenter(void (*pixels)(const PortGsFrame *frame, uint64_t tag), void (*image)(uint64_t tag));
 int pcr_present_device(GsnPresentDevice *out);
+/* After a call on that device answered VK_ERROR_DEVICE_LOST: what the driver says went wrong and what the GPU was last
+   given, to the log. Any thread. */
+void pcr_log_device_lost(void);
 void pcr_queue_lock(void);
 void pcr_queue_unlock(void);
 int pcr_scanout_take(GsnScanout *out);

@@ -39,6 +39,7 @@
 #include "pcr_budget.h"
 #include "pcr_canvas.h"
 #include "pcr_gpu_time.h"
+#include "pcr_device_fault.h"
 #include "pcr_hang_watch.h"
 #include "pcr_native.h"
 #include "pcr_census.h"
@@ -3293,6 +3294,14 @@ public:
         return out.queue != VK_NULL_HANDLE;
     }
 
+    void log_device_lost() const {
+        const bool can_say = device_->get_device_features().fault_features_ext.deviceFault;
+        const std::string why = pcr::device_fault_text(
+            device_->get_device(), can_say ? device_->get_device_table().vkGetDeviceFaultInfoEXT : nullptr);
+        const std::string submits = pcr::submits_text(hang_notes_, pcr::hang_clock_s());
+        fprintf(stderr, "[pcr] %s[pcr] %s", why.c_str(), submits.c_str());
+    }
+
     void queue_lock() {
         device_->external_queue_lock();
     }
@@ -4504,6 +4513,12 @@ extern "C" void pcr_set_presenter(void (*pixels)(const PortGsFrame *frame, uint6
 
 extern "C" int pcr_present_device(GsnPresentDevice *out) {
     return renderer() && renderer()->present_device(*out) ? 1 : 0;
+}
+
+extern "C" void pcr_log_device_lost(void) {
+    if (renderer()) {
+        renderer()->log_device_lost();
+    }
 }
 
 extern "C" void pcr_queue_lock(void) {
