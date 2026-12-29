@@ -229,12 +229,25 @@ void use_pad(SDL_JoystickID id) {
     menu.pad_family = ui::pad_family(SDL_GetGamepadTypeForID(id));
 }
 
+// The keyboard's letters asked for while a line is typed (on a Steam Deck its own keyboard comes up), and only then
+void text_input_follows() {
+    const bool wanted = ui::text_entry().active();
+    if (wanted == menu.text_input) {
+        return;
+    }
+    menu.text_input = wanted;
+    if (!(wanted ? SDL_StartTextInput(menu.window) : SDL_StopTextInput(menu.window))) {
+        std::fprintf(stderr, "[ui] text input: %s\n", SDL_GetError());
+    }
+}
+
 void set_open(bool open) {
     if (open == menu.open || !menu.ready || (open && port_mod_page_open() != nullptr)) {
         return; // (a mod's page is open: the menu waits for it to close)
     }
     menu.open = open;
     ui::text_entry().cancel();
+    text_input_follows(); // (closed, the menu is not drawn, and the letters would go on being asked for)
     menu.hint = {}; // (the menu was found: the hint has done its job for this run)
     menu.hint.found = true;
     // (the game's input and the mouse follow: port_overlay_holds_input)
@@ -1032,18 +1045,6 @@ void right_click() {
         return;
     }
     press(ui::MenuInput::back);
-}
-
-// The keyboard's letters asked for while a line is typed (on a Steam Deck its own keyboard comes up), and only then
-void text_input_follows() {
-    const bool wanted = ui::text_entry().active();
-    if (wanted == menu.text_input) {
-        return;
-    }
-    menu.text_input = wanted;
-    if (!(wanted ? SDL_StartTextInput(menu.window) : SDL_StopTextInput(menu.window))) {
-        std::fprintf(stderr, "[ui] text input: %s\n", SDL_GetError());
-    }
 }
 
 // An event while a line is typed into a row (text_entry.hpp): true when it was the line's. A click or the wheel ends

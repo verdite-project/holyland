@@ -88,9 +88,12 @@ std::string open_get(OpenRequest &get, std::string_view url, std::string_view us
 }
 
 // The answer's body, at most `most` bytes; nullopt when it is longer or breaks off
-std::optional<std::string> read_body(const OpenRequest &get, std::size_t most) {
+std::optional<std::string> read_body(const OpenRequest &get, std::size_t most,
+                                     const std::function<bool()> &stopped = {}) {
     std::string answer;
     for (;;) {
+        if (stopped && stopped())
+            return std::nullopt;
         char buffer[8192];
         DWORD got = 0;
         if (!WinHttpReadData(get.request.handle, buffer, sizeof(buffer), &got))
@@ -115,12 +118,12 @@ std::optional<std::string> https_get(std::string_view url, std::string_view user
 }
 
 HttpsAnswer https_exchange(const std::string &url, const std::string &form, const std::string &user_agent,
-                           int timeout_ms) {
+                           int timeout_ms, const std::function<bool()> &stopped) {
     OpenRequest open;
     if (!open_request(open, url, user_agent, timeout_ms,
                       form.empty() ? nullptr : L"Content-Type: application/x-www-form-urlencoded", form).empty())
         return {};
-    std::optional<std::string> body = read_body(open, kMaxExchange);
+    std::optional<std::string> body = read_body(open, kMaxExchange, stopped);
     if (!body)
         return {};
     return {(int)open.status, std::move(*body)};

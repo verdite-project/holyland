@@ -28,12 +28,16 @@ struct WebAnswer {
     std::string body;
 };
 
+// Sends the request and waits for its answer, on the worker's thread; it may take seconds. Once `stopped` is true the
+// answer is no longer wanted: to give up then, with none.
+using Exchange = std::function<WebAnswer(const WebRequest &request, const std::function<bool()> &stopped)>;
+
 enum class Stage {
     signed_out,
     signing_in,
     refused,      // the name or password was not taken (said: the site's words)
     sign_in_again, // the kept login is no longer good
-    no_answer,    // the site cannot be reached; tried again each minute
+    no_answer,    // the site cannot be reached, or is out of order; a kept login is tried again each minute
     loading,      // signed in, the set on its way
     unknown_disc, // the site has no set for this disc
     playing,
@@ -48,7 +52,7 @@ struct Status {
 struct Hooks {
     // `bytes` of the game's memory at the site's address for them; how many were there (all or 0)
     std::function<std::uint32_t(std::uint32_t address, std::uint8_t *to, std::uint32_t bytes)> read_memory;
-    std::function<WebAnswer(const WebRequest &)> exchange; // (the worker's thread; it may take seconds)
+    Exchange exchange;
     std::function<void(const std::string &title, unsigned points)> earned;
     std::function<void()> all_earned;
     std::function<void(const std::optional<Login> &)> keep_login; // (signed in: keep it; none: forget it)
@@ -58,7 +62,7 @@ class Session {
 public:
     // disc_hash: the site's hash of the disc played; host: another server than the site's (tests), or ""
     Session(Hooks hooks, std::string disc_hash, const std::string &host);
-    ~Session(); // (waits for a request on its way)
+    ~Session(); // (a request on its way is given up)
 
     void sign_in(const std::string &user, const std::string &password);
     void resume(const Login &login);

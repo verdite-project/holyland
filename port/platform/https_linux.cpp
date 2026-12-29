@@ -19,7 +19,7 @@ constexpr int kOptWriteData = 10001, kOptUrl = 10002, kOptUserAgent = 10018, kOp
 constexpr int kOptFailOnError = 45, kOptFollowLocation = 52, kOptNoSignal = 99, kOptTimeoutMs = 155;
 constexpr int kOptWriteFunction = 20011, kOptConnectTimeoutMs = 156, kOptLowSpeedLimit = 19, kOptLowSpeedTime = 20;
 constexpr int kOptNoProgress = 43, kOptXferInfoFunction = 20219, kOptXferInfoData = 10057;
-constexpr int kOptPostFields = 10015, kInfoResponseCode = 0x200002;
+constexpr int kOptPostFields = 10015, kOptQuickExit = 322, kInfoResponseCode = 0x200002;
 constexpr std::size_t kMaxAnswer = 1 << 20, kMaxExchange = 8 << 20;
 
 struct Curl {
@@ -104,6 +104,11 @@ int download_progress(void *context, std::int64_t total, std::int64_t, std::int6
     return 0;
 }
 
+// (as download_progress, for an exchange: called while it waits too)
+int exchange_progress(void *context, std::int64_t, std::int64_t, std::int64_t, std::int64_t) {
+    return (*static_cast<const std::function<bool()> *>(context))() ? 1 : 0;
+}
+
 } // namespace
 
 std::optional<std::string> https_get(std::string_view url, std::string_view user_agent, int timeout_ms,
@@ -136,7 +141,7 @@ std::optional<std::string> https_get(std::string_view url, std::string_view user
 }
 
 HttpsAnswer https_exchange(const std::string &url, const std::string &form, const std::string &user_agent,
-                           int timeout_ms) {
+                           int timeout_ms, const std::function<bool()> &stopped) {
     const Curl *curl = load_curl();
     void *handle = curl != nullptr ? curl->easy_init() : nullptr;
     if (handle == nullptr)
@@ -148,6 +153,10 @@ HttpsAnswer https_exchange(const std::string &url, const std::string &form, cons
         curl->easy_setopt(handle, kOptPostFields, form.c_str()); // (a POST, URL-encoded)
     curl->easy_setopt(handle, kOptNoSignal, 1L);
     curl->easy_setopt(handle, kOptTimeoutMs, (long)timeout_ms);
+    curl->easy_setopt(handle, kOptNoProgress, 0L);
+    curl->easy_setopt(handle, kOptXferInfoFunction, &exchange_progress);
+    curl->easy_setopt(handle, kOptXferInfoData, &stopped);
+    curl->easy_setopt(handle, kOptQuickExit, 1L); // (a name still looked up is not waited for; curl 7.87 or newer)
     curl->easy_setopt(handle, kOptWriteFunction, &keep_answer<kMaxExchange>);
     curl->easy_setopt(handle, kOptWriteData, &answer.body);
     long status = 0;

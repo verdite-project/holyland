@@ -22,13 +22,14 @@ std::optional<std::string> https_get(std::string_view url, std::string_view user
                                      std::string_view accept);
 
 // A request and whatever the server answered, an error's page too: a POST of `form` (URL-encoded) when it is not empty,
-// else a GET. status 0: no answer, or one of more than 8 MB.
+// else a GET. status 0: no answer, or one of more than 8 MB. `stopped` true gives the request up: on Linux and macOS
+// within about a second, on Windows only between the parts of an answer.
 struct HttpsAnswer {
     int status = 0;
     std::string body;
 };
 HttpsAnswer https_exchange(const std::string &url, const std::string &form, const std::string &user_agent,
-                           int timeout_ms);
+                           int timeout_ms, const std::function<bool()> &stopped);
 
 // GET into the file `to`, at most `max_bytes` (on Linux a file:// address works too, for tests); "" when it is all
 // there, else why not, with nothing left at `to`

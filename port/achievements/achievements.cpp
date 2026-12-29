@@ -134,8 +134,9 @@ Session &session() {
     if (s == nullptr) {
         port::achievements::Hooks hooks;
         hooks.read_memory = &port_achievement_memory;
-        hooks.exchange = [agent = user_agent()](const WebRequest &request) {
-            port::HttpsAnswer answer = port::https_exchange(request.url, request.form, agent, kRequestTimeoutMs);
+        hooks.exchange = [agent = user_agent()](const WebRequest &request, const std::function<bool()> &stopped) {
+            port::HttpsAnswer answer =
+                port::https_exchange(request.url, request.form, agent, kRequestTimeoutMs, stopped);
             return WebAnswer{answer.status, std::move(answer.body)};
         };
         hooks.earned = &notice_earned;

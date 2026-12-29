@@ -1,5 +1,6 @@
 // achievements_test.cpp: a sitting with RetroAchievements (port/achievements/session.hpp) over the site's own client
 // library, with a stand-in for the site and a few bytes for the game
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -32,6 +33,8 @@ public:
         asked_.push_back(request.form);
         if (down)
             return {};
+        if (out_of_order)
+            return {503, "<html><head><title>503 Service Unavailable</title></head></html>"};
         const std::string &form = request.form;
         if (has(form, "r=login2")) {
             const bool good = has(form, "p=open+sesame") || has(form, "p=open%20sesame") || has(form, "t=TOKEN");
@@ -68,6 +71,7 @@ public:
 
     static bool has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
     bool down = false; // (set before a session is made)
+    std::atomic<bool> out_of_order{false};
 
 private:
     std::mutex lock_;
@@ -92,7 +96,7 @@ struct Sitting {
             std::memcpy(to, memory + at, bytes);
             return bytes;
         };
-        hooks.exchange = [this](const WebRequest &request) { return site.answer(request); };
+        hooks.exchange = [this](const WebRequest &request, const std::function<bool()> &) { return site.answer(request); };
         hooks.earned = [this](const std::string &title, unsigned points) {
             earned.push_back(title + " " + std::to_string(points));
         };
@@ -180,6 +184,56 @@ void no_set_and_no_site() {
     check(offline.forgotten == 0 && offline.session->user() == "Alfred", "the login stays");
 }
 
+void site_out_of_order() {
+    Sitting s;
+    s.site.out_of_order = true;
+    s.session->resume({"Alfred", "TOKEN"});
+    check(s.until(Stage::no_answer), "an error page is no answer");
+    check(s.forgotten == 0, "the login stays");
+    s.site.out_of_order = false;
+    for (int i = 0; i < 60 * 60; i++)
+        s.session->idle();
+    check(s.until(Stage::playing), "tried again a minute later");
+}
+
+// A session ended while the site takes its time over the login; how long the end took
+std::chrono::milliseconds end_during(const Exchange &exchange) {
+    Hooks hooks;
+    hooks.read_memory = [](std::uint32_t, std::uint8_t *, std::uint32_t) { return 0u; };
+    hooks.exchange = exchange;
+    hooks.earned = [](const std::string &, unsigned) {};
+    hooks.all_earned = [] {};
+    hooks.keep_login = [](const std::optional<Login> &) {};
+    auto session = std::make_unique<Session>(std::move(hooks), "DISC", "http://stand-in.invalid");
+    session->resume({"Alfred", "TOKEN"});
+    std::this_thread::sleep_for(std::chrono::milliseconds(50)); // (the request is on its way)
+    const auto from = std::chrono::steady_clock::now();
+    session.reset();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from);
+}
+
+void ended_during_a_request() {
+    using std::chrono::milliseconds;
+    // (a good login come as the session ends asks for the game's set: that gets no answer)
+    end_during([](const WebRequest &, const std::function<bool()> &) {
+        std::this_thread::sleep_for(milliseconds(200));
+        return WebAnswer{200, R"({"Success":true,"User":"Alfred","Token":"TOKEN","Score":1,"SoftcoreScore":2,)"
+                              R"("Messages":0,"Permissions":1,"AccountType":"Registered"})"};
+    });
+    const auto told = end_during([](const WebRequest &, const std::function<bool()> &stopped) {
+        while (!stopped())
+            std::this_thread::sleep_for(milliseconds(5));
+        return WebAnswer{};
+    });
+    check(told < milliseconds(1000), "a request that gives up is not waited for");
+    const auto deaf = end_during([](const WebRequest &, const std::function<bool()> &) {
+        std::this_thread::sleep_for(milliseconds(3000));
+        return WebAnswer{};
+    });
+    check(deaf >= milliseconds(1900) && deaf < milliseconds(2900), "one that does not is left behind");
+    std::this_thread::sleep_for(milliseconds(1500)); // (it ends by itself, with nothing of the session's to touch)
+}
+
 void ended_while_asking() {
     Sitting s;
     s.session->sign_in("Alfred", "open sesame");
@@ -193,6 +247,8 @@ int main() {
     kept_login();
     no_set_and_no_site();
     ended_while_asking();
+    site_out_of_order();
+    ended_during_a_request();
     std::printf("%d failures\n", failures);
     return failures != 0;
 }

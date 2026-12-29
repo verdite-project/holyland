@@ -31,7 +31,7 @@ public:
     }
 
     ~Impl() {
-        worker_.reset(); // (its last answers are the client's)
+        worker_->stop(); // (its last answers are the client's, which may ask again)
         if (client_ != nullptr)
             rc_client_destroy(client_);
     }
@@ -150,7 +150,8 @@ private:
             impl.status_ = {Stage::sign_in_again, 0, 0, {}};
             return;
         }
-        impl.fail(result == RC_NO_RESPONSE ? Stage::no_answer : Stage::refused, error);
+        // (a login that was good and is not refused: the site is out of order, an error page in place of an answer)
+        impl.fail(impl.kept_ || result == RC_NO_RESPONSE ? Stage::no_answer : Stage::refused, error);
     }
 
     void load() {
