@@ -33,6 +33,7 @@ constexpr uint32_t first_binding = 10; // (set 1's: pcr_prim.h's u_first, SCN_FI
 constexpr uint32_t jobs_binding = 11, placed_binding = 12; // (set 1's: scn_placed.h's, SCN_PLACED)
 constexpr uint32_t vertex_input_count = pcr::vertex_input_count;
 constexpr uint32_t scn_alpha_one = 0x1; // (pcr_common.h's SCN_ALPHA_ONE)
+constexpr uint32_t scn_job_both_passes = 0x80000000u; // (scn_placed.h's SCN_JOB_BOTH_PASSES)
 
 // On MoltenVK the interpolated depth written when settling a decal disagrees with the exact plane
 // used to test the next layer. The ground beside the lava in map 063 shows moving horizontal bands.
@@ -264,8 +265,12 @@ void Drawer::make_programs() {
         vs_rec[size_t(Program::nd280)] = SCN_REC_SHADER_ONE(pcr_nd280_vert_empty, &batch_vert);
     }
     // (slice 3d: program 0x280's two passes as one draw, pcr_prim.h's SCN_FUSE_280; the early tests: nothing discarded)
-    fused_280_ = device_.request_program(SCN_REC_SHADER(pcr_nd280_vert_fuse, &batch_vert),
-                                         SCN_REC_SHADER(pcr_prim_early_frag_fuse, &frag));
+    Shader *fuse_vs = placed_on_ ? SCN_REC_SHADER(pcr_nd280_vert_fuse_placed, &placed_vert)
+                                 : SCN_REC_SHADER(pcr_nd280_vert_fuse, &batch_vert);
+    fused_280_ = device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_early_frag_fuse, &frag));
+    if (device_.get_device_features().enabled_features.dualSrcBlend) {
+        fused_over_280_ = device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_early_frag_fuse_over, &frag));
+    }
     Shader *layerfs = device_.request_shader(scn_spv_scn_picture_layer_frag, sizeof(scn_spv_scn_picture_layer_frag),
                                              &frag);
     picture_layer_ = device_.request_program(vs[size_t(Program::gif)], layerfs);
@@ -859,7 +864,7 @@ uint32_t Drawer::PlaceJobs::job_for(uint32_t slot, const Key &key) {
 }
 
 // The scene's jobs: each native draw of 0x000 or 0x280 drawn from the records (their programs the placed vertices'),
-// but a fused first pass (its own program), its run of vertices with the instance it is drawn with; a run met again
+// its run of vertices with the instance it is drawn with (a fused first pass's for both passes); a run met again
 // (the same draw in another pass: DATE's shadows, the first-draw image) the same job. Laid out by the program's
 // buffers, a dispatch each.
 std::shared_ptr<const ScenePlacing> Drawer::make_placing(const Scene &scene, const SceneRecords &records) {
@@ -889,15 +894,16 @@ std::shared_ptr<const ScenePlacing> Drawer::make_placing(const Scene &scene, con
     for (size_t di = 0; di < scene.draws.size(); di++) {
         const Draw &d = scene.draws[di];
         if ((!drawn.empty() && !drawn[di]) || d.clear || !d.native || records.first_record[di] == no_record ||
-            d.native_vertex_count == 0 ||
-            scene.materials[d.material].fuse != no_material) {
+            d.native_vertex_count == 0) {
             continue;
         }
         uint32_t slot = native_slot(d.native_program);
         if (slot > 1) {
             continue;
         }
-        Key key = {d.arena.get(), d.records.get(), d.native_first_vertex, d.native_vertex_count, instance_of(d)};
+        const bool both = scene.materials[d.material].fuse != no_material;
+        Key key = {d.arena.get(), d.records.get(), d.native_first_vertex, d.native_vertex_count,
+                   instance_of(d) | (both ? scn_job_both_passes : 0)};
         const size_t jobs_before = pending.size();
         pending_of[di] = place_jobs_.job_for(slot, key);
         counts_.place_shared += pending.size() == jobs_before ? 1 : 0;
@@ -943,14 +949,15 @@ std::shared_ptr<const ScenePlacing> Drawer::make_placing(const Scene &scene, con
             p.dispatches.push_back({e.slot, e.key.arena, e.key.records, index, 0});
         }
         p.dispatches.back().count++;
+        const uint32_t places = (e.key.instance & scn_job_both_passes) != 0 ? 2 : 1; // (a vertex's)
         jobs.insert(jobs.end(), {e.key.instance, e.key.first, vertices,
                                  split && e.key.count > split ? split : e.key.count});
         for (uint32_t o = split; split && o < e.key.count; o += split) {
             p.dispatches.back().count++;
-            jobs.insert(jobs.end(), {e.key.instance, e.key.first + (e.slot == 1 ? 2 * o : o), vertices + o,
+            jobs.insert(jobs.end(), {e.key.instance, e.key.first + (e.slot == 1 ? 2 * o : o), vertices + places * o,
                                      std::min(split, e.key.count - o)});
         }
-        vertices += e.key.count;
+        vertices += places * e.key.count;
     }
     BufferCreateInfo info = {};
     info.domain = scene_domain_;
@@ -1414,7 +1421,9 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             key.mask = 0x1;
         } else {
             const bool early = !discards((m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | ap.mode << pcr::F_PASS_SHIFT);
-            key.program = m.fuse != no_material && records ? fused_280_
+            const bool over = m.fuse_over && records && fused_over_280_;
+            key.program = over                                ? fused_over_280_
+                          : m.fuse != no_material && records ? fused_280_
                           : m.picture_layer               ? picture_layer_
                           : pass.kind == PassKind::darken ? (records ? first_rec_[v] : first_[v])
                           : records && no_depth_rec_[v][early] && (m.corner_depth || !m.ztest)
@@ -1431,6 +1440,9 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             key.op = m.blend.op;
             key.op_alpha = VK_BLEND_OP_ADD;
             key.mask = ap.mask;
+            if (over) {
+                blend_over(key);
+            }
         }
         if (flat_on_ && pass.kind == PassKind::plain && !m.picture_layer) {
             key.program = records ? flat_rec_[v] : flat_[v]; // (developers': KF4_SCN_FLAT, the shading's bound)
@@ -1438,9 +1450,10 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
         key.alpha_one = records && blend_runs_ && alpha_one(m, i) && pass.kind != PassKind::first_draw &&
                         !m.picture_layer && m.fuse == no_material;
         key.stencil = key.zwrite && settles(pass, m, rec) ? RunKey::Stencil::mark_won : RunKey::Stencil::off;
-        if (key.stencil == RunKey::Stencil::mark_won && m.program == Program::nd280) {
+        if (key.stencil == RunKey::Stencil::mark_won && m.program == Program::nd280 && !m.fuse_over) {
             // (program 0x280's decals, about 1,900 a picture at 009's fire: their own depth first, then their colour
-            // writing none, own_depth_first; pcr_canvas.cpp's decal_depth_first)
+            // writing none, own_depth_first; pcr_canvas.cpp's decal_depth_first. Not a whole see-through body in one
+            // draw: its far side would be left out from under the near one)
             key.stencil = RunKey::Stencil::own_first;
             key.zwrite = false;
         }
@@ -1483,8 +1496,29 @@ bool Drawer::discards(uint32_t flags) {
     return (flags & (3u << pcr::F_PASS_SHIFT | pcr::F_DATE)) != 0;
 }
 
+size_t Drawer::records_program(const Vulkan::Program *program) const {
+    if (program == fused_over_280_) {
+        return size_t(Program::nd280);
+    }
+    size_t v = 0;
+    while (v < size_t(Program::count) && program != early_rec_[v] && program != plain_rec_[v]) {
+        v++;
+    }
+    return v;
+}
+
+// The blend of a skin drawn with its sphere pass over what is behind it (Material::fuse_over): what the shader made of
+// both, and what is behind them by its second colour (pcr_prim.h's o_covered)
+void Drawer::blend_over(RunKey &key) {
+    key.blend = true;
+    key.src = key.src_alpha = VK_BLEND_FACTOR_ONE;
+    key.dst = VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
+    key.dst_alpha = VK_BLEND_FACTOR_ZERO;
+    key.op = key.op_alpha = VK_BLEND_OP_ADD;
+}
+
 bool Drawer::settles(const Pass &pass, const Material &m, uint32_t record) const {
-    return m.settle && m.fuse == no_material && !m.picture_layer && pass.kind == PassKind::plain && record != no_record &&
+    return m.settle && (m.fuse == no_material || m.fuse_over) && !m.picture_layer && pass.kind == PassKind::plain && record != no_record &&
            depth_reset_rec_[size_t(m.program)] != nullptr && !flat_on_;
 }
 
@@ -1509,10 +1543,7 @@ bool Drawer::settles(const Pass &pass, const Material &m, uint32_t record) const
 // against 1.80, as RADV turns RDNA4's HiZ off for a pass that uses the stencil, but the leaves' soft edges came out
 // thinner, 8,000 pixels a picture at 2x; 2026-12-19.)
 void Drawer::settle_run(const Pending &r, CommandBuffer &c) {
-    size_t v = 0;
-    while (v < size_t(Program::count) && r.key.program != early_rec_[v] && r.key.program != plain_rec_[v]) {
-        v++;
-    }
+    const size_t v = records_program(r.key.program);
     if (v == size_t(Program::count) || !depth_reset_rec_[v] || prepared_.scene->own_offset == 0) {
         return; // (not a program of the records: not settled)
     }
@@ -1555,10 +1586,7 @@ void Drawer::own_depth_first(const Pending &r, CommandBuffer &c) {
 // Draw the run again with no colour. The fast path uses an empty shader or own_cut_rec_ for
 // cutouts. Exact settling reuses the material shader with the decal depth override removed.
 void Drawer::own_depth(const Pending &r, VkCompareOp compare, CommandBuffer &c) {
-    size_t v = 0;
-    while (v < size_t(Program::count) && r.key.program != early_rec_[v] && r.key.program != plain_rec_[v]) {
-        v++;
-    }
+    const size_t v = records_program(r.key.program);
     if (v == size_t(Program::count) || !depth_reset_rec_[v] || prepared_.scene->own_offset == 0) {
         return; // (not a program of the records)
     }
@@ -1746,6 +1774,19 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
                         key.stencil = RunKey::Stencil::mark_won;
                         list(key);
                     }
+                }
+            }
+            if (!first && fused_over_280_) {
+                RunKey key; // (its one blend, tested GEQUAL, written: scn_build.cpp's fuse_280; settled or not)
+                key.program = fused_over_280_;
+                key.ztest = key.zwrite = true;
+                key.zcompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+                key.mask = 0xF;
+                blend_over(key);
+                list(key);
+                if (settle) {
+                    key.stencil = RunKey::Stencil::mark_won;
+                    list(key);
                 }
             }
             for (Vulkan::Program *program : depth_reset_rec_) {

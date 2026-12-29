@@ -6,7 +6,8 @@
 //
 // A job is a draw's run of vertices and the instance it is drawn with (pcr_native.h's NativeBatch): x the instance, y
 // the arena's slot of its first vertex, z its first vertex here, w how many. The vertex shaders' firstInstance is
-// their job's number.
+// their job's number. Bit 31 of the instance (SCN_JOB_BOTH_PASSES): program 0x280's two passes in one draw, each vertex
+// placed for the first pass and next to it for the sphere pass, two places a vertex.
 #ifndef SCN_PLACED_H
 #define SCN_PLACED_H
 
@@ -31,6 +32,8 @@ float scn_own_zfrac(float zf, uint z) {
     float f = zf - float(z);
     return f >= 0.0 && f < 1.0 ? f : 0.0;
 }
+
+#define SCN_JOB_BOTH_PASSES 0x80000000u
 
 #define SCN_PLACED_DROP 1u    // (moved) moved()'s drop
 #define SCN_PLACED_CLIPPED 2u // VU1's ADC for it (vu_clipped)

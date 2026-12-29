@@ -23,7 +23,7 @@
    - succubus: the player put 600 before the creature of chr record 0x47 (the Dark Succubus, map 038,
      the one drawn with a copy of the screen, Entity_PrepareScreenTexturedDraw), each frame, when it is
      there (only once the story has woken it; this one changes the game)
-   - creature=ROW[:DIST]: once, when a creature of chr record ROW has been there 60 frames, the player put
+   - creature=ROW[:DIST[:DEGREES]]: once, when a creature of chr record ROW has been there 60 frames, the player put
      DIST (600) before it along the heading the player has, so it is ahead (tools/motion_compare.py's combat
      and creature cases; this one changes the game)
    - copytex: what the Dark Succubus' draw does to the screen without it: GsDraw_CopyFrameToTexture
@@ -108,6 +108,7 @@ static const struct {
 static int fx_mapchange, fx_in_play;
 static int fx_read, fx, fx_log, fx_spell, fx_mapview, fx_frames, fx_creature, fx_creature_done, fx_creature_seen;
 static float fx_creature_distance = 600.0f;
+static float fx_creature_heading = -1.0f; /* degrees; below 0: the player's own */
 
 /* What Begin changed, for End */
 static struct {
@@ -147,6 +148,10 @@ static void fx_parse(void) {
                 fx_creature = atoi(p + 9);
                 if (colon != NULL) {
                     fx_creature_distance = (float)atof(colon + 1);
+                    colon = memchr(colon + 1, ':', (size_t)(p + n - (colon + 1)));
+                    if (colon != NULL) {
+                        fx_creature_heading = (float)atof(colon + 1);
+                    }
                 }
             } else if (n > 8 && strncmp(p, "mapview=", 8) == 0) {
                 fx |= FX_MAPVIEW;
@@ -252,6 +257,10 @@ void ScreenFx_Frame(void) {
         if (fx_creature_seen >= 60) {
             float h = player_state.rotation.y;
 
+            if (fx_creature_heading >= 0.0f) {
+                h = fx_creature_heading * 0.017453293f;
+                player_state.rotation.y = h > 3.1415927f ? h - 6.2831853f : h; /* the game's headings: -pi to pi */
+            }
             player_state.position.x = pos[0] - sinf(h) * fx_creature_distance;
             player_state.position.y = pos[1] - 50.0f; /* y grows downward: from a little over its feet */
             player_state.position.z = pos[2] - cosf(h) * fx_creature_distance;

@@ -31,6 +31,7 @@
 #include "pcr_prim_layout.h"
 #include "pcr_textures.h"
 #include "scn_draw.h"
+#include "scn_fuse.h"
 #include "scn_scene.h"
 #include "scn_texture_budget.h"
 #include "scn_vram_diag.h"
@@ -323,7 +324,7 @@ public:
         counts_.native_batches++;
         const DrawState state = state_of(file, prim);
         size_t draws = scene_.draws.size(), materials = scene_.materials.size();
-        const bool repeated = !(sphere_of_first && fuse_on_) && draw_repeated(state, nb);
+        const bool repeated = !sphere_of_first && draw_repeated(state, nb);
         Batch b;
         b.state = state;
         b.native = true;
@@ -348,7 +349,7 @@ public:
                 last_native_ = {true, b.state, store_events_, b.texture, texture_pages(b.state)};
             }
         }
-        if (sphere_of_first && fuse_on_ && fuse_280(b)) {
+        if (sphere_of_first && fuse_280(b)) {
             return;
         }
         if (!repeated) {
@@ -360,13 +361,13 @@ public:
         if (nb.surface != nullptr) {
             mark_surface(nb);
         }
-        if ((fuse_on_ || group_on_) && n280 && !sphere_pass && drawer_.records_on()) {
+        if ((fuse_on_ || over_on_ || group_on_) && n280 && !sphere_pass && drawer_.records_on()) {
             // (a first pass drawn as a draw of its own in the open pass: its sphere pass, next, may be drawn in it)
             counts_.fuse_firsts++;
             if (pass_.open && scene_.draws.size() == draws + 1) {
                 const Draw &d = scene_.draws.back();
                 if (d.native && d.instance == nb.instance && d.first_triangle == nb.first_triangle) {
-                    fuse_ = {true, b.state, nb.instance, nb.triangle_count, nb.alpha_is_one, draws,
+                    fuse_ = {true, b.state, nb.instance, nb.triangle_count, nb.alpha_is_one, blend_covers(b), draws,
                              scene_.steps.size(), pass_.index, scene_.materials.size() == materials + 1};
                 }
             }
@@ -392,7 +393,58 @@ public:
                scene_.steps.size() == f.steps;
     }
 
-    // Why the pair cannot be one draw, or nullptr
+private:
+    struct Fuse;
+
+public:
+    bool lengthen_pair(const NativeBatch &rest) override {
+        if (!pair_.valid || !pass_.open || pass_.index != pair_.pass || scene_.draws.size() != pair_.draw + 1 ||
+            scene_.steps.size() != pair_.steps) {
+            return false;
+        }
+        Draw &d = scene_.draws.back();
+        const uint32_t triangles = d.triangle_count;
+        NativeBatch nb = rest;
+        nb.instance = d.instance;
+        if (rest.arena.get() != d.arena.get() || rest.triangles.get() != d.triangles.get() || !lengthen(d, nb)) {
+            return false;
+        }
+        counts_.pairs_lengthened += d.triangle_count != triangles ? 1 : 0;
+        return true;
+    }
+
+    // Why a skin that shows what is behind it (fuse_: Cs As + Cd (1 - As), or by FIX) and its sphere pass sb cannot be
+    // one draw (Material::fuse_over), or nullptr. Batch after batch, a skin then its shine, is what the GS drew; as one
+    // draw each triangle is the skin and its shine at once, in the same order, so that a whole body is one draw. (Apart,
+    // the state changed at every batch and Depth High settled each: an ice golem was 434 draws of 2 to 28 triangles.)
+    const char *not_fusable_over(const Fuse &skin, const Batch &sb, const Material &first) const {
+        const DrawState &a = skin.state, &s = sb.state;
+        const uint32_t by = bits(a.alpha, 4, 2);
+        if (skin.covers || !bits(a.prim, 6, 1) || bits(a.alpha, 0, 2) != 0 || bits(a.alpha, 2, 2) != 1 ||
+            bits(a.alpha, 6, 2) != 1 || by == 1 || first.passes[0].mask != 0xFu) {
+            return "the first pass's blend";
+        }
+        if (bits(a.pabe, 0, 1) || bits(s.pabe, 0, 1) || !bits(a.colclamp, 0, 1) || !bits(s.colclamp, 0, 1)) {
+            return "PABE or COLCLAMP";
+        }
+        // the first's alpha test: where it fails its As is 0, which draws nothing, and the sphere pass writes the Z
+        if (bits(a.test, 0, 1) && bits(a.test, 1, 3) != 1 && !(by == 0 && fails_only_at_zero(a.test))) {
+            return "the first pass's alpha test";
+        }
+        if (!skin.alpha_one || !passes_from(s.test, alpha_range(sb).lo)) {
+            return "the sphere's alpha test";
+        }
+        if (!bits(s.prim, 6, 1) || !blends_over_skin(s.alpha)) {
+            return "the sphere's blend";
+        }
+        const bool geequal = bits(a.test, 16, 3) == 5 && bits(s.test, 16, 3) == 5; // (ZTE, ZTST 2)
+        if (!geequal || bits(a.zbuf, 32, 1) || bits(s.zbuf, 32, 1)) {
+            return "the Z test";
+        }
+        return not_alike(a, sb, first);
+    }
+
+    // Why the pair cannot be one draw with the first pass's colour written as it is, or nullptr
     static const char *not_fusable(const DrawState &a, bool alpha_one, const Batch &sb, const Material &first) {
         const DrawState &s = sb.state;
         // the first's colour written as it is
@@ -411,12 +463,18 @@ public:
                 return "the first pass's alpha test";
             }
         }
-        if (first.pass_count != 1 || first.dest || first.surface || first.picture_layer) {
-            return "the first pass's material";
-        }
         // the sphere's alpha test: none, or the pixel kept where it fails
         if (bits(s.test, 0, 1) && bits(s.test, 1, 3) != 1 && bits(s.test, 12, 2) != 0) {
             return "the sphere's alpha test";
+        }
+        return not_alike(a, sb, first);
+    }
+
+    // Why the two passes do not draw the same pixels of the same buffers by the records, or nullptr
+    static const char *not_alike(const DrawState &a, const Batch &sb, const Material &first) {
+        const DrawState &s = sb.state;
+        if (first.pass_count != 1 || first.dest || first.surface || first.picture_layer) {
+            return "the first pass's material";
         }
         if (bits(a.test, 14, 1) || bits(s.test, 14, 1)) {
             return "DATE";
@@ -443,11 +501,6 @@ public:
         }
         return nullptr;
     }
-
-private:
-    struct Fuse;
-
-public:
 
     // The scenery's draw nb was just made or added to, marked with what it may be drawn before (scn_order.h)
     void mark_surface(const NativeBatch &nb) {
@@ -503,11 +556,14 @@ public:
         counts_.grouped++;
     }
 
-    // The sphere pass sb drawn in its first pass's draw (fuse_), if it can be (not_fusable); false: drawn apart
+    // The sphere pass sb drawn in its first pass's draw (fuse_), if it can be (not_fusable, not_fusable_over); false:
+    // drawn apart
     bool fuse_280(const Batch &sb) {
         Draw &d = scene_.draws[fuse_.draw];
         const Material first = scene_.materials[d.material];
-        if (const char *why = not_fusable(fuse_.state, fuse_.alpha_one, sb, first)) {
+        const char *why = fuse_on_ ? not_fusable(fuse_.state, fuse_.alpha_one, sb, first) : "covering";
+        const bool over = why != nullptr && over_on_ && drawer_.fuses_over() && !not_fusable_over(fuse_, sb, first);
+        if (why && !over) {
             fuse_refused_[why]++;
             return false;
         }
@@ -533,12 +589,16 @@ public:
         sm.state = first.state;
         // the first's material, unblended (its blend the source alone), its alpha test gone (passed everywhere), the
         // sphere's after it
+        // (over what is behind it, fuse_over: its blend and test as they are, the shader's)
         Material fm = first;
-        fm.blend = pcr::BlendChoice();
-        fm.blend.write_rgb = first.blend.write_rgb;
-        fm.push.flags &= ~(F_PREMUL | F_C_FIX | F_ALPHA_FACTOR | F_SHADER_BLEND);
-        fm.passes[0].mode = 0;
-        fm.state.blending = false;
+        fm.fuse_over = over;
+        if (!over) {
+            fm.blend = pcr::BlendChoice();
+            fm.blend.write_rgb = first.blend.write_rgb;
+            fm.push.flags &= ~(F_PREMUL | F_C_FIX | F_ALPHA_FACTOR | F_SHADER_BLEND);
+            fm.passes[0].mode = 0;
+            fm.state.blending = false;
+        }
         fm.state.passes = 2; // (the GPU's time by shader state: the fused draws apart)
         // (the material the first's draw made, used by it alone: let go)
         if (fuse_.material_made && d.material + 1 == scene_.materials.size()) {
@@ -559,6 +619,7 @@ public:
             last_fused_ = {true, d.material, si};
         }
         counts_.fused++;
+        pair_ = {true, fuse_.draw, fuse_.steps, fuse_.pass};
         return true;
     }
 
@@ -2040,6 +2101,10 @@ public:
                     "[stats] scene renderer scenery: %llu batches drawn solid first, %llu kept in place\n",
                     (unsigned long long)counts_.surfaces_ordered, (unsigned long long)counts_.surfaces_kept);
         }
+        if (counts_.pairs_lengthened) {
+            fprintf(stderr, "[stats] scene renderer 0x280 see-through skins with their shines: %llu parts, a draw each\n",
+                    (unsigned long long)counts_.pairs_lengthened);
+        }
         if (fuse_on_) {
             std::string why;
             for (const auto &[k, n] : fuse_refused_) {
@@ -2209,6 +2274,7 @@ private:
         end_shadow_run();
         pass_.open = false;
         fuse_.valid = false;
+        pair_.valid = false;
         last_fused_.valid = false;
         if (scene_.empty()) {
             return;
@@ -2348,6 +2414,7 @@ private:
             for (uint32_t i = 0; i < ps.draw_count; i++) {
                 const Draw &d = scene_.draws[ps.first_draw + i];
                 if (d.native) {
+                    dump_native(ps.first_draw + i);
                     continue;
                 }
                 if (d.clear) {
@@ -2386,6 +2453,20 @@ private:
                         m.push.flags, m.push.alpha, text);
             }
         }
+    }
+    void dump_native(uint32_t index) const {
+        const Draw &d = scene_.draws[index];
+        const Material &m = scene_.materials[d.material];
+        char text[200];
+        shader_state_text(shader_state_key(m.state), text, sizeof(text));
+        fprintf(stderr,
+                "[scn dump]     #%u native material %u instance %x triangles %u+%u vertices %u+%u%s%s%s mask %x%s "
+                "flags %x alpha %x: %s\n",
+                index, d.material, d.instance, d.first_triangle, d.triangle_count, d.native_first_vertex,
+                d.native_vertex_count, m.settle ? " settled" : "",
+                d.skin_pass == SkinPass::skin ? " skin" : d.skin_pass == SkinPass::shine ? " shine" : "",
+                m.passes[0].zwrite ? " z" : "", m.passes[0].mask, m.pass_count > 1 ? "+" : "", m.push.flags,
+                m.push.alpha, text);
     }
     const bool dump_draws_ = getenv("KF4_SCN_DUMP_DRAWS") && strcmp(getenv("KF4_SCN_DUMP_DRAWS"), "0") != 0;
     const uint64_t dump_at_ = getenv("KF4_SCN_DUMP_AT") ? strtoull(getenv("KF4_SCN_DUMP_AT"), nullptr, 0) : 0;
@@ -5851,7 +5932,7 @@ private:
         if (a.program != b.program || a.pass_count != b.pass_count || a.ztest != b.ztest || a.zcompare != b.zcompare ||
             a.texels.get() != b.texels.get() || a.surface.get() != b.surface.get() ||
             a.sampled.get() != b.sampled.get() || a.dest.get() != b.dest.get() || a.sampler != b.sampler ||
-            a.clut != b.clut || a.fuse != b.fuse || memcmp(&a.push, &b.push, sizeof(a.push)) != 0 ||
+            a.clut != b.clut || a.fuse != b.fuse || a.fuse_over != b.fuse_over || a.settle != b.settle || memcmp(&a.push, &b.push, sizeof(a.push)) != 0 ||
             memcmp(a.constants, b.constants, sizeof(a.constants)) != 0) {
             return false;
         }
@@ -6132,6 +6213,9 @@ private:
     // (slice 3d) program 0x280's two passes as one draw where they can be (fuse_280): off by default until the owner has
     // judged its pictures (scene-renderer-design.md, decision 2); needs the scene's records
     const bool fuse_on_ = getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") != 0;
+    // A skin that shows what is behind it drawn with its shine in it (not_fusable_over); developers' KF4_SCN_FUSE_OVER=0:
+    // each batch's two passes apart, as sent
+    const bool over_on_ = !getenv("KF4_SCN_FUSE_OVER") || strcmp(getenv("KF4_SCN_FUSE_OVER"), "0") != 0;
     // Program 0x280's skins drawn together, then its shines (scn_group.h); developers' KF4_SCN_GROUP_280=0: as sent
     const bool group_on_ = !getenv("KF4_SCN_GROUP_280") || strcmp(getenv("KF4_SCN_GROUP_280"), "0") != 0;
     // (exact Z) The effects tested by their corners' depth (Material::corner_depth); developers' KF4_SCN_CORNER_DEPTH=0: by
@@ -6149,10 +6233,17 @@ private:
         DrawState state{};
         uint32_t instance = 0, count = 0;
         bool alpha_one = false;
+        bool covers = false; // (nothing behind it shows: blend_covers)
         size_t draw = 0, steps = 0;
         uint32_t pass = 0;
         bool material_made = false;
     } fuse_;
+    // (lengthen_pair) the last pair drawn as one: its draw, and the scene's steps and the pass then
+    struct Pair {
+        bool valid = false;
+        size_t draw = 0, steps = 0;
+        uint32_t pass = 0;
+    } pair_;
     struct LastFused {
         bool valid = false;
         uint32_t fused = 0, sphere = 0;
@@ -6187,6 +6278,7 @@ private:
         uint64_t textures_gpu_levels = 0; // (of textures_sampled: read at the GPU's own level, gpu_levels_for)
         uint64_t shader_blends = 0, read_backs = 0;
         uint64_t surfaces_ordered = 0, surfaces_kept = 0; // (the scenery's batches, and those kept in place: scn_order.h)
+        uint64_t pairs_lengthened = 0; // (lengthen_pair)
         uint64_t grouped = 0; // (0x280 pairs marked to be drawn apart: scn_group.h)
         uint64_t fuse_firsts = 0, fused = 0, fused_same = 0; // (slice 3d: first passes, pairs drawn as one, of them the
                                                              // pair before's materials again)

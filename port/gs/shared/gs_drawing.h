@@ -86,6 +86,13 @@ public:
     virtual ~NativeSink() = default;
     // A native batch, with the registers as its writes left them and PRIM's 11 bits in effect
     virtual void native_batch(const GsRegisterFile &file, uint32_t prim, const NativeBatch &batch) = 0;
+    // (program 0x280) The first pass and sphere pass just handed over, made longer by the rest of their part: batches
+    // of the same registers whose triangles and vertices go on from theirs. Only where the two are drawn as one, so
+    // that batch after batch keeps its order. false: they are not; nothing done
+    virtual bool lengthen_pair(const NativeBatch &rest) {
+        (void)rest;
+        return false;
+    }
     // The port's marks for the pictures between (frame_interp.c's meaning: pcr_canvas.h's frame_mark)
     virtual void frame_mark(uint64_t value) = 0;
 };

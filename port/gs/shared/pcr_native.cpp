@@ -737,11 +737,25 @@ private:
             return;
         }
         uint32_t first_triangle = part.first_triangle;
+        const uint32_t triangle_end = part.first_triangle + part.triangle_count;
         for (uint32_t i = 0; i < part.batch_count; i++) {
             const RdBatch &one = mesh.batches[part.first_batch + i];
             const uint32_t triangles = uint32_t(one.triangles.size() / 3);
             draw_run_280(one, one.first, one.count, first_triangle, triangles, at, of_draw, front, canvas);
             first_triangle += triangles;
+            if (triangles == 0 || first_triangle == triangle_end) {
+                continue;
+            }
+            // (the part's other batches write the registers these two passes left: nothing of them is skipped)
+            NativeBatch rest = of_draw;
+            rest.first_triangle = at.triangle + first_triangle;
+            rest.triangle_count = triangle_end - first_triangle;
+            rest.first_vertex = at.vertex + 2 * (one.first + one.count);
+            rest.vertex_count = part.first + part.count - (one.first + one.count);
+            if (canvas.lengthen_pair(rest)) {
+                counts_.triangles += 2 * rest.triangle_count;
+                return;
+            }
         }
     }
 

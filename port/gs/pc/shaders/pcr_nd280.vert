@@ -58,9 +58,21 @@ layout(set = 1, binding = 12, std430) readonly buffer PlacedIn {
     Placed placed[];
 };
 uvec4 job;
+#ifdef SCN_FUSE_280
+// (a fused draw's vertices are placed for both passes, the sphere pass's after the first's: SCN_JOB_BOTH_PASSES)
 Placed at_slot(uint slot) {
-    return placed[job.z + (slot - job.y) / 2u];
+    return placed[job.z + (slot - job.y)];
 }
+Placed sphere_at_slot(uint slot) {
+    return placed[job.z + (slot - job.y) + 1u];
+}
+#else
+Placed at_slot(uint slot) {
+    // (a fused draw's own depth is drawn by this shader too: its vertices' first pass)
+    uint slots = slot - job.y;
+    return placed[job.z + ((job.x & SCN_JOB_BOTH_PASSES) != 0u ? slots : slots / 2u)];
+}
+#endif
 Whole whole_of(Placed p) {
     Whole w;
     w.h = p.whole.xyz;
@@ -116,6 +128,12 @@ void main() {
     ivec2 offset = ((instance >> 28) & 1u) != 0u ? off.zw : off.xy;
     bool moving = (draws[record].info.y & ND_C_MOVING) != 0;
     Placed c = at_slot(slot);
+#ifdef SCN_FUSE_280
+    {
+        Placed shine = sphere_at_slot(slot);
+        v_sphere = vec4(shine.st.xyz, float(shine.rgba >> 24));
+    }
+#endif
     // (the colour: the kick's for a flat triangle's first pass, as pcr_nd280.vert's lit_colour(gouraud ? slot : kick))
     uvec4 rgba = scn_unpack_rgba(!sphere && !gouraud ? at_slot(kick).rgba : c.rgba);
     gl_ClipDistance[0] = c.cut;

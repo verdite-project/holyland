@@ -59,6 +59,11 @@ layout(location = 0) out vec4 o_color;
 // written)
 layout(location = 0, index = 1) out vec4 o_factor;
 #endif
+#ifdef SCN_FUSE_OVER
+// (the scene renderer's, with SCN_FUSE_280: a skin that shows what is behind it) one minus how much of what is behind
+// both passes leave (the blend's ONE_MINUS_SRC1_ALPHA)
+layout(location = 0, index = 1) out vec4 o_covered;
+#endif
 
 layout(set = 1, binding = 0) uniform usampler2D u_texels;  // RGBA8 raw (R8G8B8A8_UINT) or indices (R8_UINT)
 layout(set = 1, binding = 1) uniform sampler2D u_surface;  // a texture that is a drawn surface (its copy)
@@ -711,6 +716,17 @@ uvec3 blended_over(uvec4 cs, uvec4 cd) {
 }
 #endif
 
+#ifdef SCN_FUSE_OVER
+// ALPHA's (A - B) * C + D as Cs * x + Cd * y, for the blends scn_fuse.h takes
+vec2 shine_parts(uint alpha, float c) {
+    uint a = alpha & 3u, b = (alpha >> 2) & 3u, d = (alpha >> 6) & 3u;
+    vec2 parts = vec2(d == 0u ? 1.0 : 0.0, d == 1u ? 1.0 : 0.0);
+    parts += c * vec2(a == 0u ? 1.0 : 0.0, a == 1u ? 1.0 : 0.0);
+    parts -= c * vec2(b == 0u ? 1.0 : 0.0, b == 1u ? 1.0 : 0.0);
+    return parts;
+}
+#endif
+
 #if defined(PCR_RECORDS) && defined(PCR_DRAWS_APART)
 // (PCR_DRAWS_APART: the pixel shaded for one record at a time, pcr_common.h's PCR_EACH_RECORD; main below)
 void pcr_shade() {
@@ -770,6 +786,29 @@ void main() {
     // GPU's depth, no colour)
     return;
 #endif
+#ifdef SCN_FUSE_OVER
+    // The first pass over what is behind it, Cs As + Cd (1 - As), its As and texture this record's (0 where its alpha
+    // test fails: nothing drawn). Its part and what is left of Cd go through the sphere pass's blend below
+    float skin_a = min(((pc.alpha >> 4) & 3u) == 2u ? float(pc.clamp_hi >> 24) : float(c.a), 128.0) / 128.0;
+    vec3 skin_rgb = vec3(c.rgb) * skin_a;
+    pcr_record_at = pc.merged;
+    pcr_stq = v_sphere.xyz;
+    if (wants_uv_change()) {
+        vec2 uv = texture_uv();
+        uv_dx = dFdx(uv);
+        uv_dy = dFdy(uv);
+    }
+    uvec4 vs = uvec4(255u, 255u, 255u, uint(v_sphere.w + 0.001));
+    c = vs;
+    PCR_TEXTURE_AND_FOG(c, vs)
+    // (the sphere pass's alpha test passes everywhere, its blend one of scn_fuse.h's: linear in what is under
+    // it, so that Cd's part of the whole is one factor)
+    float shine_c = min(((pc.alpha >> 4) & 3u) == 2u ? float(pc.clamp_hi >> 24) : float(c.a), 128.0) / 128.0;
+    vec2 shine = shine_parts(pc.alpha, shine_c); // (Cs's, and what is under it's)
+    o_color = vec4((vec3(c.rgb) * shine.x + skin_rgb * shine.y) / 255.0,
+                   float((pc.flags & PCR_F_FBA) != 0u ? c.a | 0x80u : c.a) / 255.0);
+    o_covered = vec4(1.0 - shine.y * (1.0 - skin_a));
+#else
 #ifdef SCN_FUSE_280
     // The sphere pass over the first (scn_build.cpp's fuse_280): the first's colour as it writes it (unblended or its
     // blend the source alone, its alpha test passed: nothing discarded), then the sphere's pixel from its own record
@@ -853,6 +892,7 @@ void main() {
     if ((pc.flags & PCR_F_DECAL_LOSS) != 0u) {
         o_color = vec4(16.0 / 255.0, 0.0, 16.0 / 255.0, 1.0);
     }
+#endif // SCN_FUSE_OVER
 }
 #if defined(PCR_RECORDS) && defined(PCR_DRAWS_APART)
 void main() {

@@ -127,6 +127,10 @@ public:
     bool dynamic_blend() const {
         return dynamic_blend_;
     }
+    // Whether a skin that shows what is behind it can be drawn with its sphere pass in it (Material::fuse_over)
+    bool fuses_over() const {
+        return records_on_ && fused_over_280_ != nullptr;
+    }
     // the draws' fields from the scene's records (KF4_SCN_RECORDS, and the device's features): slice 3d's fusion needs them
     bool records_on() const {
         return records_on_;
@@ -287,6 +291,9 @@ private:
     // that write Z mark the stencil's decal_won (RunKey::Stencil::mark_won), and the runs of them are settled
     // (settle_run, after the run is drawn)
     bool settles(const Pass &pass, const Material &m, uint32_t record) const;
+    // The Program whose draws from the records this pipeline program draws, count if it is none of theirs
+    size_t records_program(const Vulkan::Program *program) const;
+    static void blend_over(RunKey &key);
     void settle_run(const Pending &r, Vulkan::CommandBuffer &c);
     void own_depth_first(const Pending &r, Vulkan::CommandBuffer &c);
     // (own_depth_first's) the run's calls again with no colour and their own depth, by compare
@@ -355,6 +362,7 @@ private:
     FILE *runs_log_ = nullptr; // (developers', KF4_SCN_RUNS_LOG=FILE: a line a scene recorded, its calls and runs)
     Vulkan::Program *picture_layer_ = nullptr; // (pcr_prim.vert with scn_picture_layer.frag)
     Vulkan::Program *fused_280_ = nullptr;
+    Vulkan::Program *fused_over_280_ = nullptr; // (Material::fuse_over's; none without dual-source blending)
     // (exact Z's settle: each records vertex shader with pcr_depth_reset.frag)
     std::array<Vulkan::Program *, size_t(Program::count)> depth_reset_rec_{};
     // (the own depth of the runs that discard, own_depth: each with pcr_prim.h's SCN_HOLES_ONLY)
