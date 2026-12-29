@@ -3027,7 +3027,7 @@ private:
         for (Layer &l : taken) {
             Material m = l.m;
             if (l.self_read) {
-                BoundTexture t = target_texture(l.state.tex0, l.cols, l.rows);
+                BoundTexture t = target_texture(l.state.tex0, l.cols, l.rows, texels_inside(l));
                 if (!t.ok) {
                     continue;
                 }
@@ -3047,6 +3047,16 @@ private:
             add_draw(std::move(d));
             counts_.layers_drawn++;
         }
+    }
+
+    // The texels a layer that reads the frame at its own pixels may read, from the frame's first: none past its rectangle
+    // (reads_inside). Its texture is a power of two, 512 lines for the frame's 448: the 64 more are the other buffer's,
+    // and copied, they had the frame before drawn with its brightness first
+    VkExtent2D texels_inside(const Layer &l) const {
+        const uint32_t right = uint32_t(l.rect.offset.x) + l.rect.extent.width;
+        const uint32_t bottom = uint32_t(l.rect.offset.y) + l.rect.extent.height;
+        return {(right + scale_[0] - 1) / scale_[0] - uint32_t(l.place[0]),
+                (bottom + scale_[1] - 1) / scale_[1] - uint32_t(l.place[1])};
     }
 
     // A GIF batch that is a layer (Layer above): the frame read at its own pixels (reads_own_frame's, every texel it
@@ -4697,8 +4707,11 @@ private:
         b.sampling |= tex1_surface_sampler;
     }
 
-    // A texture where a target was drawn: the target's part copied (an op), as the canvas's surface_texture
-    BoundTexture target_texture(uint64_t tex0, uint32_t cols, uint32_t rows) {
+    static constexpr VkExtent2D ALL_TEXELS = {UINT32_MAX, UINT32_MAX};
+
+    // A texture where a target was drawn: the target's part copied (an op), as the canvas's surface_texture. Of its
+    // texels, those in `read` from its first: the others are not read, and hold anything
+    BoundTexture target_texture(uint64_t tex0, uint32_t cols, uint32_t rows, VkExtent2D read = ALL_TEXELS) {
         BoundTexture b;
         uint32_t tbp = bits(tex0, 0, 14), tbw = bits(tex0, 14, 6), psm = bits(tex0, 20, 6);
         Target *from = nullptr;
@@ -4713,8 +4726,8 @@ private:
             counts_.unsupported_texture_on_target++;
             return b;
         }
-        uint32_t w = std::min(cols, from->width() - std::min(ox, from->width()));
-        uint32_t h = std::min(rows, from->height - std::min(oy, from->height));
+        const uint32_t w = std::min({cols, read.width, from->width() - std::min(ox, from->width())});
+        const uint32_t h = std::min({rows, read.height, from->height - std::min(oy, from->height)});
         if (w == 0 || h == 0) {
             counts_.unsupported_texture_on_target++;
             return b;
