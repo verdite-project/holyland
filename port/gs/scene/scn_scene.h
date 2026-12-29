@@ -66,8 +66,8 @@ struct Material {
     // (slice 3d, program 0x280's first pass with its sphere pass in it: scn_build.cpp's fuse_280) the sphere pass's
     // material, its record the one the fused shaders read after the first's (pcr_prim.h's SCN_FUSE_280); no_material: none
     uint32_t fuse = no_material;
-    // (fuse's) the first pass shows what is behind it: its blend above is its own, drawn with the sphere pass's in the
-    // shader and one factor of what is behind (pcr_prim.h's SCN_FUSE_OVER)
+    // (program 0x280's first pass) it shows what is behind it: its blend above is its own, drawn in the shader, with the
+    // sphere pass's where it has one (fuse), and one factor of what is behind (pcr_prim.h's SCN_FUSE_OVER)
     bool fuse_over = false;
     // (exact Z) a decal that writes Z, given back its own depth where it won (scn_draw.cpp's record_settled,
     // pcr_canvas.cpp's settle_decal_depth): the depth surfaces have a stencil

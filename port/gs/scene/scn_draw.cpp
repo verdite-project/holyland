@@ -269,7 +269,8 @@ void Drawer::make_programs() {
                                  : SCN_REC_SHADER(pcr_nd280_vert_fuse, &batch_vert);
     fused_280_ = device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_early_frag_fuse, &frag));
     if (device_.get_device_features().enabled_features.dualSrcBlend) {
-        fused_over_280_ = device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_early_frag_fuse_over, &frag));
+        fused_over_280_ = {device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_frag_fuse_over, &frag)),
+                           device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_early_frag_fuse_over, &frag))};
     }
     Shader *layerfs = device_.request_shader(scn_spv_scn_picture_layer_frag, sizeof(scn_spv_scn_picture_layer_frag),
                                              &frag);
@@ -506,6 +507,9 @@ bool Drawer::make_records_into(const Scene &scene, SceneRecords &p) {
         records.reserve(2 * records.size());
         for (uint32_t i = 0; i < p.own_offset; i++) {
             pcr::PrimPush own = records[i];
+            if (own.merged != 0) {
+                own.flags &= ~(3u << pcr::F_PASS_SHIFT); // (its sphere pass wrote the Z of its holes)
+            }
             own.flags &= ~(pcr::F_DECAL | pcr::F_SCN_SURFACE_TIE | pcr::F_SCN_CORNER_DEPTH);
             if (!exact_settle) {
                 own.flags = (own.flags & ~pcr::F_EXACT_Z) | pcr::F_SCN_OWN_DEPTH;
@@ -621,7 +625,19 @@ void Drawer::canonical(RunKey &k) {
 // Whether a call of key draws the same pixels in a run of state run, run then the state for both: the same state, or
 // a run blended by the source's alpha (Cs As + Cd (1 - As)) and an unblended call whose alpha out is 1.0 and is not
 // written (alpha_one, the record's SCN_ALPHA_ONE: Cs 1 + Cd 0 is Cs), either way round
-bool Drawer::merge(RunKey &run, const RunKey &key) {
+// Or parts of a body drawn over what is behind it (Material::fuse_over), some with holes: the program that discards
+// draws the others the same.
+bool Drawer::merge(RunKey &run, const RunKey &key) const {
+    const auto over = [&](const RunKey &k) { return k.program && std::ranges::count(fused_over_280_, k.program) != 0; };
+    if (run.program != key.program && over(run) && over(key)) {
+        RunKey with_holes = run;
+        with_holes.program = key.program;
+        if (!same_state(with_holes, key)) {
+            return false;
+        }
+        run.program = fused_over_280_[0];
+        return true;
+    }
     if (same_state(run, key)) {
         run.alpha_one = run.alpha_one && key.alpha_one;
         return true;
@@ -663,7 +679,7 @@ bool Drawer::merge(RunKey &run, const RunKey &key) {
 void Drawer::count_call(const RunKey &key) {
     counts_.calls++;
     RunState &r = run_;
-    auto same = [](const RunKey &a, const RunKey &b) {
+    auto same = [this](const RunKey &a, const RunKey &b) {
         RunKey m = a;
         return merge(m, b);
     };
@@ -901,7 +917,8 @@ std::shared_ptr<const ScenePlacing> Drawer::make_placing(const Scene &scene, con
         if (slot > 1) {
             continue;
         }
-        const bool both = scene.materials[d.material].fuse != no_material;
+        const Material &m = scene.materials[d.material];
+        const bool both = m.fuse != no_material || m.fuse_over; // (the shaders' places, though it have no sphere pass)
         Key key = {d.arena.get(), d.records.get(), d.native_first_vertex, d.native_vertex_count,
                    instance_of(d) | (both ? scn_job_both_passes : 0)};
         const size_t jobs_before = pending.size();
@@ -1213,8 +1230,9 @@ void Drawer::open_run(const RunKey &key, uint32_t record, const VkDrawIndirectCo
 }
 
 void Drawer::extend_run(const RunKey &state, const VkDrawIndirectCommand &command, CommandBuffer &c) {
-    // (the blend by the source's alpha where the call brings it: set now, the run not yet drawn)
-    if (state.blend != pending_.key.blend) {
+    // (the blend by the source's alpha, or the program that discards, where the call brings it: set now, the run not yet
+    // drawn)
+    if (state.blend != pending_.key.blend || state.program != pending_.key.program) {
         set_call_state(state, c);
     }
     pending_.key = state;
@@ -1421,8 +1439,8 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             key.mask = 0x1;
         } else {
             const bool early = !discards((m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | ap.mode << pcr::F_PASS_SHIFT);
-            const bool over = m.fuse_over && records && fused_over_280_;
-            key.program = over                                ? fused_over_280_
+            const bool over = m.fuse_over && records && fused_over_280_[early];
+            key.program = over ? fused_over_280_[early || m.fuse != no_material]
                           : m.fuse != no_material && records ? fused_280_
                           : m.picture_layer               ? picture_layer_
                           : pass.kind == PassKind::darken ? (records ? first_rec_[v] : first_[v])
@@ -1448,7 +1466,7 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             key.program = records ? flat_rec_[v] : flat_[v]; // (developers': KF4_SCN_FLAT, the shading's bound)
         }
         key.alpha_one = records && blend_runs_ && alpha_one(m, i) && pass.kind != PassKind::first_draw &&
-                        !m.picture_layer && m.fuse == no_material;
+                        !m.picture_layer && m.fuse == no_material && !m.fuse_over;
         key.stencil = key.zwrite && settles(pass, m, rec) ? RunKey::Stencil::mark_won : RunKey::Stencil::off;
         if (key.stencil == RunKey::Stencil::mark_won && m.program == Program::nd280 && !m.fuse_over) {
             // (program 0x280's decals, about 1,900 a picture at 009's fire: their own depth first, then their colour
@@ -1497,7 +1515,7 @@ bool Drawer::discards(uint32_t flags) {
 }
 
 size_t Drawer::records_program(const Vulkan::Program *program) const {
-    if (program == fused_over_280_) {
+    if (program && std::ranges::count(fused_over_280_, program) != 0) {
         return size_t(Program::nd280);
     }
     size_t v = 0;
@@ -1505,6 +1523,10 @@ size_t Drawer::records_program(const Vulkan::Program *program) const {
         v++;
     }
     return v;
+}
+
+bool Drawer::leaves_holes(const Vulkan::Program *program) const {
+    return program == fused_over_280_[0] || std::ranges::count(plain_rec_, program) != 0;
 }
 
 // The blend of a skin drawn with its sphere pass over what is behind it (Material::fuse_over): what the shader made of
@@ -1518,8 +1540,8 @@ void Drawer::blend_over(RunKey &key) {
 }
 
 bool Drawer::settles(const Pass &pass, const Material &m, uint32_t record) const {
-    return m.settle && (m.fuse == no_material || m.fuse_over) && !m.picture_layer && pass.kind == PassKind::plain && record != no_record &&
-           depth_reset_rec_[size_t(m.program)] != nullptr && !flat_on_;
+    return m.settle && (m.fuse == no_material || m.fuse_over) && !m.picture_layer && pass.kind == PassKind::plain &&
+           record != no_record && depth_reset_rec_[size_t(m.program)] != nullptr && !flat_on_;
 }
 
 // A run of settled decals (pcr_canvas.cpp's settle_decal_depth, a run at a time). Each is tested with the top fine
@@ -1562,7 +1584,7 @@ void Drawer::settle_run(const Pending &r, CommandBuffer &c) {
     reset.viewport.minDepth = 0.0f;
     // With exact settling, reset all winning pixels to far. An interpolated first fragment could
     // otherwise prevent the exact depth from winning the following GEQUAL test.
-    reset.viewport.maxDepth = exact_settle || r.key.program == plain_rec_[v] ? 0.0f : own_depth_most_;
+    reset.viewport.maxDepth = exact_settle || leaves_holes(r.key.program) ? 0.0f : own_depth_most_;
     set_call_state(reset, c);
     c.set_viewport(reset.viewport);
     c.set_depth_compare(VK_COMPARE_OP_ALWAYS);
@@ -1594,7 +1616,7 @@ void Drawer::own_depth(const Pending &r, VkCompareOp compare, CommandBuffer &c) 
     // The original program already computes exact Z and respects the material's alpha test.
     // Keep its viewport as well. Only the interpolated path needs the 16-bit depth range.
     if (!exact_settle) {
-        own.program = r.key.program == plain_rec_[v] ? own_cut_rec_[v] : depth_reset_rec_[v];
+        own.program = leaves_holes(r.key.program) ? own_cut_rec_[v] : depth_reset_rec_[v];
         own.viewport.minDepth = 0.0f;
         own.viewport.maxDepth = own_depth_most_;
     }
@@ -1776,9 +1798,12 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
                     }
                 }
             }
-            if (!first && fused_over_280_) {
+            for (Vulkan::Program *program : fused_over_280_) {
+                if (first || !program) {
+                    continue;
+                }
                 RunKey key; // (its one blend, tested GEQUAL, written: scn_build.cpp's fuse_280; settled or not)
-                key.program = fused_over_280_;
+                key.program = program;
                 key.ztest = key.zwrite = true;
                 key.zcompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
                 key.mask = 0xF;
@@ -1786,6 +1811,13 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
                 list(key);
                 if (settle) {
                     key.stencil = RunKey::Stencil::mark_won;
+                    list(key);
+                }
+                if (settle && exact_settle) { // (the own depth, by the same program)
+                    key.stencil = RunKey::Stencil::off;
+                    key.blend = false;
+                    key.mask = 0;
+                    canonical(key);
                     list(key);
                 }
             }

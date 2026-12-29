@@ -708,6 +708,8 @@ private:
         // (the first pass: every corner's alpha the colour's scale and bias's, min(w * 0 + 128, 255), when they are 0
         // and 128; the sphere pass's alpha is vertex 1's of the same, the same 0x80)
         nb.alpha_is_one = k.scale[3] == 0.0f && k.bias[3] == 128.0f;
+        const bool one_alpha = k.scale[3] == 0.0f && k.bias[3] >= 1.0f && k.bias[3] <= 128.0f;
+        nb.corner_alpha = one_alpha ? uint8_t(k.bias[3]) : 0;
         for (const auto &mesh : fetched_) {
             if (mesh->format != RD_VF_FLOAT_SKIN) {
                 counts_.unsupported++;
@@ -774,6 +776,7 @@ private:
             nb.triangle_count = triangle_count;
             nb.first_vertex = at.vertex + 2 * first;
             nb.vertex_count = count;
+            nb.sphere_follows = pass == 0 && b.sphere;
             nb.instance |= ((prim >> 9) & 1) << 28 | pass << 29 | ((prim >> 3) & 1) << 30;
             name_picture(nb);
             canvas.native_batch(front.registers(), prim, nb);

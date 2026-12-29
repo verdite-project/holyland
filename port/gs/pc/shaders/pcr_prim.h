@@ -776,6 +776,10 @@ void main() {
     PCR_TEXTURE_AND_FOG(c, vc)
 #ifndef PCR_EARLY
     uint pass = (pc.flags >> PCR_F_PASS_SHIFT) & 3u;
+#ifdef SCN_FUSE_OVER
+    // (a hole of the skin is its sphere pass's to draw, or to write the Z of)
+    pass = pc.merged != 0u ? 0u : pass;
+#endif
     if (pass != 0u && alpha_passes(c.a) != (pass == 1u)) {
         trace(PCR_TRACE_ALPHA_DISCARD, c);
         discard;
@@ -791,20 +795,23 @@ void main() {
     // test fails: nothing drawn). Its part and what is left of Cd go through the sphere pass's blend below
     float skin_a = min(((pc.alpha >> 4) & 3u) == 2u ? float(pc.clamp_hi >> 24) : float(c.a), 128.0) / 128.0;
     vec3 skin_rgb = vec3(c.rgb) * skin_a;
-    pcr_record_at = pc.merged;
-    pcr_stq = v_sphere.xyz;
-    if (wants_uv_change()) {
-        vec2 uv = texture_uv();
-        uv_dx = dFdx(uv);
-        uv_dy = dFdy(uv);
+    vec2 shine = vec2(0.0, 1.0); // (the sphere pass's blend: Cs's part, and what is under it's; no sphere pass)
+    if (pc.merged != 0u) {
+        pcr_record_at = pc.merged;
+        pcr_stq = v_sphere.xyz;
+        if (wants_uv_change()) {
+            vec2 uv = texture_uv();
+            uv_dx = dFdx(uv);
+            uv_dy = dFdy(uv);
+        }
+        uvec4 vs = uvec4(255u, 255u, 255u, uint(v_sphere.w + 0.001));
+        c = vs;
+        PCR_TEXTURE_AND_FOG(c, vs)
+        // (the sphere pass's alpha test passes everywhere, its blend one of scn_fuse.h's: linear in what is under
+        // it, so that Cd's part of the whole is one factor)
+        float shine_c = min(((pc.alpha >> 4) & 3u) == 2u ? float(pc.clamp_hi >> 24) : float(c.a), 128.0) / 128.0;
+        shine = shine_parts(pc.alpha, shine_c);
     }
-    uvec4 vs = uvec4(255u, 255u, 255u, uint(v_sphere.w + 0.001));
-    c = vs;
-    PCR_TEXTURE_AND_FOG(c, vs)
-    // (the sphere pass's alpha test passes everywhere, its blend one of scn_fuse.h's: linear in what is under
-    // it, so that Cd's part of the whole is one factor)
-    float shine_c = min(((pc.alpha >> 4) & 3u) == 2u ? float(pc.clamp_hi >> 24) : float(c.a), 128.0) / 128.0;
-    vec2 shine = shine_parts(pc.alpha, shine_c); // (Cs's, and what is under it's)
     o_color = vec4((vec3(c.rgb) * shine.x + skin_rgb * shine.y) / 255.0,
                    float((pc.flags & PCR_F_FBA) != 0u ? c.a | 0x80u : c.a) / 255.0);
     o_covered = vec4(1.0 - shine.y * (1.0 - skin_a));

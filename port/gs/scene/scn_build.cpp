@@ -324,7 +324,9 @@ public:
         counts_.native_batches++;
         const DrawState state = state_of(file, prim);
         size_t draws = scene_.draws.size(), materials = scene_.materials.size();
-        const bool repeated = !sphere_of_first && draw_repeated(state, nb);
+        // (a first pass whose sphere pass comes next is a draw of its own, for the two to be one)
+        const bool apart = nb.sphere_follows && over_on_ && drawer_.fuses_over();
+        const bool repeated = !sphere_of_first && !apart && draw_repeated(state, nb);
         Batch b;
         b.state = state;
         b.native = true;
@@ -367,6 +369,7 @@ public:
             if (pass_.open && scene_.draws.size() == draws + 1) {
                 const Draw &d = scene_.draws.back();
                 if (d.native && d.instance == nb.instance && d.first_triangle == nb.first_triangle) {
+                    follow_fused(b, materials);
                     fuse_ = {true, b.state, nb.instance, nb.triangle_count, nb.alpha_is_one, blend_covers(b), draws,
                              scene_.steps.size(), pass_.index, scene_.materials.size() == materials + 1};
                 }
@@ -419,29 +422,61 @@ public:
     // the state changed at every batch and Depth High settled each: an ice golem was 434 draws of 2 to 28 triangles.)
     const char *not_fusable_over(const Fuse &skin, const Batch &sb, const Material &first) const {
         const DrawState &a = skin.state, &s = sb.state;
-        const uint32_t by = bits(a.alpha, 4, 2);
-        if (skin.covers || !bits(a.prim, 6, 1) || bits(a.alpha, 0, 2) != 0 || bits(a.alpha, 2, 2) != 1 ||
-            bits(a.alpha, 6, 2) != 1 || by == 1 || first.passes[0].mask != 0xFu) {
-            return "the first pass's blend";
+        if (const char *why = not_drawn_over(a, skin.covers, first)) {
+            return why;
         }
-        if (bits(a.pabe, 0, 1) || bits(s.pabe, 0, 1) || !bits(a.colclamp, 0, 1) || !bits(s.colclamp, 0, 1)) {
+        if (bits(s.pabe, 0, 1) || !bits(s.colclamp, 0, 1)) {
             return "PABE or COLCLAMP";
         }
-        // the first's alpha test: where it fails its As is 0, which draws nothing, and the sphere pass writes the Z
-        if (bits(a.test, 0, 1) && bits(a.test, 1, 3) != 1 && !(by == 0 && fails_only_at_zero(a.test))) {
-            return "the first pass's alpha test";
-        }
-        if (!skin.alpha_one || !passes_from(s.test, alpha_range(sb).lo)) {
+        // (alpha_range's is for corners of 128: MODULATE takes the least down with theirs)
+        const uint32_t corner = sb.nb.corner_alpha;
+        if (corner == 0 || !passes_from(s.test, std::min(alpha_range(sb).lo * corner >> 7, corner))) {
             return "the sphere's alpha test";
         }
         if (!bits(s.prim, 6, 1) || !blends_over_skin(s.alpha)) {
             return "the sphere's blend";
         }
-        const bool geequal = bits(a.test, 16, 3) == 5 && bits(s.test, 16, 3) == 5; // (ZTE, ZTST 2)
-        if (!geequal || bits(a.zbuf, 32, 1) || bits(s.zbuf, 32, 1)) {
+        if (bits(s.test, 16, 3) != 5 || bits(s.zbuf, 32, 1)) { // (ZTE, ZTST 2)
             return "the Z test";
         }
         return not_alike(a, sb, first);
+    }
+
+    // Why a skin (its state, whether nothing behind it shows, its material) cannot be drawn by the shader that draws it
+    // over what is behind it (Material::fuse_over), with a sphere pass or none, or nullptr
+    static const char *not_drawn_over(const DrawState &a, bool covers, const Material &m) {
+        const uint32_t by = bits(a.alpha, 4, 2);
+        if (covers || !bits(a.prim, 6, 1) || bits(a.alpha, 0, 2) != 0 || bits(a.alpha, 2, 2) != 1 ||
+            bits(a.alpha, 6, 2) != 1 || by == 1 || m.passes[0].mask != 0xFu) {
+            return "the first pass's blend";
+        }
+        if (bits(a.pabe, 0, 1) || !bits(a.colclamp, 0, 1)) {
+            return "PABE or COLCLAMP";
+        }
+        // its alpha test: where it fails its As is 0, which draws nothing, and a sphere pass writes the Z
+        if (bits(a.test, 0, 1) && bits(a.test, 1, 3) != 1 && !(by == 0 && fails_only_at_zero(a.test))) {
+            return "the first pass's alpha test";
+        }
+        if (bits(a.test, 16, 3) != 5 || bits(a.zbuf, 32, 1)) { // (ZTE, ZTST 2)
+            return "the Z test";
+        }
+        return m.pass_count != 1 || m.dest || m.surface || m.picture_layer ? "the first pass's material" : nullptr;
+    }
+
+    // A skin b just drawn, the scene's last draw, right after one of a body drawn over what is behind it
+    // (Material::fuse_over): drawn by the same shader, without a sphere pass, so that the body stays one run where some
+    // of its parts have no shine. (Its material its own: others may share it, or be compared with it)
+    void follow_fused(const Batch &b, size_t materials_before) {
+        const size_t n = scene_.draws.size();
+        if (!over_on_ || !drawer_.fuses_over() || scene_.passes[pass_.index].draw_count < 2 ||
+            scene_.materials.size() != materials_before + 1 || !scene_.materials[scene_.draws[n - 2].material].fuse_over) {
+            return;
+        }
+        Material &m = scene_.materials.back();
+        if (scene_.draws[n - 1].material == materials_before && !not_drawn_over(b.state, blend_covers(b), m)) {
+            m.fuse_over = true;
+            counts_.fuse_followed++;
+        }
     }
 
     // Why the pair cannot be one draw with the first pass's colour written as it is, or nullptr
@@ -561,9 +596,10 @@ public:
     bool fuse_280(const Batch &sb) {
         Draw &d = scene_.draws[fuse_.draw];
         const Material first = scene_.materials[d.material];
-        const char *why = fuse_on_ ? not_fusable(fuse_.state, fuse_.alpha_one, sb, first) : "covering";
-        const bool over = why != nullptr && over_on_ && drawer_.fuses_over() && !not_fusable_over(fuse_, sb, first);
-        if (why && !over) {
+        const bool covers = fuse_on_ && !not_fusable(fuse_.state, fuse_.alpha_one, sb, first);
+        const bool over = !covers && over_on_ && drawer_.fuses_over();
+        const char *why = covers ? nullptr : over ? not_fusable_over(fuse_, sb, first) : "not asked for";
+        if (why) {
             fuse_refused_[why]++;
             return false;
         }
@@ -2101,21 +2137,19 @@ public:
                     "[stats] scene renderer scenery: %llu batches drawn solid first, %llu kept in place\n",
                     (unsigned long long)counts_.surfaces_ordered, (unsigned long long)counts_.surfaces_kept);
         }
-        if (counts_.pairs_lengthened) {
-            fprintf(stderr, "[stats] scene renderer 0x280 see-through skins with their shines: %llu parts, a draw each\n",
-                    (unsigned long long)counts_.pairs_lengthened);
-        }
-        if (fuse_on_) {
+        if (counts_.fuse_firsts) {
             std::string why;
             for (const auto &[k, n] : fuse_refused_) {
                 why += "; " + k + " " + std::to_string(n);
             }
             fprintf(stderr,
                     "[stats] scene renderer 0x280 fused: %llu of %llu first passes drawn with their sphere pass (%llu "
-                    "with the pair before's materials); drawn apart%s; drawn without their sphere pass for want of its "
-                    "record %llu\n",
+                    "with the pair before's materials; %llu made longer by the rest of their part), %llu that have none by "
+                    "the same shader; drawn apart%s; "
+                    "drawn without their sphere pass for want of its record %llu\n",
                     (unsigned long long)counts_.fused, (unsigned long long)counts_.fuse_firsts,
-                    (unsigned long long)counts_.fused_same, why.empty() ? ": none" : why.c_str(),
+                    (unsigned long long)counts_.fused_same, (unsigned long long)counts_.pairs_lengthened,
+                    (unsigned long long)counts_.fuse_followed, why.empty() ? ": none" : why.c_str(),
                     (unsigned long long)drawer_.counts().fused_unrecorded);
         }
         if (counts_.frames_kept || counts_.frames_not_kept) {
@@ -5844,7 +5878,8 @@ private:
         // A native batch with the last draw's material, in its pass: that material again (the drawer sets nothing new
         // for it), and where its triangles go on from the last's in the same record, the last draw made longer (as the
         // canvas's batch of runs: pcr_canvas.cpp's native_batch). The shadows' numbers go on as their triangles do.
-        Draw *last = b.native ? joinable_draw(*colour, depth, shadow, d) : nullptr;
+        const bool joins = b.native && !(b.nb.sphere_follows && over_on_ && drawer_.fuses_over());
+        Draw *last = joins ? joinable_draw(*colour, depth, shadow, d) : nullptr;
         if (last && same_material(scene_.materials[last->material], m)) {
             d.material = last->material;
             const Material &mm = scene_.materials[d.material];
@@ -5932,7 +5967,8 @@ private:
         if (a.program != b.program || a.pass_count != b.pass_count || a.ztest != b.ztest || a.zcompare != b.zcompare ||
             a.texels.get() != b.texels.get() || a.surface.get() != b.surface.get() ||
             a.sampled.get() != b.sampled.get() || a.dest.get() != b.dest.get() || a.sampler != b.sampler ||
-            a.clut != b.clut || a.fuse != b.fuse || a.fuse_over != b.fuse_over || a.settle != b.settle || memcmp(&a.push, &b.push, sizeof(a.push)) != 0 ||
+            a.clut != b.clut || a.fuse != b.fuse || a.fuse_over != b.fuse_over || a.settle != b.settle ||
+            memcmp(&a.push, &b.push, sizeof(a.push)) != 0 ||
             memcmp(a.constants, b.constants, sizeof(a.constants)) != 0) {
             return false;
         }
@@ -6279,6 +6315,7 @@ private:
         uint64_t shader_blends = 0, read_backs = 0;
         uint64_t surfaces_ordered = 0, surfaces_kept = 0; // (the scenery's batches, and those kept in place: scn_order.h)
         uint64_t pairs_lengthened = 0; // (lengthen_pair)
+        uint64_t fuse_followed = 0; // (follow_fused)
         uint64_t grouped = 0; // (0x280 pairs marked to be drawn apart: scn_group.h)
         uint64_t fuse_firsts = 0, fused = 0, fused_same = 0; // (slice 3d: first passes, pairs drawn as one, of them the
                                                              // pair before's materials again)

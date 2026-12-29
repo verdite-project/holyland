@@ -53,6 +53,11 @@ struct NativeBatch {
     // which the lights do not touch). False when not known. A blend by As that is then the source alone is drawn
     // without the blend (pcr_canvas.cpp's blend_is_source).
     bool alpha_is_one = false;
+    // (program 0x280) every corner's alpha, in both passes, where it is one value from 1 to 128 (a creature fading in or
+    // out has less than 128); 0: not known
+    uint8_t corner_alpha = 0;
+    // (program 0x280) a first pass whose sphere pass over the same triangles is the next batch
+    bool sphere_follows = false;
     // (developers' counters, KF4_PC_TIES and KF4_PC_OVERDRAW: pcr_canvas.cpp; the scene's DATE: scn_build.cpp) the draw it
     // is of: its RdDraw's kind (RD_KIND_*) and identity (port/include/port/render.h: the owner's EE address, the part, a
     // slot)

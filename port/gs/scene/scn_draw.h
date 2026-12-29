@@ -129,7 +129,7 @@ public:
     }
     // Whether a skin that shows what is behind it can be drawn with its sphere pass in it (Material::fuse_over)
     bool fuses_over() const {
-        return records_on_ && fused_over_280_ != nullptr;
+        return records_on_ && fused_over_280_[0] != nullptr;
     }
     // the draws' fields from the scene's records (KF4_SCN_RECORDS, and the device's features): slice 3d's fusion needs them
     bool records_on() const {
@@ -251,7 +251,9 @@ private:
     };
     static bool same_state(const RunKey &a, const RunKey &b);
     static void canonical(RunKey &k);
-    static bool merge(RunKey &run, const RunKey &key);
+    bool merge(RunKey &run, const RunKey &key) const;
+    // Whether a run's program may leave out pixels its triangles cover
+    bool leaves_holes(const Vulkan::Program *program) const;
     static bool alpha_one(const Material &m, uint32_t pass);
     void prepare(const Scene &scene);
     std::shared_ptr<const SceneRecords> make_records(const Scene &scene);
@@ -362,7 +364,8 @@ private:
     FILE *runs_log_ = nullptr; // (developers', KF4_SCN_RUNS_LOG=FILE: a line a scene recorded, its calls and runs)
     Vulkan::Program *picture_layer_ = nullptr; // (pcr_prim.vert with scn_picture_layer.frag)
     Vulkan::Program *fused_280_ = nullptr;
-    Vulkan::Program *fused_over_280_ = nullptr; // (Material::fuse_over's; none without dual-source blending)
+    // (Material::fuse_over's, by whether nothing is discarded: early; none without dual-source blending)
+    std::array<Vulkan::Program *, 2> fused_over_280_ = {};
     // (exact Z's settle: each records vertex shader with pcr_depth_reset.frag)
     std::array<Vulkan::Program *, size_t(Program::count)> depth_reset_rec_{};
     // (the own depth of the runs that discard, own_depth: each with pcr_prim.h's SCN_HOLES_ONLY)
