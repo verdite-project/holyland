@@ -1704,6 +1704,7 @@ int get_bow_reticle() {
 }
 void set_bow_reticle(int on) {
     port_settings.bow_reticle = on;
+    changed();
 }
 int get_skip_logos() {
     return port_settings.skip_logos != 0;
