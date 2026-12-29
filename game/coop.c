@@ -1021,7 +1021,7 @@ static void trace(void) {
 /* ---- KF4_COOP_SCRIPT="VBLANK WHAT A B;...": what a test does at a vblank, which a player would take minutes to ----
    hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; kind K ON: every one of a kind;
    drop ITEM, pile GOLD: before the player; garble N: N bytes of the shared world;
-   map N: this player there; leave */
+   map N: this player there; save: as at a save point; leave */
 
 static void do_scripted(const char *what, int a, int b) {
     if (strcmp(what, "hit") == 0) {
@@ -1089,6 +1089,8 @@ static void do_scripted(const char *what, int a, int b) {
     } else if (strcmp(what, "map") == 0 && map_on_disc(a)) {
         coop.restart_expected = 1;
         Quick_RestartOnMap(a);
+    } else if (strcmp(what, "save") == 0) {
+        port_event("co-op save: the host's to write %d", Coop_SaveIsTheHosts());
     } else if (strcmp(what, "leave") == 0) {
         port_coop_ask_leave();
     }
