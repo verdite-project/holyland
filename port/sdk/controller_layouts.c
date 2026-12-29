@@ -95,6 +95,13 @@ int controller_layout_takes(ControllerLayout layout, int binding) {
     return 0;
 }
 
+int controller_buttons_swapped(int binding) {
+    if (binding == BINDING_NONE) {
+        return binding;
+    }
+    return binding == PAD(SOUTH) ? PAD(EAST) : binding == PAD(EAST) ? PAD(SOUTH) : binding;
+}
+
 int controller_layout_keeps(ControllerLayout layout, int action, int binding, const int *own_defaults,
                             int default_count) {
     int i;

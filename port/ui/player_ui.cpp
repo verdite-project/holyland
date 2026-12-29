@@ -594,6 +594,14 @@ void prompt(std::string &out, const std::string &keys, const char *what) {
     out += "</prompt>";
 }
 
+// The controller's buttons that choose and back out: each other's with Japanese buttons
+ui::PadButton confirm_button() {
+    return port_controls_japanese_buttons() ? ui::PadButton::east : ui::PadButton::south;
+}
+ui::PadButton back_button() {
+    return port_controls_japanese_buttons() ? ui::PadButton::south : ui::PadButton::east;
+}
+
 std::string prompts_rml() {
     using ui::PadButton;
     std::string out;
@@ -605,8 +613,8 @@ std::string prompts_rml() {
     if (menu.device != Device::pad) {
         left_right += key_rml("Right");
     }
-    std::string confirm = input_rml(PadButton::south, "Return");
-    std::string back = input_rml(PadButton::east, "Escape");
+    std::string confirm = input_rml(confirm_button(), "Return");
+    std::string back = input_rml(back_button(), "Escape");
     std::string sections = input_rml(PadButton::left_shoulder, "Q") + input_rml(PadButton::right_shoulder, "E");
     if (port_controls_listening(nullptr, nullptr)) {
         prompt(out, "", menu.model.slot() >= BINDING_PAD_SLOT ? "Press a controller button" : "Press a key or mouse button");
@@ -648,8 +656,8 @@ std::string setup_prompts_rml() {
         up_down += key_rml("Down");
         left_right += key_rml("Right");
     }
-    std::string confirm = input_rml(PadButton::south, "Return");
-    std::string back = input_rml(PadButton::east, "Escape");
+    std::string confirm = input_rml(confirm_button(), "Return");
+    std::string back = input_rml(back_button(), "Escape");
     if (menu.setup.model().list_open()) {
         prompt(out, up_down, "Choose");
         prompt(out, confirm, "Pick");
@@ -805,7 +813,7 @@ bool repeats(int input) {
 }
 
 int pad_input(Uint8 button) {
-    switch (button) {
+    switch (BINDING_CODE(port_controls_on_controller(BINDING_PAD | button))) {
     case SDL_GAMEPAD_BUTTON_DPAD_UP:
         return int(ui::MenuInput::up);
     case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
@@ -1201,6 +1209,13 @@ extern "C" int port_player_ui_event(const void *sdl_event) {
         return 1;
     }
     if (pad_chord(event)) {
+        return 1;
+    }
+    if (port_controls_event_presses(&event, ACTION_PLAYER_MENU) && !menu.in_setup) {
+        if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            use_pad(event.gbutton.which);
+        }
+        toggle_open(!menu.open);
         return 1;
     }
     if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr && !menu.in_setup) {

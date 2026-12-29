@@ -42,7 +42,9 @@ is not borrowed.
   choice's list, turns a toggle over, or does an action; Esc (Backspace) closes the list, then the menu; Q / E (Page
   Up / Down, Tab / Shift+Tab) change the section; Delete empties a binding's slot; F1 closes. F11 still switches full screen.
 - **Controller**: d-pad or left stick (held: repeats), Cross (A) chooses, Circle (B) backs out, Square (X) empties a
-  binding's slot, L1 / R1 change the section, Start or L3 + R3 close it.
+  binding's slot, L1 / R1 change the section, Start or L3 + R3 close it. A button bound to "Open / close this menu"
+  (Key Bindings; the touchpad on a PlayStation controller) does as L3 + R3. With Japanese Buttons on (Controls), Circle
+  chooses and Cross backs out, here as in the game.
 - **Controller pictures** (2026-11-21): once a controller was used, the prompts along the bottom, the section keys
   in the sidebar and the controller slot of each key binding show its buttons as pictures, in its own family's look:
   PlayStation's (Cross, Circle, L1), Xbox's (A, B, LB; also Steam Deck and other controllers) or a Switch's (B, A, L,

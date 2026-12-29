@@ -1124,6 +1124,14 @@ void set_menu_middle(int action) {
     port_controls_set_menu_mouse(2, action);
     changed();
 }
+int get_japanese_buttons() {
+    return port_controls_japanese_buttons();
+}
+void set_japanese_buttons(int on) {
+    port_controls_set_japanese_buttons(on);
+    changed();
+}
+
 const char menu_mouse_help[] =
     "The button this click presses in the game's menus, the pause and conversations. In play, clicks follow Key "
     "bindings.";
@@ -1134,6 +1142,9 @@ const SettingRow controls_rows[] = {
      "uses the shortcut.\nModern (Triggers): RT attacks, LT casts, RB acts (A too), LB uses the shortcut.\nMenus keep "
      "the original buttons. A modern layout turns on Twin-Stick Controls.",
      RowKind::choice, controller_layouts, {}, get_controller_layout, set_controller_layout},
+    {"Japanese Buttons",
+     "On a controller, Circle (B) confirms and acts, and Cross (A) goes back and opens the game's menu, as in Japan.",
+     RowKind::toggle, on_off, {}, get_japanese_buttons, set_japanese_buttons},
     {"Twin-Stick Controls", "Left stick moves and strafes, right stick looks. Off uses the original layout.",
      RowKind::toggle, on_off, {}, get_twin_stick, set_twin_stick},
     {"Stick Turn Speed",

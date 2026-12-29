@@ -140,6 +140,13 @@ int main(void) {
         snprintf(what, sizeof(what), "%s: its name read back", controller_layout_id(layout));
         check(what, controller_layout_from_id(controller_layout_id(layout)) == layout);
     }
+    check("Japanese buttons: A and B change places, both ways",
+          controller_buttons_swapped(PAD(SOUTH)) == PAD(EAST) && controller_buttons_swapped(PAD(EAST)) == PAD(SOUTH));
+    check("Japanese buttons: every other binding is itself",
+          controller_buttons_swapped(PAD(WEST)) == PAD(WEST) &&
+              controller_buttons_swapped(TRIGGER(RIGHT)) == TRIGGER(RIGHT) &&
+              controller_buttons_swapped(BINDING_KEY | 1) == (BINDING_KEY | 1) &&
+              controller_buttons_swapped(BINDING_NONE) == BINDING_NONE);
     check("an unknown name is no layout", controller_layout_from_id("verdite") == -1 &&
                                               controller_layout_from_id(NULL) == -1);
     check("at most `max` written", controller_layout_play_bindings(CONTROLLER_LAYOUT_MODERN_TRIGGERS, ACTION_CROSS,

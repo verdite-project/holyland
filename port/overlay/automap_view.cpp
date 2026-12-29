@@ -1681,21 +1681,6 @@ void draw_full(const PortAutomapPlayer &own, ImVec2 g0, ImVec2 g1) {
     }
 }
 
-bool map_key(const SDL_Event *event) {
-    for (int slot = 0; slot < BINDING_SLOTS; slot++) {
-        int b = port_controls_binding(ACTION_MAP, slot);
-        if (b == BINDING_NONE)
-            continue;
-        if (event->type == SDL_EVENT_KEY_DOWN && BINDING_KIND(b) == BINDING_KEY && BINDING_CODE(b) == (int)event->key.scancode)
-            return true;
-        if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && BINDING_KIND(b) == BINDING_PAD && BINDING_CODE(b) == event->gbutton.button)
-            return true;
-        if (event->type == SDL_EVENT_JOYSTICK_BUTTON_DOWN && BINDING_KIND(b) == BINDING_JOY && BINDING_CODE(b) == event->jbutton.button)
-            return true;
-    }
-    return false;
-}
-
 } // namespace
 
 // ---- For overlay.cpp ----------------------------------------------------------------------------------------
@@ -1742,9 +1727,10 @@ bool automap_view_event(const SDL_Event *event) {
             return true;
         }
     }
-    bool repeat = event->type == SDL_EVENT_KEY_DOWN && event->key.repeat;
-    if (!repeat && (map_key(event) || (event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_ESCAPE) ||
-                    (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event->gbutton.button == SDL_GAMEPAD_BUTTON_EAST))) {
+    bool escape = event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat && event->key.scancode == SDL_SCANCODE_ESCAPE;
+    bool back = event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+                port_controls_on_controller(BINDING_PAD | event->gbutton.button) == (BINDING_PAD | SDL_GAMEPAD_BUTTON_EAST);
+    if (escape || back || port_controls_event_presses(event, ACTION_MAP)) {
         port_automap_set_full_open(0);
         return true;
     }

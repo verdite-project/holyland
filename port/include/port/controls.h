@@ -84,6 +84,9 @@ typedef enum {
     ACTION_SHOW_FPS,      /* the frame-rate counter shown or hidden (port_options.show_fps): F3 */
     ACTION_STATS_PANEL,   /* the extended stats mod's panel shown or hidden (port/include/port/stats.h): F6 */
     ACTION_MAP,           /* the automap mod: the full map opened or closed (port/include/port/automap.h): M */
+    ACTION_MINIMAP,       /* its minimap shown or hidden: N */
+    ACTION_PLAYER_MENU,   /* the player menu, beside F1 and L3 + R3: a PlayStation controller's touchpad. Taken from the
+                             events (port_controls_event_presses), as the menu open holds the input */
     ACTION_WEAPON_SWAP,   /* the hands mod (port/include/port/hands.h): the other weapon; its d-pad is the hands' in play */
     ACTION_SPELL_SWAP,    /* the other spell */
     ACTION_HOTKEY_NEXT,   /* the next hotkey that holds something */
@@ -112,6 +115,12 @@ typedef enum {
 #define BINDING_KIND(b) ((b) & 0x7FFF0000)
 #define BINDING_CODE(b) ((b) & 0xFFFF)
 
+/* The bindings are kept as on a Western PS2. With Japanese buttons (port_controls_japanese_buttons) the controller's
+   bottom and right face buttons are each other's, everywhere at once: the binding as the controller has it, and back
+   (any other binding, and every one with Western buttons, is itself). */
+int port_controls_on_controller(int binding);
+/* The event presses (down, no repeat) one of the action's keys or controller buttons (triggers left out) */
+int port_controls_event_presses(const void *sdl_event, int action);
 const char *port_controls_action_label(int action); /* "Cross", "Left stick up", "Quick save" */
 const char *port_controls_action_id(int action);    /* "cross", "left_stick_up": settings.json's names */
 int port_controls_action_used(int action); /* the action means something (its mod is on) */
@@ -169,6 +178,10 @@ void port_controls_set_mouse_lead(int on);
    Setting it changes nothing else (the player menu turns twin-stick on with a modern one). */
 int port_controls_layout(void);
 void port_controls_set_layout(int layout);
+/* Japanese buttons: on a controller Circle (B) confirms and acts, Cross (A) backs out and opens the game's menu, in
+   play, the game's menus and the player menu. Off by default. */
+int port_controls_japanese_buttons(void);
+void port_controls_set_japanese_buttons(int on);
 /* How far a trigger bound as a button (LT, RT) is pulled before it presses, in percent of its travel: 50 by
    default, as before 2026-12 */
 #define PORT_TRIGGER_PRESS_MIN 5
