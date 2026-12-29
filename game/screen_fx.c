@@ -39,6 +39,7 @@
    - trade=N: the shop's screen N opened once, when the player has had control 60 frames, as a script does
      (ScriptCmd_OpenTrade); smith: the smith's (ScriptCmd_OpenSmith)
    - faded=A: every creature drawn at alpha A (0 to 128: as it fades in, or out when it dies)
+   - effects=N[:F]: effect N (effect_table), four of it 600 ahead of the player, and every F game frames (20) the next
    - savepoint: the save screen opened once, when the player has had control 60 frames, as a save point opens it
      (game_status.save_requested: SaveScreen_Run, its backdrop of the frame; this one changes the game)
    KF4_FX_LOG=1 prints, every 60 frames, the map, the player's place and the Dark Succubus' distance. */
@@ -53,6 +54,9 @@
 #include "player/player.h"
 #include "gfx/packet.h"
 #include "core/game.h"
+#include "effect/effect.h"
+
+extern EffectKindHandlers effect_kind_handlers[256];
 
 void GsDraw_CopyFrameToTexture(int fbp, int psm, int width, int height);
 void GsDraw_ResetDrawTarget(void);
@@ -102,6 +106,7 @@ enum {
     FX_TRADE = 1 << 24,
     FX_SMITH = 1 << 25,
     FX_FADED = 1 << 26,
+    FX_EFFECTS = 1 << 27,
 };
 
 static const struct {
@@ -118,6 +123,7 @@ static const struct {
 
 static int fx_mapchange, fx_in_play, fx_crystal, fx_trade;
 static float fx_faded;
+static int fx_effect, fx_effect_frames = 20;
 static int fx_read, fx, fx_log, fx_spell, fx_mapview, fx_creature, fx_creature_done, fx_creature_seen;
 static float fx_creature_distance = 600.0f;
 static float fx_creature_heading = -1.0f; /* degrees; below 0: the player's own */
@@ -171,6 +177,9 @@ static void fx_parse(void) {
             } else if (n > 6 && strncmp(p, "faded=", 6) == 0) {
                 fx |= FX_FADED;
                 fx_faded = (float)atof(p + 6);
+            } else if (n > 8 && strncmp(p, "effects=", 8) == 0) {
+                fx |= FX_EFFECTS;
+                sscanf(p + 8, "%d:%d", &fx_effect, &fx_effect_frames);
             } else if (n > 6 && strncmp(p, "trade=", 6) == 0) {
                 fx |= FX_TRADE;
                 fx_trade = atoi(p + 6);
@@ -229,6 +238,27 @@ static Entity *nearest_succubus(float *distance) {
 
 /* Called at the start of each game frame's draw (FrameInterp_BeginFrame's caller, before anything is
    drawn): what changes the game itself (spell, flower) */
+/* Four of an effect, side by side 600 ahead of the player, the only ones there. Every effect stays where it starts (kind 4, EffectLoop_Start):
+   the other kinds' motions need the creature, the bones or the target they were made for. */
+static void start_effects(int effect_id) {
+    float h = player_state.rotation.y;
+    Vector4 rotation = {0.0f, h, 0.0f, 0.0f};
+    int i, slot = -1;
+
+    for (i = 0; i < 256; i++) {
+        effect_kind_handlers[i] = effect_kind_handlers[4];
+    }
+    Effect_DebugFreeAllButPlayer();
+    for (i = 0; i < 4; i++) {
+        float aside = (i - 1.5f) * 120.0f;
+        Vector4 at = {player_state.position.x + sinf(h) * 600.0f + cosf(h) * aside, player_state.position.y - 100.0f,
+                      player_state.position.z + cosf(h) * 600.0f - sinf(h) * aside, 1.0f};
+
+        slot = Effect_Spawn(effect_id, &at, &rotation, active_entities_head, 0, NULL);
+    }
+    fprintf(stderr, "[fx] frame %u: effect %d%s\n", frame_counter, effect_id, slot < 0 ? " (none)" : "");
+}
+
 void ScreenFx_Frame(void) {
     if (!fx_read) {
         fx_parse();
@@ -267,6 +297,9 @@ void ScreenFx_Frame(void) {
                 ENTITY_MODEL(e)->alpha = e->model_alpha = fx_faded;
             }
         }
+    }
+    if ((fx & FX_EFFECTS) && fx_in_play > 60 && fx_effect_frames > 0 && frame_counter % fx_effect_frames == 0) {
+        start_effects(fx_effect++);
     }
     if (fx & FX_SPELL) {
         player_state.equipped_magic = (u8)fx_spell;
