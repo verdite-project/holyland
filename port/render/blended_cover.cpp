@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
+#include <utility>
 
 #include "render_internal.hpp"
 
@@ -31,18 +33,19 @@ int first_sample(float at) {
 
 } // namespace
 
-const SurfaceShape *SurfaceShapes::of(const RdMeshData &mesh, const RdPart &part) {
+std::shared_ptr<const SurfaceShape> SurfaceShapes::of(const RdMeshData &mesh, const RdPart &part) {
     if (mesh.format != RD_VF_PACKED16) {
         return nullptr;
     }
     const uint64_t key = uint64_t(mesh.id) << 32 | part.first_batch;
     if (const auto found = kept_.find(key); found != kept_.end()) {
-        return &found->second;
+        return found->second;
     }
     if (kept_.size() >= KEPT_MOST) {
         kept_.clear();
     }
-    SurfaceShape &shape = kept_[key];
+    const auto made = std::make_shared<SurfaceShape>();
+    SurfaceShape &shape = *made;
     const size_t words = rd_vertex_words(mesh.format);
     for (uint32_t i = 0; i < part.batch_count; i++) {
         const RdBatch &b = mesh.batches[part.first_batch + i];
@@ -64,7 +67,8 @@ const SurfaceShape *SurfaceShapes::of(const RdMeshData &mesh, const RdPart &part
             shape.high[axis] = std::max(shape.high[axis], c[axis]);
         }
     }
-    return &shape;
+    kept_[key] = made;
+    return made;
 }
 
 BlendedCover::BlendedCover()
@@ -72,13 +76,14 @@ BlendedCover::BlendedCover()
 }
 
 void BlendedCover::clear() {
-    if (empty_) {
+    waiting_.clear();
+    everywhere_ = false;
+    if (!drawn_) {
         return;
     }
     std::fill(nearest_.begin(), nearest_.end(), NOTHING);
     std::fill(tile_nearest_.begin(), tile_nearest_.end(), NOTHING);
-    empty_ = true;
-    everywhere_ = false;
+    drawn_ = false;
 }
 
 // The samples in a triangle, a row at a time: span(row, first, end, z at first, z's step). true: span said to stop
@@ -98,21 +103,30 @@ bool BlendedCover::triangle_spans(const Corner &a, const Corner &b, const Corner
     }
     const float z_across = ((b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y)) / area;
     const float z_down = ((c.z - a.z) * (b.x - a.x) - (b.z - a.z) * (c.x - a.x)) / area;
-    const Corner *const edges[3][2] = {{&a, &b}, {&b, &c}, {&c, &a}};
+    // A row is between the edge from the top corner to the bottom one and one of the two by the middle corner. An edge
+    // is a corner of it and its x's step a row down (a level one is met by no row)
+    std::array<const Corner *, 3> down = {&a, &b, &c};
+    std::ranges::sort(down, {}, &Corner::y);
+    struct Edge {
+        float x, y, step;
+        float at(float row) const {
+            return x + step * (row - y);
+        }
+    };
+    const auto edge = [](const Corner &from, const Corner &to) {
+        return Edge{from.x, from.y, to.y > from.y ? (to.x - from.x) / (to.y - from.y) : 0.0f};
+    };
+    const Edge whole = edge(*down[0], *down[2]), upper = edge(*down[0], *down[1]), lower = edge(*down[1], *down[2]);
+    const float middle = down[1]->y;
     for (int row = first_row; row <= last_row; row++) {
         const float y = float(row) + 0.5f;
-        float from = right, to = left;
-        for (const auto &e : edges) {
-            const float y0 = e[0]->y, y1 = e[1]->y;
-            if ((y0 <= y) == (y1 <= y)) {
-                continue; // (the row does not cross it)
-            }
-            const float x = e[0]->x + (e[1]->x - e[0]->x) * ((y - y0) / (y1 - y0));
-            from = std::min(from, x);
-            to = std::max(to, x);
+        const float x0 = whole.at(y), x1 = y < middle ? upper.at(y) : lower.at(y);
+        const float from = std::max(std::min(x0, x1), std::max(left, 0.0f));
+        const float to = std::min(std::max(x0, x1), std::min(right, float(WIDTH)));
+        if (!(from < to)) {
+            continue;
         }
-        const int first = first_sample(std::clamp(from, 0.0f, float(WIDTH)));
-        const int end = first_sample(std::clamp(to, 0.0f, float(WIDTH)));
+        const int first = first_sample(from), end = first_sample(to);
         if (first < end &&
             span(row, first, end, a.z + z_across * (float(first) + 0.5f - a.x) + z_down * (y - a.y), z_across)) {
             return true;
@@ -123,25 +137,30 @@ bool BlendedCover::triangle_spans(const Corner &a, const Corner &b, const Corner
 
 // The samples of all its triangles, cut where they come nearer the eye than NEAREST_W
 template <class Span> bool BlendedCover::each_span(const PlacedSurface &surface, Span &&span) {
-    thread_local std::vector<Point> points;
-    points.clear();
-    for (const auto &c : surface.shape->corners) {
-        points.push_back(placed(surface.to_screen, c));
-    }
+    struct Placed {
+        Point point;
+        Corner corner; // (the point's; none nearer the eye than NEAREST_W)
+    };
     const auto corner = [](const Point &p) {
         return Corner{(p[0] / p[3] - SCREEN_LEFT + BORDER) / STEP, (p[1] / p[3] - SCREEN_TOP + BORDER) / STEP,
                       p[2] / p[3]};
     };
+    thread_local std::vector<Placed> points;
+    points.clear();
+    for (const auto &c : surface.shape->corners) {
+        const Point p = placed(surface.to_screen, c);
+        points.push_back({p, p[3] >= NEAREST_W ? corner(p) : Corner{}});
+    }
     const std::vector<uint32_t> &triangles = surface.shape->triangles;
     for (size_t t = 0; t + 2 < triangles.size(); t += 3) {
-        const Point *const in[3] = {&points[triangles[t]], &points[triangles[t + 1]], &points[triangles[t + 2]]};
+        const Placed *const in[3] = {&points[triangles[t]], &points[triangles[t + 1]], &points[triangles[t + 2]]};
         std::array<Corner, 4> cut;
         size_t count = 0;
         for (size_t i = 0; i < 3; i++) {
-            const Point &p = *in[i], &q = *in[(i + 1) % 3];
+            const Point &p = in[i]->point, &q = in[(i + 1) % 3]->point;
             const bool p_in = p[3] >= NEAREST_W, q_in = q[3] >= NEAREST_W;
             if (p_in) {
-                cut[count++] = corner(p);
+                cut[count++] = in[i]->corner;
             }
             if (p_in != q_in) {
                 const float s = (NEAREST_W - p[3]) / (q[3] - p[3]);
@@ -183,15 +202,44 @@ bool BlendedCover::outside(const PlacedBox &box) {
            all([](const Point &p) { return p[1] > bottom * p[3]; });
 }
 
-void BlendedCover::add(const PlacedSurface &blended) {
-    empty_ = false;
+BlendedCover::Extent BlendedCover::extent_of(const PlacedBox &box) {
+    Extent e{INFINITY, -INFINITY, INFINITY, -INFINITY, INFINITY, -INFINITY};
+    for (const Point &p : box) {
+        if (p[3] < NEAREST_W) {
+            return {-INFINITY, INFINITY, -INFINITY, INFINITY, -INFINITY, INFINITY};
+        }
+        const float x = p[0] / p[3], y = p[1] / p[3], z = p[2] / p[3];
+        e.left = std::min(e.left, x);
+        e.right = std::max(e.right, x);
+        e.top = std::min(e.top, y);
+        e.bottom = std::max(e.bottom, y);
+        e.farthest = std::min(e.farthest, z);
+        e.nearest = std::max(e.nearest, z);
+    }
+    return e;
+}
+
+// A blended surface may hide a solid one, by what they take of the screen and of Z (a sample's Z may be rounded past
+// its surface's own)
+bool BlendedCover::may_hide(const Extent &blended, const Extent &solid) {
+    return blended.left <= solid.right && solid.left <= blended.right && blended.top <= solid.bottom &&
+           solid.top <= blended.bottom && solid.farthest < blended.nearest + SAME_Z + 1.0f + std::fabs(blended.nearest) * 1e-5f;
+}
+
+void BlendedCover::add(PlacedSurface blended) {
     if (blended.shape == nullptr) {
         everywhere_ = true;
         return;
     }
-    if (outside(placed_box(blended))) {
-        return;
+    const PlacedBox box = placed_box(blended);
+    if (!outside(box)) {
+        waiting_.push_back({std::move(blended), extent_of(box)});
     }
+}
+
+// The nearest Z at its samples
+void BlendedCover::draw(const PlacedSurface &blended) {
+    drawn_ = true;
     each_span(blended, [this](int row, int first, int end, float z, float step) {
         float *const at = &nearest_[size_t(row) * WIDTH];
         for (int x = first; x < end; x++) {
@@ -206,30 +254,30 @@ void BlendedCover::add(const PlacedSurface &blended) {
     });
 }
 
-// Not at all by the box round it: most of the solid surfaces
-bool BlendedCover::may_hide(const PlacedBox &solid) const {
-    float left = INFINITY, right = -INFINITY, top = INFINITY, bottom = -INFINITY, farthest = INFINITY;
-    for (const Point &p : solid) {
-        if (p[3] < NEAREST_W) {
-            return true;
+// The surfaces waiting that may hide a solid one drawn; the others wait on
+void BlendedCover::draw_those_over(const Extent &solid) {
+    std::erase_if(waiting_, [&](const Waiting &w) {
+        if (!may_hide(w.extent, solid)) {
+            return false;
         }
-        left = std::min(left, p[0] / p[3]);
-        right = std::max(right, p[0] / p[3]);
-        top = std::min(top, p[1] / p[3]);
-        bottom = std::max(bottom, p[1] / p[3]);
-        farthest = std::min(farthest, p[2] / p[3]);
-    }
+        draw(w.surface);
+        return true;
+    });
+}
+
+// Not at all by the box round it: most of the solid surfaces
+bool BlendedCover::may_hide(const Extent &solid) const {
     const auto tile = [](float at, float start, int tiles) {
         return int(std::clamp((at - start + BORDER) / (STEP * TILE), -1.0f, float(tiles)) + 1.0f) - 1;
     };
-    const int x0 = std::max(tile(left, SCREEN_LEFT, TILES_ACROSS), 0);
-    const int x1 = std::min(tile(right, SCREEN_LEFT, TILES_ACROSS), TILES_ACROSS - 1);
-    const int y0 = std::max(tile(top, SCREEN_TOP, TILES_DOWN), 0);
-    const int y1 = std::min(tile(bottom, SCREEN_TOP, TILES_DOWN), TILES_DOWN - 1);
+    const int x0 = std::max(tile(solid.left, SCREEN_LEFT, TILES_ACROSS), 0);
+    const int x1 = std::min(tile(solid.right, SCREEN_LEFT, TILES_ACROSS), TILES_ACROSS - 1);
+    const int y0 = std::max(tile(solid.top, SCREEN_TOP, TILES_DOWN), 0);
+    const int y1 = std::min(tile(solid.bottom, SCREEN_TOP, TILES_DOWN), TILES_DOWN - 1);
     for (int y = y0; y <= y1; y++) {
         for (int x = x0; x <= x1; x++) {
             const float z = tile_nearest_[size_t(y) * TILES_ACROSS + size_t(x)];
-            if (z != NOTHING && farthest < z + SAME_Z) {
+            if (z != NOTHING && solid.farthest < z + SAME_Z) {
                 return true;
             }
         }
@@ -237,15 +285,20 @@ bool BlendedCover::may_hide(const PlacedBox &solid) const {
     return false;
 }
 
-bool BlendedCover::hides(const PlacedSurface &solid) const {
-    if (empty_) {
+bool BlendedCover::hides(const PlacedSurface &solid) {
+    if (empty()) {
         return false;
     }
     if (everywhere_ || solid.shape == nullptr) {
         return true;
     }
     const PlacedBox box = placed_box(solid);
-    return !outside(box) && may_hide(box) && each_span(solid, [this](int row, int first, int end, float z, float step) {
+    if (outside(box)) {
+        return false;
+    }
+    const Extent extent = extent_of(box);
+    draw_those_over(extent);
+    return may_hide(extent) && each_span(solid, [this](int row, int first, int end, float z, float step) {
                const float *const at = &nearest_[size_t(row) * WIDTH];
                for (int x = first; x < end; x++) {
                    if (at[x] != NOTHING && z + step * float(x - first) < at[x] + SAME_Z) {
