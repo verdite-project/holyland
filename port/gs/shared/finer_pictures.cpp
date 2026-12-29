@@ -9,6 +9,7 @@
 #include "font_sheet.h"
 #include "rows_apart.h"
 #include "text_pictures.h"
+#include "typed_words.h"
 
 namespace pcr {
 namespace {
@@ -23,6 +24,11 @@ std::vector<uint32_t> text_picture_colours(const DecodedTexture &texture, std::s
     return sharper_text_picture(texture, colours, disc);
 }
 
+std::vector<uint32_t> typed_word_colours(const DecodedTexture &texture, std::span<const uint32_t> colours,
+                                         std::span<const uint32_t, 256>, std::string_view) {
+    return sharper_typed_words(texture, colours); // (known by its indices on every disc)
+}
+
 struct Kind {
     bool (*may_be)(const DecodedTexture &);
     std::vector<uint32_t> (*make)(const DecodedTexture &, std::span<const uint32_t>, std::span<const uint32_t, 256>,
@@ -35,9 +41,10 @@ bool may_be_font_sheet(const DecodedTexture &texture) {
            texture.levels == 1;
 }
 
-constexpr std::array<Kind, 2> kinds = {{
+constexpr std::array<Kind, 3> kinds = {{
     {may_be_font_sheet, font_sheet_colours, font_sheet_scale},
     {may_be_text_picture, text_picture_colours, text_picture_scale},
+    {may_be_typed_words, typed_word_colours, typed_words_scale},
 }};
 
 uint32_t channel(uint32_t colour, uint32_t c) {

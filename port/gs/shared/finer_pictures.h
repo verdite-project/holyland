@@ -1,5 +1,5 @@
 // The game's pictures the scene renderer is given finer than the disc has them: with the sharper font asked, the font
-// sheets (font_sheet.h) and the word pictures (text_pictures.h); with a style of buttons asked, the controller's
+// sheets (font_sheet.h) and the word pictures (text_pictures.h, typed_words.h); with a style of buttons asked, the controller's
 // buttons drawn again over them or over the disc's picture (button_pictures.h). Each kind knows its own pictures by
 // their texels and makes them `scale` times as fine across and down; a new kind is a new entry in finer_pictures.cpp's
 // table.

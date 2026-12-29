@@ -11,6 +11,7 @@
 
 #include "finer_pictures.h"
 #include "text_pictures_data.h"
+#include "typed_words.h"
 
 using namespace pcr;
 namespace data = pcr::text_pictures_data;
@@ -208,7 +209,46 @@ void other_languages_drawn() {
           std::string_view::npos);
 }
 
+// A white bar with blurred sides on black: its sides firm where the game's are half white, nothing left on the ground,
+// what is beside the words only enlarged; and a picture of the same shape that is not the discs' left alone
+void typed_words_firmed() {
+    std::vector<uint32_t> colours(size_t(128) * 64, black);
+    for (uint32_t y = 20; y < 40; y++) {
+        uint32_t *row = colours.data() + size_t(y) * 128;
+        row[10] = rgba(90, 40, 40, 255); // (beside the words: a button's)
+        row[70] = row[80] = rgba(100, 100, 100, 255);
+        std::fill(row + 71, row + 80, rgba(250, 250, 250, 255));
+    }
+    const std::vector<uint32_t> fine = firmed_words(colours, 128, 64, 52);
+    const std::vector<uint32_t> smooth = enlarged_as_read(colours, 128, 64, k);
+    CHECK(fine.size() == size_t(128) * 64 * k * k);
+    const size_t row = size_t(30) * k * 128 * k;
+    CHECK(fine[row + 75 * k] == rgba(250, 250, 250, 255));
+    CHECK(fine[row + 69 * k] == black && fine[row + 82 * k] == black);
+    CHECK(std::equal(fine.begin() + long(row), fine.begin() + long(row + 52 * k), smooth.begin() + long(row)));
+    // (from black to white in fewer finer texels than the game's edge)
+    auto part_white = [&](const std::vector<uint32_t> &v) {
+        return std::count_if(v.begin() + long(row + 66 * k), v.begin() + long(row + 75 * k),
+                             [](uint32_t c) { return channel(c, 0) > 5 && channel(c, 0) < 245; });
+    };
+    CHECK(part_white(fine) >= 1 && part_white(fine) * 2 <= part_white(smooth));
+    CHECK(firmed_words(std::vector<uint32_t>(size_t(128) * 64, black), 128, 64, 0) ==
+          std::vector<uint32_t>(size_t(128) * 64 * k * k, black));
+
+    DecodedTexture t;
+    t.kind = TexelKind::Index8;
+    t.width_px = 128;
+    t.height_px = 64;
+    t.levels = 1;
+    t.indices.assign(size_t(128) * 64, 3);
+    CHECK(may_be_typed_words(t));
+    CHECK(sharper_typed_words(t, colours).empty());
+    t.indices.resize(100); // (fewer texels than its size says)
+    CHECK(!may_be_typed_words(t));
+}
+
 int main() {
+    typed_words_firmed();
     enlarged_as_bilinear();
     other_languages_drawn();
     glow_painted_under_the_word();

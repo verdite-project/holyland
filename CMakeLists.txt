@@ -1748,7 +1748,7 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/full_letters_blob.cpp
             -P ${CMAKE_SOURCE_DIR}/cmake/binary_array.cmake
     DEPENDS ${CMAKE_SOURCE_DIR}/port/gs/shared/full_letters.zst ${CMAKE_SOURCE_DIR}/cmake/binary_array.cmake
     COMMENT "The Japanese letters" VERBATIM)
-add_library(kf4_pc_textures STATIC port/gs/shared/pcr_textures.cpp port/gs/shared/finer_pictures.cpp
+add_library(kf4_pc_textures STATIC port/gs/shared/pcr_textures.cpp port/gs/shared/finer_pictures.cpp port/gs/shared/typed_words.cpp
             port/gs/shared/font_sheet.cpp port/gs/shared/full_letters.cpp ${CMAKE_BINARY_DIR}/full_letters_blob.cpp
             port/gs/shared/text_pictures.cpp port/gs/shared/button_pictures.cpp port/gs/shared/mip_chain.cpp)
 target_include_directories(kf4_pc_textures PUBLIC port/gs/shared)
