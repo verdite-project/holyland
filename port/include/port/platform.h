@@ -384,6 +384,9 @@ double port_vblank_wall_seconds(void);
    The mark is written on the game's thread only; a read a vblank behind costs one vblank of speed. */
 void port_clock_played(void);
 void port_clock_stopped(void);
+/* The Double speed key held or not (controls.c): while it is, the game runs at PORT_GAME_SPEED_HIGH, whatever
+   --game-speed says. The game's own steps stay as they are; only the clock is faster. */
+void port_clock_hold_fast(int held);
 /* --game-speed, 1 when unset (port_options.game_speed; at least 0.01); 1 while the game does not
    simulate, whatever the mark says (port/platform/video.c) */
 double port_game_speed(void);

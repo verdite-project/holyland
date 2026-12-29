@@ -1193,6 +1193,7 @@
 {"Run (hold)", "Course (maintenir)"},
 {"Run (toggle)", "Course (bascule)"},
 {"Walk forward (toggle)", "Avancer (bascule)"},
+{"Double speed (hold)", "Vitesse double (maintenir)"},
 {"Release / take back the mouse", "Libérer / reprendre la souris"},
 {"Save state (debugging, same build)", "Sauver l'état (débogage, même version)"},
 {"Load state (debugging, same build)", "Charger l'état (débogage, même version)"},

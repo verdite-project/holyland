@@ -1193,6 +1193,7 @@
 {"Run (hold)", "Corsa (tieni premuto)"},
 {"Run (toggle)", "Corsa (attiva/disattiva)"},
 {"Walk forward (toggle)", "Cammina avanti (attiva/disattiva)"},
+{"Double speed (hold)", "Doppia velocità (tieni premuto)"},
 {"Release / take back the mouse", "Rilascia / riprendi il mouse"},
 {"Save state (debugging, same build)", "Salva stato (debug, stessa versione)"},
 {"Load state (debugging, same build)", "Carica stato (debug, stessa versione)"},

@@ -215,10 +215,19 @@ static int simulating(void) {
     return mark != 0 && __atomic_load_n(&announced_vblank, __ATOMIC_RELAXED) <= mark + 6;
 }
 
+static int fast_held; /* (port_clock_hold_fast: written on the game's thread, read by the renderer's too) */
+
+void port_clock_hold_fast(int held) {
+    __atomic_store_n(&fast_held, held, __ATOMIC_RELAXED);
+}
+
 double port_game_speed(void) {
     float speed;
 
     __atomic_load(&port_options.game_speed, &speed, __ATOMIC_RELAXED); /* (set_game_speed writes it from another thread) */
+    if (__atomic_load_n(&fast_held, __ATOMIC_RELAXED)) {
+        speed = PORT_GAME_SPEED_HIGH;
+    }
 
     return speed > 0.0f && !port_options.fast && simulating() ? (double)speed : 1.0;
 }

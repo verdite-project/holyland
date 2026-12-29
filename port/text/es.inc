@@ -1193,6 +1193,7 @@
 {"Run (hold)", "Correr (mantener)"},
 {"Run (toggle)", "Correr (alternar)"},
 {"Walk forward (toggle)", "Avanzar (alternar)"},
+{"Double speed (hold)", "Velocidad doble (mantener)"},
 {"Release / take back the mouse", "Soltar / recuperar el ratón"},
 {"Save state (debugging, same build)", "Grabar estado (depuración, misma versión)"},
 {"Load state (debugging, same build)", "Cargar estado (depuración, misma versión)"},

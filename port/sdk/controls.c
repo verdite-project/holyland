@@ -67,7 +67,10 @@
 #define RADIANS_PER_PIXEL (0.15 * PI / 180.0)
 #define MAX_TURN (PI / 2.0)
 
-_Static_assert(ACTION_COUNT <= 64, "held actions must fit in a uint64_t");
+/* A bit for each action, held or pressed (more than the 64 a uint64_t has: every compiler the game builds with has
+   this type) */
+__extension__ typedef unsigned __int128 ActionBits;
+_Static_assert(ACTION_COUNT <= 128, "held actions must fit in an ActionBits");
 
 static struct {
     int captured;                /* the mouse is held (SDL's relative mouse mode) */
@@ -91,8 +94,8 @@ static struct {
     int previous_gameplay;
     unsigned int previous_buttons;
     unsigned int swallowed;      /* mouse buttons held across a change of mode, ignored until released */
-    uint64_t previous_actions;
-    uint64_t swallowed_actions;  /* actions held when the overlay closed */
+    ActionBits previous_actions;
+    ActionBits swallowed_actions;  /* actions held when the overlay closed */
     int wheel;                   /* wheel movement since the last read: +1 up, -1 down */
     uint32_t tap_until[16];      /* a short press is held this long, so the game's frame sees it */
     uint32_t wheel_until[2];
@@ -140,6 +143,7 @@ static const struct {
     [ACTION_RUN] = {"run", OWN_WORD("Run (hold)"), 0},
     [ACTION_TOGGLE_RUN] = {"toggle_run", OWN_WORD("Run (toggle)"), 0},
     [ACTION_AUTO_WALK] = {"auto_walk", OWN_WORD("Walk forward (toggle)"), 0},
+    [ACTION_FAST] = {"fast", OWN_WORD("Double speed (hold)"), 0},
     [ACTION_CAPTURE_MOUSE] = {"capture_mouse", OWN_WORD("Release / take back the mouse"), 0},
     [ACTION_QUICK_SAVE] = {"quick_save", OWN_WORD("Save state (debugging, same build)"), 0},
     [ACTION_QUICK_LOAD] = {"quick_load", OWN_WORD("Load state (debugging, same build)"), 0},
@@ -1250,7 +1254,7 @@ static int layout_held(ControllerLayout play_layout, int action, SDL_Gamepad *co
 }
 
 /* a stick from two actions: 0x00 or 0xFF along each axis held, 0x80 otherwise */
-static int action_axis(uint64_t held, int low, int high) {
+static int action_axis(ActionBits held, int low, int high) {
     int l = (held >> low & 1u) != 0;
     int h = (held >> high & 1u) != 0;
 
@@ -1396,7 +1400,7 @@ static int binding_listed(HandsPadBindings list, int binding) {
 
 /* The player walks back, by any means: the key, a button the game walks back with (the d-pad's down), or the
    controller's left stick */
-static int walks_back(uint64_t held, unsigned int buttons, SDL_Gamepad *controller) {
+static int walks_back(ActionBits held, unsigned int buttons, SDL_Gamepad *controller) {
     if ((held >> ACTION_LEFT_STICK_DOWN & 1u) || (buttons & port_walk_keys_buttons().back)) {
         return 1;
     }
@@ -1413,10 +1417,10 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     unsigned int mouse = 0;       /* bit n: SDL's mouse button n */
     unsigned int menu = 0;        /* the mouse outside play */
     unsigned int walk = 0;        /* the walk keys' buttons (never a tap) */
-    uint64_t held_keys = 0;       /* actions, from the keyboard and mouse */
-    uint64_t held_pad = 0;        /* actions, from the controller */
-    uint64_t held;
-    uint64_t edges;
+    ActionBits held_keys = 0;      /* actions, from the keyboard and mouse */
+    ActionBits held_pad = 0;       /* actions, from the controller */
+    ActionBits held;
+    ActionBits edges;
     SDL_MouseButtonFlags state;
     float dx = 0.0f; /* (pixels, with a high-resolution mouse's fractions) */
     float dy = 0.0f;
@@ -1435,6 +1439,7 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         pc.run = 0;
         pc.toggles = (WalkToggles){0};
         pc.pad_buttons = 0;
+        port_clock_hold_fast(0);
         return;
     }
     if (pc.focused) {
@@ -1494,7 +1499,7 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     play_layout = in_gameplay() ? layout : CONTROLLER_LAYOUT_ORIGINAL;
     for (action = 0; action < ACTION_COUNT; action++) {
         if (layout_held(play_layout, action, controller)) {
-            held_pad |= (uint64_t)1 << action;
+            held_pad |= (ActionBits)1 << action;
         }
         for (slot = 0; slot < BINDING_SLOTS; slot++) {
             int binding = bindings[action][slot];
@@ -1515,9 +1520,9 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
             }
             if (binding_down(binding, keys, mouse, controller)) {
                 if (BINDING_KIND(binding) >= BINDING_PAD) {
-                    held_pad |= (uint64_t)1 << action;
+                    held_pad |= (ActionBits)1 << action;
                 } else {
-                    held_keys |= (uint64_t)1 << action;
+                    held_keys |= (ActionBits)1 << action;
                 }
             }
         }
@@ -1549,14 +1554,15 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     }
     walk_keys_toggle(&pc.toggles, in_play_at_any_speed() && pc.focused, edges >> ACTION_TOGGLE_RUN & 1u,
                      edges >> ACTION_AUTO_WALK & 1u, walks_back(held, pressed | pad, controller));
-    if (edges & ((uint64_t)1 << ACTION_QUICK_LOAD | (uint64_t)1 << ACTION_GAME_LOAD)) {
+    if (edges & ((ActionBits)1 << ACTION_QUICK_LOAD | (ActionBits)1 << ACTION_GAME_LOAD)) {
         pc.toggles = (WalkToggles){0}; /* (a loaded game starts standing still) */
     }
     if (pc.toggles.forward) {
-        held |= (uint64_t)1 << ACTION_LEFT_STICK_UP;
+        held |= (ActionBits)1 << ACTION_LEFT_STICK_UP;
     }
     pc.run = pc.toggles.run || (held_keys >> ACTION_RUN & 1u) != 0;
     pc.pad_buttons = pad;
+    port_clock_hold_fast((held >> ACTION_FAST & 1u) != 0);
 
     /* the PC's own keys */
     if (edges >> ACTION_QUICK_SAVE & 1u) {

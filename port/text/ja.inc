@@ -1193,6 +1193,7 @@
 {"Run (hold)", "ダッシュ（押し続ける）"},
 {"Run (toggle)", "ダッシュ（切替）"},
 {"Walk forward (toggle)", "前進（切替）"},
+{"Double speed (hold)", "2倍速（長押し）"},
 {"Release / take back the mouse", "マウスの解放 / 再取得"},
 {"Save state (debugging, same build)", "ステートセーブ（デバッグ用、同一ビルド）"},
 {"Load state (debugging, same build)", "ステートロード（デバッグ用、同一ビルド）"},

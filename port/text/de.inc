@@ -1193,6 +1193,7 @@
 {"Run (hold)", "Rennen (halten)"},
 {"Run (toggle)", "Rennen (umschalten)"},
 {"Walk forward (toggle)", "Vorwärts gehen (umschalten)"},
+{"Double speed (hold)", "Doppeltes Tempo (halten)"},
 {"Release / take back the mouse", "Maus freigeben / zurückholen"},
 {"Save state (debugging, same build)", "Zustand speichern (Fehlersuche, gleicher Build)"},
 {"Load state (debugging, same build)", "Zustand laden (Fehlersuche, gleicher Build)"},
