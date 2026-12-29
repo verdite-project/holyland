@@ -65,6 +65,11 @@ using Cover = std::array<uint64_t, 8>;
 
 constexpr uint8_t kLowParts = 0x3F, kTopParts = 0xC0; // (the nibbles of the low 24 bits, of the top byte)
 
+// Every bit of a block
+bool all(const Cover &c) {
+    return std::all_of(c.begin(), c.end(), [](uint64_t word) { return word == ~uint64_t(0); });
+}
+
 bool any(const Cover &c) {
     return (c[0] | c[1] | c[2] | c[3] | c[4] | c[5] | c[6] | c[7]) != 0;
 }
@@ -573,7 +578,14 @@ struct TextureStore::State {
     uint64_t keep(const TransferRegs &regs, std::span<const uint8_t> bytes, uint64_t pixels);
     void own(uint64_t id);
     bool upload_chunk_again(uint64_t chunk);
-    void take_nibbles(uint32_t block, uint64_t id, uint64_t seq, const Cover &cover, std::vector<uint64_t> &now_unowned);
+    // The entries the owners before an upload lose to it. An upload mostly covers one other's blocks (a place of the
+    // GS's memory the game sends its textures to in turn), so the last loser is not looked up again for each block.
+    struct Losers {
+        uint64_t id = 0;
+        Chunk *chunk = nullptr; // (id's; chunks are let go only after an upload's blocks are all taken)
+        std::vector<uint64_t> now_unowned;
+    };
+    void take_nibbles(uint32_t block, uint64_t id, Chunk &c, const Cover &cover, Losers &losers);
     bool drawn_over(uint32_t page, uint64_t seq, uint8_t parts) const;
     uint64_t signature_of(uint32_t page) const;
     uint64_t make_signature(uint32_t page) const;
@@ -586,7 +598,7 @@ struct TextureStore::State {
     void note_write(uint32_t block);
     void load_mirror(uint32_t first, std::span<const uint16_t> values);
     void unload_mirror(uint32_t first, uint32_t count);
-    void lose_entry(uint64_t id, std::vector<uint64_t> &now_unowned);
+    void lose_entry(uint64_t id, Losers &losers);
     void mark_unowned(uint64_t id);
     void mark_owned(Chunk &c);
     void let_go_unowned();
@@ -648,7 +660,7 @@ uint64_t TextureStore::State::keep(const TransferRegs &regs, std::span<const uin
 void TextureStore::State::own(uint64_t id) {
     Chunk &c = chunks.at(id);
     c.seq = last_owned = ++seq;
-    std::vector<uint64_t> now_unowned;
+    Losers losers;
     for (const BlockTaken &t : c.taken.blocks) {
         // (the owners a block has before this upload decide what it answers after, so they are read first; a block
         // with none is answered by this upload alone)
@@ -656,13 +668,12 @@ void TextureStore::State::own(uint64_t id) {
             note_read(t.block);
         }
         note_write(t.block);
-        take_nibbles(t.block, id, c.seq, t.part == BlockTaken::whole ? c.taken.whole : c.taken.parts[t.part],
-                     now_unowned);
+        take_nibbles(t.block, id, c, t.part == BlockTaken::whole ? c.taken.whole : c.taken.parts[t.part], losers);
     }
     if (c.owner_entries > 0) {
         mark_owned(c);
     }
-    for (uint64_t lost : now_unowned) {
+    for (uint64_t lost : losers.now_unowned) {
         mark_unowned(lost);
     }
     let_go_unowned();
@@ -670,30 +681,34 @@ void TextureStore::State::own(uint64_t id) {
 
 // The chunk takes the cover's nibbles of a block: the owners before it lose them (and are let go if they own none),
 // and the chunk owns them, newest
-void TextureStore::State::take_nibbles(uint32_t block, uint64_t id, uint64_t seq, const Cover &cover,
-                                       std::vector<uint64_t> &now_unowned) {
+void TextureStore::State::take_nibbles(uint32_t block, uint64_t id, Chunk &c, const Cover &cover, Losers &losers) {
     changed(block / kBlocksPerPage);
     std::vector<Owner> &owners = block_owners[block];
     // (the newest owner taking the same nibbles again, as an upload found again does: the older owners hold none of
     // them, so the walk below would only take its entry out and put it back newest; its count is all that moves)
     if (!owners.empty() && owners.back().chunk == id && owners.back().cover == cover) {
-        owners.back().seq = seq;
+        owners.back().seq = c.seq;
         return;
     }
     size_t kept = 0;
+    const bool whole = all(cover); // (nothing left to the owners before it)
     for (Owner &o : owners) {
+        if (whole) {
+            lose_entry(o.chunk, losers);
+            continue;
+        }
         for (size_t k = 0; k < cover.size(); k++) {
             o.cover[k] &= ~cover[k];
         }
         if (any(o.cover)) {
             owners[kept++] = o;
         } else {
-            lose_entry(o.chunk, now_unowned);
+            lose_entry(o.chunk, losers);
         }
     }
     owners.resize(kept);
-    owners.push_back({id, seq, cover});
-    chunks.at(id).owner_entries++;
+    owners.push_back({id, c.seq, cover});
+    c.owner_entries++;
 }
 
 // Whether a draw over a page (the parts of it: low 24 bits, top byte) came after an owner's seq
@@ -835,10 +850,13 @@ void TextureStore::State::unload_mirror(uint32_t first, uint32_t count) {
     }
 }
 
-void TextureStore::State::lose_entry(uint64_t id, std::vector<uint64_t> &now_unowned) {
-    Chunk &c = chunks.at(id);
-    if (--c.owner_entries == 0) {
-        now_unowned.push_back(id);
+void TextureStore::State::lose_entry(uint64_t id, Losers &losers) {
+    if (!losers.chunk || losers.id != id) {
+        losers.id = id;
+        losers.chunk = &chunks.at(id);
+    }
+    if (--losers.chunk->owner_entries == 0) {
+        losers.now_unowned.push_back(id);
     }
 }
 
