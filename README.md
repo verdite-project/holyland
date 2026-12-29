@@ -39,7 +39,7 @@ There are known issues with z-fighting. The reason we haven't addressed it is be
 
 ## Requirements
 
-A dump of the North American PlayStation 2 release (`SLUS-20318`) in `.iso` or `.chd` format.
+A dump of the North American (`SLUS-20318`), European or Japanese PlayStation 2 disc in `.iso` or `.chd` format. A North American disc with the Undub patch (Japanese voices) works too.
 
 Windows (x64), Linux (x86-64, glibc 2.35 or newer) or macOS 13 or newer on Apple Silicon. A Vulkan GPU.
 
