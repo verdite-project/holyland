@@ -17,6 +17,8 @@
 #ifndef PORT_CONTROLLER_LAYOUTS_H
 #define PORT_CONTROLLER_LAYOUTS_H
 
+#include "port/controls.h" /* BINDING_SLOTS */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -45,6 +47,9 @@ int controller_layout_takes(ControllerLayout layout, int binding);
 /* Japanese buttons (port/include/port/controls.h): the bottom face button's binding for the right one's and the other
    way about; any other binding is itself */
 int controller_buttons_swapped(int binding);
+
+/* Leaves out (BINDING_NONE) those of the row `action`'s bindings that another of the table's `count` rows has */
+void bindings_give_way(int (*bindings)[BINDING_SLOTS], int count, int action);
 
 /* Whether the player's own controller binding `binding` of `action` presses it in play under `layout`. The layout
    replaces the action's default controller buttons (`own_defaults`, `default_count` of them), but a button the
