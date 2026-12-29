@@ -1712,6 +1712,7 @@ int get_discord() {
 }
 void set_discord(int on) {
     port_discord_set(on);
+    changed();
 }
 bool discord_available() {
     return port_discord_available() != 0;
