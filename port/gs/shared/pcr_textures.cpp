@@ -390,10 +390,29 @@ struct BlockTaken {
     uint16_t part = whole; // (which of BlocksTaken::parts)
 };
 struct BlocksTaken {
-    std::vector<BlockTaken> blocks; // (in the order they are written)
+    std::vector<uint16_t> pages;    // (those it fills, every nibble of every block)
+    std::vector<BlockTaken> blocks; // (the blocks of the other pages, in the order they are written)
     std::vector<Cover> parts;
     Cover whole{};
 };
+
+// The blocks that fill a page between them, each once, made that page
+void take_whole_pages(BlocksTaken &taken) {
+    if (!all(taken.whole)) {
+        return;
+    }
+    std::array<uint8_t, kPages> filled{}; // (a page's blocks filled: past 32, one twice or in part)
+    for (const BlockTaken &t : taken.blocks) {
+        uint8_t &count = filled[t.block / kBlocksPerPage];
+        count = t.part == BlockTaken::whole && count <= kBlocksPerPage ? count + 1 : kBlocksPerPage + 1;
+    }
+    std::erase_if(taken.blocks, [&](const BlockTaken &t) { return filled[t.block / kBlocksPerPage] == kBlocksPerPage; });
+    for (uint32_t page = 0; page < kPages; page++) {
+        if (filled[page] == kBlocksPerPage) {
+            taken.pages.push_back(uint16_t(page));
+        }
+    }
+}
 
 BlocksTaken blocks_taken(const TransferRegs &regs, uint64_t pixels) {
     BlocksTaken out;
@@ -411,6 +430,7 @@ BlocksTaken blocks_taken(const TransferRegs &regs, uint64_t pixels) {
             return true;
         });
     }
+    take_whole_pages(out);
     return out;
 }
 
@@ -428,9 +448,87 @@ struct Chunk {
 
 // One of a block's uploads, with the nibbles still its own
 struct Owner {
-    uint64_t chunk;
-    uint64_t seq; // the store's count when it was written
-    Cover cover;
+    uint64_t chunk = 0;
+    uint64_t seq = 0; // the store's count when it was written
+    Cover cover{};
+};
+
+// Which uploads own each block of the GS's memory. Most of what the game sends fills whole pages (four blocks of five),
+// the same textures every frame: such a page is held as one entry, and as its 32 blocks' only once a part of it is
+// taken. An upload's entries count 32 for a page held whole, as its blocks' would.
+class BlockOwners {
+public:
+    // A block's owners, oldest first
+    std::span<const Owner> of(uint32_t block) const {
+        const Owner &whole = pages_[block / kBlocksPerPage];
+        return whole.chunk != no_chunk ? std::span<const Owner>(&whole, 1) : std::span<const Owner>(blocks_[block]);
+    }
+    // The owner of a page held whole (nullptr: its blocks have their own)
+    const Owner *of_page(uint32_t page) const {
+        return pages_[page].chunk != no_chunk ? &pages_[page] : nullptr;
+    }
+    // The owner's cover taken from those a block had, which keep the rest (lost(chunk, entries): the entries of theirs
+    // that hold none any more). The entries the owner has more.
+    template <class Lost> uint64_t take(uint32_t block, const Owner &owner, Lost &&lost) {
+        split(block / kBlocksPerPage);
+        std::vector<Owner> &owners = blocks_[block];
+        // (the newest owner taking the same nibbles again, as an upload found again does: the older owners hold none
+        // of them, so only its count moves)
+        if (!owners.empty() && owners.back().chunk == owner.chunk && owners.back().cover == owner.cover) {
+            owners.back().seq = owner.seq;
+            return 0;
+        }
+        size_t kept = 0;
+        for (Owner &o : owners) {
+            for (size_t k = 0; k < o.cover.size(); k++) {
+                o.cover[k] &= ~owner.cover[k];
+            }
+            if (any(o.cover)) {
+                owners[kept++] = o;
+            } else {
+                lost(o.chunk, uint64_t(1));
+            }
+        }
+        owners.resize(kept);
+        owners.push_back(owner);
+        return 1;
+    }
+    // A whole page taken (the owner's cover all of a block)
+    template <class Lost> uint64_t take_page(uint32_t page, const Owner &owner, Lost &&lost) {
+        Owner &whole = pages_[page];
+        if (whole.chunk == owner.chunk) {
+            whole.seq = owner.seq;
+            return 0;
+        }
+        if (whole.chunk != no_chunk) {
+            lost(whole.chunk, uint64_t(kBlocksPerPage));
+        } else {
+            for (uint32_t b = page * kBlocksPerPage; b < (page + 1) * kBlocksPerPage; b++) {
+                for (const Owner &o : blocks_[b]) {
+                    lost(o.chunk, uint64_t(1));
+                }
+                blocks_[b].clear();
+            }
+        }
+        whole = owner;
+        return kBlocksPerPage;
+    }
+
+private:
+    static constexpr uint64_t no_chunk = 0; // (State::next_chunk begins at 1)
+    // A page held whole held by its blocks from here
+    void split(uint32_t page) {
+        Owner &whole = pages_[page];
+        if (whole.chunk == no_chunk) {
+            return;
+        }
+        for (uint32_t b = page * kBlocksPerPage; b < (page + 1) * kBlocksPerPage; b++) {
+            blocks_[b].assign(1, whole);
+        }
+        whole.chunk = no_chunk;
+    }
+    std::vector<std::vector<Owner>> blocks_ = std::vector<std::vector<Owner>>(kBlocks); // (none in a page held whole)
+    std::vector<Owner> pages_ = std::vector<Owner>(kPages);
 };
 
 // Blocks of one page a walk read: the page, and a bit for each of its 32 blocks
@@ -494,7 +592,7 @@ struct TextureStore::State {
     TextureStoreCounts counts;
     uint64_t seq = 0, next_chunk = 1, last_chunk = 0;
     uint64_t last_owned = 0; // (the seq of the newest owner)
-    std::vector<std::vector<Owner>> block_owners = std::vector<std::vector<Owner>>(kBlocks);
+    BlockOwners block_owners;
     // the count when a page was last drawn into or copied over, in its low 24 bits and in its top byte
     std::array<uint64_t, kPages> drawn_low_at{}, drawn_top_at{};
     // Native batches repeatedly draw the same colour/depth rectangles. Keep their address mapping, and when
@@ -517,7 +615,7 @@ struct TextureStore::State {
     // a stretch's watch of its reads: the blocks written in it (the CLUT buffer last), and the reads noted so far
     // (mutable: a read notes itself from the const methods too)
     mutable bool watching = false;
-    mutable std::bitset<kBlocks + 1> written_in_stretch;
+    mutable std::array<uint32_t, kPages + 1> written_in_stretch{}; // (a bit a block; kPages: the CLUT buffer)
     mutable PagesRead read_now;
     // each page's signature as last made (512 the CLUT buffer), and the pages changed since (made again when asked)
     mutable std::array<uint64_t, kPages + 1> signatures{};
@@ -578,14 +676,13 @@ struct TextureStore::State {
     uint64_t keep(const TransferRegs &regs, std::span<const uint8_t> bytes, uint64_t pixels);
     void own(uint64_t id);
     bool upload_chunk_again(uint64_t chunk);
-    // The entries the owners before an upload lose to it. An upload mostly covers one other's blocks (a place of the
-    // GS's memory the game sends its textures to in turn), so the last loser is not looked up again for each block.
+    // The entries the owners before an upload lose to it. An upload mostly covers one other's (a place of the GS's
+    // memory the game sends its textures to in turn), so the last loser is not looked up again for each.
     struct Losers {
         uint64_t id = 0;
         Chunk *chunk = nullptr; // (id's; chunks are let go only after an upload's blocks are all taken)
         std::vector<uint64_t> now_unowned;
     };
-    void take_nibbles(uint32_t block, uint64_t id, Chunk &c, const Cover &cover, Losers &losers);
     bool drawn_over(uint32_t page, uint64_t seq, uint8_t parts) const;
     uint64_t signature_of(uint32_t page) const;
     uint64_t make_signature(uint32_t page) const;
@@ -598,7 +695,8 @@ struct TextureStore::State {
     void note_write(uint32_t block);
     void load_mirror(uint32_t first, std::span<const uint16_t> values);
     void unload_mirror(uint32_t first, uint32_t count);
-    void lose_entry(uint64_t id, Losers &losers);
+    void lose_entries(uint64_t id, uint64_t entries, Losers &losers);
+    void note_page_replaced(uint32_t page);
     void mark_unowned(uint64_t id);
     void mark_owned(Chunk &c);
     void let_go_unowned();
@@ -661,14 +759,22 @@ void TextureStore::State::own(uint64_t id) {
     Chunk &c = chunks.at(id);
     c.seq = last_owned = ++seq;
     Losers losers;
+    const auto lost = [&](uint64_t loser, uint64_t entries) { lose_entries(loser, entries, losers); };
+    // (the owners a block has before this upload decide what it answers after, so they are read first; a block with
+    // none is answered by this upload alone)
+    for (uint32_t page : c.taken.pages) {
+        note_page_replaced(page);
+        changed(page);
+        c.owner_entries += block_owners.take_page(page, {id, c.seq, c.taken.whole}, lost);
+    }
     for (const BlockTaken &t : c.taken.blocks) {
-        // (the owners a block has before this upload decide what it answers after, so they are read first; a block
-        // with none is answered by this upload alone)
-        if (!block_owners[t.block].empty()) {
+        if (!block_owners.of(t.block).empty()) {
             note_read(t.block);
         }
         note_write(t.block);
-        take_nibbles(t.block, id, c, t.part == BlockTaken::whole ? c.taken.whole : c.taken.parts[t.part], losers);
+        changed(t.block / kBlocksPerPage);
+        const Cover &cover = t.part == BlockTaken::whole ? c.taken.whole : c.taken.parts[t.part];
+        c.owner_entries += block_owners.take(t.block, {id, c.seq, cover}, lost);
     }
     if (c.owner_entries > 0) {
         mark_owned(c);
@@ -677,38 +783,6 @@ void TextureStore::State::own(uint64_t id) {
         mark_unowned(lost);
     }
     let_go_unowned();
-}
-
-// The chunk takes the cover's nibbles of a block: the owners before it lose them (and are let go if they own none),
-// and the chunk owns them, newest
-void TextureStore::State::take_nibbles(uint32_t block, uint64_t id, Chunk &c, const Cover &cover, Losers &losers) {
-    changed(block / kBlocksPerPage);
-    std::vector<Owner> &owners = block_owners[block];
-    // (the newest owner taking the same nibbles again, as an upload found again does: the older owners hold none of
-    // them, so the walk below would only take its entry out and put it back newest; its count is all that moves)
-    if (!owners.empty() && owners.back().chunk == id && owners.back().cover == cover) {
-        owners.back().seq = c.seq;
-        return;
-    }
-    size_t kept = 0;
-    const bool whole = all(cover); // (nothing left to the owners before it)
-    for (Owner &o : owners) {
-        if (whole) {
-            lose_entry(o.chunk, losers);
-            continue;
-        }
-        for (size_t k = 0; k < cover.size(); k++) {
-            o.cover[k] &= ~cover[k];
-        }
-        if (any(o.cover)) {
-            owners[kept++] = o;
-        } else {
-            lose_entry(o.chunk, losers);
-        }
-    }
-    owners.resize(kept);
-    owners.push_back({id, c.seq, cover});
-    c.owner_entries++;
 }
 
 // Whether a draw over a page (the parts of it: low 24 bits, top byte) came after an owner's seq
@@ -744,8 +818,14 @@ uint64_t TextureStore::State::make_signature(uint32_t page) const {
         }
         return mix(mix(h, clut_cbp[0]), clut_cbp[1]);
     }
+    const uint64_t ever_drawn = uint64_t(drawn_low_at[page] != 0) | uint64_t(drawn_top_at[page] != 0) << 1;
+    if (const Owner *whole = block_owners.of_page(page)) {
+        h = mix(mix(h, 0x9A6E0F11ull), whole->chunk); // (one upload's: its cover is all of each block)
+        h = mix(h, uint64_t(drawn_over(page, whole->seq, kLowParts)) | uint64_t(drawn_over(page, whole->seq, kTopParts)) << 1);
+        return mix(h, ever_drawn);
+    }
     for (uint32_t b = page * kBlocksPerPage; b < (page + 1) * kBlocksPerPage; b++) {
-        const std::vector<Owner> &owners = block_owners[b];
+        const std::span<const Owner> owners = block_owners.of(b);
         if (owners.empty()) {
             h = mix(h, 0x0E3791E5ull); // (an empty block)
             continue;
@@ -762,7 +842,7 @@ uint64_t TextureStore::State::make_signature(uint32_t page) const {
         }
         h = mix(mix(h, sum), owners.size());
     }
-    return mix(h, uint64_t(drawn_low_at[page] != 0) | uint64_t(drawn_top_at[page] != 0) << 1);
+    return mix(h, ever_drawn);
 }
 
 // The answer kept for this question, if every page its walk read answers as it did then (nullptr: walk)
@@ -802,10 +882,10 @@ void TextureStore::State::keep_answer(const TextureKey &asked, const LevelsWalke
 // A block read: while a stretch is watched, a block not written in it reads its page, with the page's signature now
 // (unless read already in it)
 void TextureStore::State::note_read(uint32_t block) const {
-    if (!watching || written_in_stretch[block]) {
+    const uint32_t page = block / kBlocksPerPage; // (kClutBlock's is kClutPage)
+    if (!watching || (written_in_stretch[page] >> (block % kBlocksPerPage) & 1u)) {
         return;
     }
-    uint32_t page = block == kClutBlock ? kClutPage : block / kBlocksPerPage;
     if (read_now.pages[page]) {
         return;
     }
@@ -825,7 +905,17 @@ void TextureStore::State::note_reads(const std::vector<PageBlocks> &read) const 
 }
 
 void TextureStore::State::note_write(uint32_t block) {
-    written_in_stretch.set(block);
+    written_in_stretch[block / kBlocksPerPage] |= 1u << (block % kBlocksPerPage);
+}
+
+// A page's blocks all about to be another upload's: those with an owner read, and all of them written
+void TextureStore::State::note_page_replaced(uint32_t page) {
+    for (uint32_t b = page * kBlocksPerPage; watching && b < (page + 1) * kBlocksPerPage; b++) {
+        if (!block_owners.of(b).empty()) {
+            note_read(b);
+        }
+    }
+    written_in_stretch[page] = ~0u;
 }
 
 // (the caller marks the CLUT page changed)
@@ -850,12 +940,13 @@ void TextureStore::State::unload_mirror(uint32_t first, uint32_t count) {
     }
 }
 
-void TextureStore::State::lose_entry(uint64_t id, Losers &losers) {
+void TextureStore::State::lose_entries(uint64_t id, uint64_t entries, Losers &losers) {
     if (!losers.chunk || losers.id != id) {
         losers.id = id;
         losers.chunk = &chunks.at(id);
     }
-    if (--losers.chunk->owner_entries == 0) {
+    losers.chunk->owner_entries -= entries;
+    if (losers.chunk->owner_entries == 0) {
         losers.now_unowned.push_back(id);
     }
 }
@@ -914,7 +1005,7 @@ Owners TextureStore::State::owners_walk(const VramRect &r, uint32_t level, OnBlo
         note_read(block);
         on_block(block);
         Cover covered{};
-        for (const Owner &o : block_owners[block]) {
+        for (const Owner &o : block_owners.of(block)) {
             Cover theirs = both(o.cover, need);
             if (!any(theirs)) {
                 continue;
@@ -1438,7 +1529,7 @@ bool TextureStore::read_back_uploads(const TransferRegs &regs, std::vector<uint8
         const Cover need = cover_in_block(r, x, y);
         const uint32_t page = block / kBlocksPerPage;
         s.note_read(block);
-        for (const Owner &o : s.block_owners[block]) {
+        for (const Owner &o : s.block_owners.of(block)) {
             const Cover theirs = both(o.cover, need);
             if (any(theirs) && !s.drawn_over(page, o.seq, word_parts_in(theirs)) &&
                 std::find(live.begin(), live.end(), o.chunk) == live.end()) {
@@ -1732,7 +1823,7 @@ void TextureStore::forget() {
     // (a watch goes on: every block is the empty store's now, so nothing read before it is what it reads)
     fresh->watching = old.watching;
     fresh->read_now = old.read_now;
-    fresh->written_in_stretch.set();
+    fresh->written_in_stretch.fill(~0u);
     state_ = std::move(fresh);
 }
 
@@ -1742,7 +1833,7 @@ uint64_t TextureStore::page_signature(uint32_t page) const {
 
 void TextureStore::watch_reads() {
     State &s = *state_;
-    s.written_in_stretch.reset();
+    s.written_in_stretch.fill(0);
     s.read_now = PagesRead{};
     s.watching = true;
 }

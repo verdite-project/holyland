@@ -244,6 +244,12 @@ bool same_reads(const pcr::PagesRead &a, const pcr::PagesRead &b) {
     return true;
 }
 
+// The rows of a page (8 KB) of a texture format
+uint32_t page_rows_of(uint32_t psm) {
+    const uint32_t bits = gsn_psm_bits(psm);
+    return is_word_format(psm) ? 32 : bits == 4 ? 128 : 64;
+}
+
 struct Run {
     Rng rng;
     pcr::TextureStore store;
@@ -312,8 +318,22 @@ struct Run {
         return random_bytes(n);
     }
 
+    // An upload of one to four whole pages, as most of the game's are: some in place of one already there, whole or in
+    // part, and then taken in part by the others
+    void whole_pages_upload() {
+        const uint32_t psm = kTextureFormats[rng.below(9)];
+        const uint32_t across = 1 + rng.below(2), down = 1 + rng.below(2);
+        const uint32_t w = across * (gsn_psm_bits(psm) <= 8 ? 128 : 64), h = down * page_rows_of(psm);
+        upload({bitbltbuf_of(rng.below(24) * 32, w / 64, psm), 0, uint64_t(w) | uint64_t(h) << 32},
+               random_bytes(size_t(w) * h * gsn_psm_bits(psm) / 8));
+    }
+
     // An upload anywhere near the others: random format, place, size; some wrap at 2048 or 4 MB
     void random_upload() {
+        if (rng.one_in(3)) {
+            whole_pages_upload();
+            return;
+        }
         uint32_t psm = kTextureFormats[rng.below(9)];
         uint32_t bp = rng.one_in(16) ? 16384 - 1 - rng.below(64) : rng.below(2048);
         uint32_t bw = 1 + rng.below(8);
@@ -339,7 +359,7 @@ struct Run {
             if ((p.psm == GSN_PSMT8 || p.psm == GSN_PSMT4) && (p.tbw[l] & 1)) {
                 p.tbw[l]++;
             }
-            p.tbp[l] = rng.below(2048);
+            p.tbp[l] = rng.one_in(2) ? rng.below(24) * 32 : rng.below(2048);
             pcr::TransferRegs regs{bitbltbuf_of(p.tbp[l], p.tbw[l], p.psm), 0, uint64_t(w) | uint64_t(h) << 32};
             upload(regs, random_bytes((size_t(w) * h * bits + 7) / 8));
         }
@@ -1140,6 +1160,67 @@ bool partly_written_page() {
     return expect_true(written_over.pages[page], "an upload over owned blocks did not read them first") && ok;
 }
 
+// A page one upload fills, then taken in part by another, then whole again by the first, and by the second's place
+// alone: who a texture of either half is read from each time
+bool whole_page_taken_in_part() {
+    Rng rng{31};
+    pcr::TextureStore store;
+    const uint32_t psm = GSN_PSMCT32, page = 40;
+    const pcr::TransferRegs whole = upload_regs(page * 32, 1, psm, 64, 32);
+    const pcr::TransferRegs bottom = upload_regs_at(page * 32, 1, psm, 0, 16, 64, 16);
+    const std::vector<uint8_t> whole_bytes = bytes_from(rng, 8192), bottom_bytes = bytes_from(rng, 4096);
+    const auto read_from = [&](uint32_t rows_log2) {
+        pcr::TextureRegs t;
+        t.tex0 = tex0_of(page * 32, 1, psm, 6, rows_log2);
+        return store.resolve(t, 64, 1u << rows_log2).key.chunks;
+    };
+    using Chunks = std::vector<uint64_t>;
+    store.upload(whole, whole_bytes);
+    const uint64_t first = store.last_chunk();
+    const uint64_t held_whole = store.page_signature(page);
+    bool ok = expect_true(read_from(5) == Chunks{first}, "a page filled is not read from its upload");
+    store.upload(bottom, bottom_bytes);
+    const uint64_t second = store.last_chunk();
+    ok = expect_true(read_from(4) == Chunks{first}, "a page taken in part: the rest is not the first upload's") && ok;
+    ok = expect_true(read_from(5) == Chunks{first, second}, "a page taken in part is not read from both") && ok;
+    ok = expect_true(store.page_signature(page) != held_whole, "a page taken in part answers as it did whole") && ok;
+    store.upload(whole, whole_bytes);
+    ok = expect_true(store.last_chunk() == first && read_from(5) == Chunks{first},
+                     "a page filled again is not read from its upload alone") && ok;
+    ok = expect_true(store.page_signature(page) == held_whole, "a page filled again does not answer as it did") && ok;
+    store.drawn(pcr::VramRect{page * 32, 1, psm, 0, 0, 64, 32});
+    pcr::TextureRegs t;
+    t.tex0 = tex0_of(page * 32, 1, psm, 6, 5);
+    return expect_true(store.resolve(t, 64, 32).source == TextureSource::DrawnSurface,
+                       "a page filled, then drawn over, is still its upload's") && ok;
+}
+
+// An upload that owns nothing any more is let go where none are to be kept, whether its page was taken whole, a part at a
+// time or whole after a part; one that owns a part still is kept
+bool replaced_uploads_let_go() {
+    Rng rng{37};
+    pcr::TextureStoreLimits none_kept;
+    none_kept.unowned_chunk_bytes = 0;
+    pcr::TextureStore store(none_kept);
+    const uint32_t psm = GSN_PSMCT32, page = 40;
+    const pcr::TransferRegs whole = upload_regs(page * 32, 1, psm, 64, 32);
+    const pcr::TransferRegs top = upload_regs_at(page * 32, 1, psm, 0, 0, 64, 16);
+    const pcr::TransferRegs bottom = upload_regs_at(page * 32, 1, psm, 0, 16, 64, 16);
+    const auto send = [&](const pcr::TransferRegs &regs, size_t bytes) {
+        store.upload(regs, bytes_from(rng, bytes));
+        return store.last_chunk();
+    };
+    const auto kept = [&](uint64_t chunk) { return store.chunk_bytes(chunk) != nullptr; };
+    const uint64_t first = send(whole, 8192), second = send(whole, 8192);
+    bool ok = expect_true(!kept(first) && kept(second), "a page taken whole: its upload before is not let go");
+    const uint64_t half = send(top, 4096);
+    ok = expect_true(kept(second), "a page taken in part: its upload is let go") && ok;
+    send(bottom, 4096);
+    ok = expect_true(!kept(second), "a page taken a part at a time: its upload before is not let go") && ok;
+    send(whole, 8192);
+    return expect_true(!kept(half), "a page taken whole after its parts: their uploads are not let go") && ok;
+}
+
 // ---- Resolve's answers kept ---------------------------------------------------------------------
 // The same question again is answered kept while its pages answer the same, and walked once one changed: the answer
 // every time the walking store's
@@ -1332,6 +1413,8 @@ int main(int argc, char **argv) {
     ok = clut_signatures() && ok;
     ok = reupload_in_stretch() && ok;
     ok = partly_written_page() && ok;
+    ok = whole_page_taken_in_part() && ok;
+    ok = replaced_uploads_let_go() && ok;
     ok = kept_answers() && ok;
     ok = read_back_part_drawn() && ok;
     for (uint64_t seed : seeds) {
