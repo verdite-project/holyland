@@ -425,13 +425,13 @@ public:
         return true;
     }
 
-    // Why a skin that shows what is behind it (fuse_: Cs As + Cd (1 - As), or by FIX) and its sphere pass sb cannot be
-    // one draw (Material::fuse_over), or nullptr. Batch after batch, a skin then its shine, is what the GS drew; as one
+    // Why a skin (fuse_: Cs As + Cd (1 - As), or by FIX) and its sphere pass sb cannot be one draw over what is behind
+    // them (Material::fuse_over), or nullptr. Batch after batch, a skin then its shine, is what the GS drew; as one
     // draw each triangle is the skin and its shine at once, in the same order, so that a whole body is one draw. (Apart,
     // the state changed at every batch and Depth High settled each: an ice golem was 434 draws of 2 to 28 triangles.)
     const char *not_fusable_over(const Fuse &skin, const Batch &sb, const Material &first) const {
         const DrawState &a = skin.state, &s = sb.state;
-        if (const char *why = not_drawn_over(a, skin.covers, first)) {
+        if (const char *why = not_drawn_over(a, first)) {
             return why;
         }
         if (bits(s.pabe, 0, 1) || !bits(s.colclamp, 0, 1)) {
@@ -451,11 +451,11 @@ public:
         return not_alike(a, sb, first);
     }
 
-    // Why a skin (its state, whether nothing behind it shows, its material) cannot be drawn by the shader that draws it
-    // over what is behind it (Material::fuse_over), with a sphere pass or none, or nullptr
-    static const char *not_drawn_over(const DrawState &a, bool covers, const Material &m) {
+    // Why a skin (its state, its material) cannot be drawn by the shader that draws it over what is behind it
+    // (Material::fuse_over), with a sphere pass or none, or nullptr
+    static const char *not_drawn_over(const DrawState &a, const Material &m) {
         const uint32_t by = bits(a.alpha, 4, 2);
-        if (covers || !bits(a.prim, 6, 1) || bits(a.alpha, 0, 2) != 0 || bits(a.alpha, 2, 2) != 1 ||
+        if (!bits(a.prim, 6, 1) || bits(a.alpha, 0, 2) != 0 || bits(a.alpha, 2, 2) != 1 ||
             bits(a.alpha, 6, 2) != 1 || by == 1 || m.passes[0].mask != 0xFu) {
             return "the first pass's blend";
         }
@@ -472,6 +472,21 @@ public:
         return m.pass_count != 1 || m.dest || m.surface || m.picture_layer ? "the first pass's material" : nullptr;
     }
 
+    // Whether a draw that writes Z is settled (Material::settle): a decal, Z tested, of a 16-bit Z buffer
+    bool settles(bool ztest, const pcr::PrimPush &push) const {
+        return settle_ && (push.flags & F_DECAL) && ztest && push.zmax == 0xFFFFu;
+    }
+
+    // A skin that hides what is behind it, in a body drawn over what is behind it: Z tested and settled as those that
+    // show it are (is_decal), so that the body stays one run. (Drawn apart, a slave of the mine, 17 of whose parts
+    // are see-through between solid ones, was some 50 runs)
+    void draw_as_decal(Material &m) const {
+        if (exact_z_ && m.ztest) {
+            m.push.flags |= F_DECAL;
+            m.settle = m.passes[0].zwrite && settles(m.ztest, m.push);
+        }
+    }
+
     // A skin b just drawn, the scene's last draw, right after one of a body drawn over what is behind it
     // (Material::fuse_over): drawn by the same shader, without a sphere pass, so that the body stays one run where some
     // of its parts have no shine. (Its material its own: others may share it, or be compared with it)
@@ -482,8 +497,9 @@ public:
             return;
         }
         Material &m = scene_.materials.back();
-        if (scene_.draws[n - 1].material == materials_before && !not_drawn_over(b.state, blend_covers(b), m)) {
+        if (scene_.draws[n - 1].material == materials_before && !not_drawn_over(b.state, m)) {
             m.fuse_over = true;
+            draw_as_decal(m);
             counts_.fuse_followed++;
         }
     }
@@ -642,7 +658,7 @@ public:
     // drawn apart
     bool fuse_280(const Batch &sb) {
         Draw &d = scene_.draws[fuse_.draw];
-        const Material first = scene_.materials[d.material];
+        Material first = scene_.materials[d.material];
         // (one draw's skin is written without its blend: only where that is its colour as it is)
         const FirstPass as_it_is = {fuse_.state, fuse_.alpha_one, false};
         const bool covers = fuse_on_ && !not_fusable(as_it_is, sb, first);
@@ -651,6 +667,9 @@ public:
         if (why) {
             fuse_refused_[why]++;
             return false;
+        }
+        if (over) {
+            draw_as_decal(first);
         }
         // the sphere's record: its texture, texture function, fog, alpha test (pcr_common.h's pass mode 1, those that
         // pass) and blend (PCR_F_SHADER_BLEND: blended_over), its FBA
@@ -5815,7 +5834,7 @@ private:
                                  : VK_COMPARE_OP_GREATER;
         m.blend = blend;
         // (settled where the Z buffer is 16-bit: every 3D draw's; Drawer::settle_run's viewport is its)
-        m.settle = settle_ && (flags & F_DECAL) && m.ztest && z_written && push.zmax == 0xFFFFu;
+        m.settle = z_written && settles(m.ztest, push);
         // (the effects: many over one another, and in no plane with what they are tested against)
         m.corner_depth = corner_depth_on_ && exact_z_ && m.ztest && !z_written && !shadow && m.program == Program::nd700;
         {
