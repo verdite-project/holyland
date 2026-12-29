@@ -28,7 +28,7 @@ std::vector<Message> samples() {
     creatures.map = 9;
     for (std::size_t i = 0; i < creatures_most; ++i)
         creatures.creatures.push_back({static_cast<std::uint8_t>(i * 4), 72, {1, 2, 3}, 0.5f, 3, 1, 500, 300});
-    return {Hello{"Andr\xC3\xA9"}, Welcome{5, 9, {1, 2, 3}, 1}, World{{1, 2, 3}}, pose, creatures, Hit{9, 127, 72, 9999}, Wipe{}, Save{}, SentAway{}};
+    return {Hello{"Andr\xC3\xA9"}, Welcome{5, 9, {1, 2, 3}, 1}, World{{1, 2, 3}}, pose, creatures, Hit{9, 127, 72, 9999}, Wipe{}, Save{}, SentAway{}, Taken{}};
 }
 
 // What a decoded message must be, whoever sent it

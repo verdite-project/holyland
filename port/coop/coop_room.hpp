@@ -141,8 +141,9 @@ private:
     CreatureOwners owners_;
     std::map<std::pair<std::uint8_t, std::uint8_t>, Seen> seen_;
     std::deque<Hit> hits_;
-    struct Told { PeerId from; World world; };
-    std::deque<Told> waiting_world_; // not in the game yet
+    struct Told { PeerId from; World world; }; // (no runs: Taken, which counts from its place among them on)
+    std::deque<Told> waiting_world_;           // not in the game yet
+    std::deque<std::vector<std::uint8_t>> untaken_; // a guest's own changes that the host has not taken yet
     std::size_t waiting_bytes_ = 0;
     bool world_changed_ = false;
     bool save_asked_ = false, wiped_ = false;

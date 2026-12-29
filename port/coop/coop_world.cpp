@@ -186,10 +186,21 @@ std::optional<std::vector<SharedWorld::Run>> SharedWorld::read_runs(std::span<co
     return runs;
 }
 
-bool SharedWorld::accept(std::span<const std::uint8_t> bytes) {
+// Whether one of this machine's own runs puts the byte `at` of a region that `run` puts too
+bool SharedWorld::told_since(const std::vector<Run> &own, const Run &run, std::size_t at) {
+    return std::ranges::any_of(own, [&](const Run &each) {
+        return !each.added && each.region == run.region && at >= each.offset && at < each.offset + each.bytes.size();
+    });
+}
+
+bool SharedWorld::accept(std::span<const std::uint8_t> bytes, const std::deque<std::vector<std::uint8_t>> &untaken) {
     const auto runs = read_runs(bytes);
     if (!runs)
         return false;
+    std::vector<Run> own;
+    for (const auto &each : untaken)
+        if (const auto mine = read_runs(each))
+            own.insert(own.end(), mine->begin(), mine->end());
     // Two copies change first: the game's, which must stay valid, and what the others are known to have, which keeps this
     // machine's own changes not yet told
     std::vector<std::vector<std::uint8_t>> now(regions_.size()), told(regions_.size());
@@ -203,7 +214,9 @@ bool SharedWorld::accept(std::span<const std::uint8_t> bytes) {
             if (run.added)
                 add(regions_[run.region].kind, there, run.bytes);
             else
-                std::ranges::copy(run.bytes, there.begin());
+                for (std::size_t i = 0; i < run.bytes.size(); ++i)
+                    if (!told_since(own, run, run.offset + i))
+                        there[i] = run.bytes[i];
         }
     }
     for (std::size_t i = 0; i < regions_.size(); ++i)

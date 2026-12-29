@@ -14,6 +14,8 @@ constexpr std::uint32_t creature_ms = CreatureOwners::silence_ms;
 constexpr std::size_t poses_kept = 32;
 constexpr std::size_t hits_kept = 256;
 constexpr std::size_t waiting_world_most = 2 * 1024 * 1024;
+constexpr std::size_t waiting_messages_most = 20000;
+constexpr std::size_t untaken_most = 4000; // (8 minutes of them: the host is in a menu, or gone)
 constexpr float same_step = 600.0f;            // further between two poses is no step: it is put there
 constexpr float pi = 3.14159265f;
 
@@ -169,10 +171,13 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
     }
     if (!from_host)
         return false;
+    if (std::holds_alternative<Taken>(message))
+        return stage_ == Stage::playing && keep_world(from, other, World{});
     if (std::holds_alternative<Wipe>(message)) {
         if (stage_ != Stage::playing && stage_ != Stage::arriving)
             return false;
         wiped_ = true;
+        untaken_.clear();
         stage_ = Stage::waiting;
         world_.reset();
         waiting_world_.clear();
@@ -213,7 +218,7 @@ bool Room::take_creatures(PeerId from, Other &other, const Creatures &creatures,
 bool Room::keep_world(PeerId from, const Other &other, World world) {
     if (hosting_ ? !other.welcomed : from != host_)
         return false;
-    if (waiting_bytes_ + world.runs.size() > waiting_world_most) {
+    if (waiting_bytes_ + world.runs.size() > waiting_world_most || waiting_world_.size() >= waiting_messages_most) {
         if (!hosting_)
             end("The connection is too slow to keep up with the host.");
         return false;
@@ -229,7 +234,15 @@ void Room::put_world() {
         const Told told = std::move(waiting_world_.front());
         waiting_world_.pop_front();
         waiting_bytes_ -= told.world.runs.size();
-        if (!world_->accept(told.world.runs)) {
+        if (told.world.runs.empty()) {
+            if (!untaken_.empty())
+                untaken_.pop_front();
+            continue;
+        }
+        const bool accepted = world_->accept(told.world.runs, untaken_);
+        if (hosting_)
+            send(told.from, true, Taken{});
+        if (!accepted) {
             ++refused_;
             continue;
         }
@@ -316,8 +329,13 @@ void Room::tell_world() {
     auto runs = world_->changes(world_bytes_most);
     if (runs.empty())
         return;
-    if (hosting_)
+    if (hosting_) {
         send_all(true, World{std::move(runs)});
+        return;
+    }
+    untaken_.push_back(runs);
+    if (untaken_.size() > untaken_most)
+        end("The connection is too slow to keep up with the host.");
     else
         send(host_, true, World{std::move(runs)});
 }

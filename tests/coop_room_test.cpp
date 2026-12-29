@@ -152,6 +152,36 @@ void play_together() {
     CHECK(one.room.stage() == Stage::over && one.room.why() == "The host has left.");
 }
 
+// Two that change one thing at the same moment end with the same, whichever comes to the host first
+void changed_at_once() {
+    std::mt19937 random(11);
+    Post post;
+    Machine host(post, 1, "Seath", true), a(post, 2, "Guyra", false);
+    host.flags[0] = 1;
+    host.share();
+    arrive(host, a);
+    Machine b(post, 3, "Leon", false);
+    a.room.poll(0, true);
+    arrive(host, b);
+    Machine *all[] = {&host, &a, &b};
+    for (int round = 0; round < 4000; ++round) {
+        Machine &one = *all[random() % 3];
+        if (random() % 2)
+            one.flags[100 + random() % 12] = static_cast<std::uint8_t>(random());
+        if (random() % 2)
+            one.room.tell_world();
+        if (random() % 2)
+            all[random() % 3]->room.poll(round * 100, random() % 3 != 0);
+    }
+    for (int i = 0; i < 8; ++i)
+        for (Machine *each : all) {
+            each->room.tell_world();
+            each->room.poll(400000 + i * 1000, true);
+        }
+    CHECK(a.flags == host.flags);
+    CHECK(b.flags == host.flags);
+}
+
 void codes_taken_and_empty() {
     Post post;
     Machine guest(post, 1, "Guest", false); // no one hosts it
@@ -222,6 +252,7 @@ void forged() {
 
 int main() {
     play_together();
+    changed_at_once();
     codes_taken_and_empty();
     forged();
     return 0;

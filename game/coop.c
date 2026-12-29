@@ -100,7 +100,7 @@ static struct {
     u8 *own_game;             /* a guest's, set aside */
     u8 *last_save;            /* the host's, which a party that is all down goes back to */
     u32 world;                /* the host's world's number */
-    u32 vblanks, pose_at, creatures_at, world_at, character_at, trace_at;
+    u32 vblanks, pose_at, creatures_at, world_at, character_at, trace_at, traced_objects;
     u8 act, act_count;
     s32 last_power, last_magic, last_hp, hurt_frames;
     f32 last_place[3];
@@ -967,16 +967,46 @@ static u32 sum_of(const void *bytes, size_t size) {
     return sum;
 }
 
+/* The script flags that are not as they were at the last trace */
+static void trace_scripts(void) {
+    static u8 before[sizeof(map_script_flags)];
+    char line[400];
+    int length = 0, i;
+
+    for (i = 0; i < (int)sizeof(before) && length < (int)sizeof(line) - 20; i++) {
+        if (before[i] != map_script_flags[i]) {
+            length += snprintf(line + length, sizeof(line) - length, " %x:%d>%d", i, before[i], map_script_flags[i]);
+        }
+    }
+    memcpy(before, map_script_flags, sizeof(before));
+    if (length != 0) {
+        port_event("co-op scripts:%s", line);
+    }
+}
+
 static void trace(void) {
     const Entity *entity;
     char line[1000];
     int length = 0;
 
+    if (coop.traced_objects != sum_of(map_entry_flags, sizeof(map_entry_flags))) {
+        int i;
+
+        coop.traced_objects = sum_of(map_entry_flags, sizeof(map_entry_flags));
+        for (i = 0; i < map_object_counts[current_map_slot]; i++) {
+            const MapObject *object = &map_slot_objects[current_map_slot][i];
+
+            if (MAP_OBJECT_BITS(object)->bit17) {
+                port_event("co-op on: object %d, kind %x", i, object->definition->kind);
+            }
+        }
+    }
     port_event("co-op trace: map %02d hp %d xp %d gold %d pack %08x scripts %08x story %08x groups %08x objects %08x items %08x",
                map_slots[current_map_slot].tag, player_state.hp_now, player_state.experience, player_state.gold,
                sum_of(item_counts, ITEM_COUNT), sum_of(map_script_flags, sizeof(map_script_flags)),
                sum_of(story_flags, sizeof(story_flags)), sum_of(entity_group_state, sizeof(entity_group_state)),
                sum_of(map_entry_flags, sizeof(map_entry_flags)), sum_of(dropped_item_records, sizeof(dropped_item_records)));
+    trace_scripts();
     for (entity = active_entities_head; entity != NULL && length < (int)sizeof(line) - 60; entity = entity->next) {
         if (shared_creature(entity)) {
             length += snprintf(line + length, sizeof(line) - length, " %d:%s hp%d (%.0f %.0f)", entity->spawn_index,
@@ -990,7 +1020,7 @@ static void trace(void) {
 }
 
 /* ---- KF4_COOP_SCRIPT="VBLANK WHAT A B;...": what a test does at a vblank, which a player would take minutes to ----
-   hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; leave */
+   hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; map N: this player there; leave */
 
 static void do_scripted(const char *what, int a, int b) {
     if (strcmp(what, "hit") == 0) {
@@ -1009,7 +1039,14 @@ static void do_scripted(const char *what, int a, int b) {
     } else if (strcmp(what, "kill") == 0) {
         player_state.hp_now = 0;
     } else if (strcmp(what, "object") == 0 && a >= 0 && a < map_object_counts[current_map_slot]) {
-        MapObject_Signal(&map_slot_objects[current_map_slot][a], b);
+        MapObject *object = &map_slot_objects[current_map_slot][a];
+
+        MapObject_Signal(object, b);
+        port_event("co-op object %d: kind %x, on %d, in use %d", a, object->definition->kind,
+                   (int)MAP_OBJECT_BITS(object)->bit17, (int)MAP_OBJECT_BITS(object)->bit16);
+    } else if (strcmp(what, "map") == 0 && map_on_disc(a)) {
+        coop.restart_expected = 1;
+        Quick_RestartOnMap(a);
     } else if (strcmp(what, "leave") == 0) {
         port_coop_ask_leave();
     }

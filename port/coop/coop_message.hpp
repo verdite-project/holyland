@@ -90,7 +90,9 @@ struct Save {};
 // The host to a guest it no longer wants there
 struct SentAway {};
 
-using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway>;
+// The host has put this guest's next World in the game, or refused it
+struct Taken {};
+using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken>;
 
 std::vector<std::uint8_t> encode(const Message &message);
 std::optional<Message> decode(std::span<const std::uint8_t> bytes);

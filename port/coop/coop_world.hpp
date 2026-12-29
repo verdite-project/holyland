@@ -4,6 +4,7 @@
 // any byte of the game changes. Pure; the caller's thread.
 #pragma once
 
+#include <deque>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -45,8 +46,9 @@ public:
     // Everything, as the runs of several messages of at most `most` bytes: counts as they are, not as added
     std::vector<std::vector<std::uint8_t>> everything(std::size_t most) const;
     // Another machine's runs put into the game. False, with nothing changed, when they are malformed, name what is not
-    // there, or would leave a region not valid. They are not changes of this machine's.
-    bool accept(std::span<const std::uint8_t> runs);
+    // there, or would leave a region not valid. They are not changes of this machine's. `untaken`: what this machine has
+    // told and the host has not taken yet; where they put a byte too, it stays, since the host will have it so after.
+    bool accept(std::span<const std::uint8_t> runs, const std::deque<std::vector<std::uint8_t>> &untaken = {});
     // The game as it is now counts as told to everyone
     void forget_changes();
 
@@ -56,6 +58,7 @@ private:
         bool added = false; // counts and the purse: to add; else to put
         std::span<const std::uint8_t> bytes;
     };
+    static bool told_since(const std::vector<Run> &own, const Run &run, std::size_t at);
     std::optional<std::vector<Run>> read_runs(std::span<const std::uint8_t> bytes) const;
 
     std::vector<Region> regions_;
