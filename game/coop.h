@@ -44,7 +44,4 @@ int Coop_PlayerNear(const f32 point[3], f32 reach);
 /* Player_UpdateDying, once the player is down: 1 while co-op keeps the game from ending */
 int Coop_StaysDown(void);
 
-/* The slot a dropped item or a pile of gold is to take, -1: any free one (map_item.c, gold.c) */
-extern int coop_drop_slot;
-
 #endif

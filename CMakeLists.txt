@@ -847,7 +847,7 @@ target_sources(game_data PRIVATE game/mod_events.c)
 target_sources(game_data PRIVATE game/arachnophobia.c game/arachnophobia_picture.c game/arachnophobia_billboard.c) # Arachnophobia mode (game/arachnophobia.h)
 # co-op (port/include/port/coop.h): the game's side
 target_sources(game_data PRIVATE game/coop_body.c game/coop_figure.c game/coop_pose.c)
-target_sources(game_host PRIVATE game/coop.c) # (its state is the room's, not a save state's)
+target_sources(game_host PRIVATE game/coop.c game/coop_lying.c) # (its state is the room's, not a save state's)
 if(TARGET verdite_online)
     add_library(kf4_coop_port STATIC port/coop/coop.cpp port/coop/coop_wire.cpp port/platform/root_certificates.cpp) # (C++20, which the rest of kf4_port is not)
     target_include_directories(kf4_coop_port PRIVATE port/include ${CMAKE_BINARY_DIR})

@@ -8,6 +8,7 @@
 
 #include "arrow_path.h"
 #include "coop_body.h"
+#include "coop_lying.h"
 #include "coop_pose.h"
 #include "entity/entity_ai_handlers.h"
 #include "entity/entity_events.h"
@@ -78,10 +79,6 @@ void Player_ResetForNewGame(void);
 void Game_NormalizeStartState(void);
 void Ini_Load(int arg);
 s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f32 *offset, f32 *rotation, f32 *scale, u32 order);
-void MapItem_Refresh(int map);
-void Gold_Refresh(int map);
-
-int coop_drop_slot = -1;
 
 /* ---- What this side keeps ---- */
 
@@ -836,8 +833,7 @@ static void refresh_maps(void) {
         for (i = 0; i < map_object_counts[slot]; i++) {
             refresh_object(&map_slot_objects[slot][i], map_slots[slot].tag, i);
         }
-        MapItem_Refresh(slot);
-        Gold_Refresh(slot);
+        CoopLying_Refresh(slot);
     }
 }
 
@@ -1021,6 +1017,7 @@ static void trace(void) {
     }
 }
 
+#ifndef KF4_PLAYER_BUILD
 /* ---- KF4_COOP_SCRIPT="VBLANK WHAT A B;...": what a test does at a vblank, which a player would take minutes to ----
    hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; kind K ON: every one of a kind;
    drop ITEM, pile GOLD: before the player;
@@ -1096,6 +1093,9 @@ static void run_script(void) {
     at = strchr(at, ';');
     at = at != NULL ? at + 1 : NULL;
 }
+#else
+static void run_script(void) {}
+#endif
 
 /* ---- Each frame ---- */
 
