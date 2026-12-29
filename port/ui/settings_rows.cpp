@@ -1699,6 +1699,12 @@ void set_pause(int on) {
     port_settings.pause_when_open = on;
     changed();
 }
+int get_bow_reticle() {
+    return port_settings.bow_reticle != 0;
+}
+void set_bow_reticle(int on) {
+    port_settings.bow_reticle = on;
+}
 int get_skip_logos() {
     return port_settings.skip_logos != 0;
 }
@@ -1921,6 +1927,8 @@ const SettingRow interface_rows[] = {
      "casting or using an item, and come back when you do, or when you are hurt or healed.\nDim: to a quarter. "
      "Hide: completely.",
      RowKind::choice, hud_fades, {}, get_hud_fade, set_hud_fade},
+    {"Bow Reticle", "While you draw a bow, marks where the arrow will land. It brightens when the bow is drawn far enough to shoot.",
+     RowKind::toggle, on_off, {}, get_bow_reticle, set_bow_reticle},
     {"Map", "", RowKind::heading},
     {"Automap",
      "A map of where you have been, kept with each save. Opened by its key (M unless changed); the game waits while "

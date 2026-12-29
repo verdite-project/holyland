@@ -294,6 +294,8 @@
 {"Make the arrow on maps opened from Items narrower so your facing direction is easier to see.", "Affine la flèche sur les cartes ouvertes depuis les objets pour mieux voir dans quelle direction vous regardez."},
 {"HUD", "Interface"},
 {"The health and magic bars, quick slots, minimap and ailment timers fade after a few seconds without attacking, casting or using an item, and come back when you do, or when you are hurt or healed.\nDim: to a quarter. Hide: completely.", "Les barres de vie et de magie, les emplacements rapides, la minicarte et les minuteurs des maux s'estompent après quelques secondes sans attaquer, lancer de sort ni utiliser d'objet, et reviennent dès que vous le faites, ou quand vous êtes blessé ou soigné.\nAtténuer : jusqu'au quart. Masquer : complètement."},
+{"Bow Reticle", "Viseur de l'arc"},
+{"While you draw a bow, marks where the arrow will land. It brightens when the bow is drawn far enough to shoot.", "Quand vous tendez un arc, marque l'endroit où la flèche tombera. Il s'éclaire quand l'arc est assez tendu pour tirer."},
 {"Map", "Carte"},
 {"Automap", "Carte auto"},
 {"A map of where you have been, kept with each save. Opened by its key (M unless changed); the game waits while it is open.", "Une carte des lieux visités, conservée avec chaque sauvegarde. Ouverte par sa touche (M sauf changement) ; le jeu attend tant qu'elle est ouverte."},

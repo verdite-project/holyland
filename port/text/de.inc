@@ -294,6 +294,8 @@
 {"Make the arrow on maps opened from Items narrower so your facing direction is easier to see.", "Ein schmalerer Pfeil auf den über das Inventar geöffneten Karten zeigt die Blickrichtung deutlicher an."},
 {"HUD", "HUD"},
 {"The health and magic bars, quick slots, minimap and ailment timers fade after a few seconds without attacking, casting or using an item, and come back when you do, or when you are hurt or healed.\nDim: to a quarter. Hide: completely.", "Lebens- und Magieleiste, Schnellplätze, Minikarte und Leiden-Timer blenden nach einigen Sekunden ohne Angriff, Zauber oder Gegenstand aus und kehren zurück, sobald Sie eines davon tun oder verletzt oder geheilt werden.\nAbdunkeln: auf ein Viertel. Ausblenden: ganz."},
+{"Bow Reticle", "Bogen-Fadenkreuz"},
+{"While you draw a bow, marks where the arrow will land. It brightens when the bow is drawn far enough to shoot.", "Zeigt beim Spannen eines Bogens, wo der Pfeil einschlägt. Es wird heller, sobald der Bogen weit genug gespannt ist."},
 {"Map", "Karte"},
 {"Automap", "Automap"},
 {"A map of where you have been, kept with each save. Opened by its key (M unless changed); the game waits while it is open.", "Eine Karte der Orte, an denen du warst, bei jedem Spielstand gespeichert. Geöffnet mit ihrer Taste (M, wenn nicht geändert); das Spiel wartet, solange sie offen ist."},

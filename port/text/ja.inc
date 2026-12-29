@@ -294,6 +294,8 @@
 {"Make the arrow on maps opened from Items narrower so your facing direction is easier to see.", "アイテムから開く地図の矢印を細くして、向いている方向をわかりやすくします。"},
 {"HUD", "HUD"},
 {"The health and magic bars, quick slots, minimap and ailment timers fade after a few seconds without attacking, casting or using an item, and come back when you do, or when you are hurt or healed.\nDim: to a quarter. Hide: completely.", "攻撃・魔法・アイテムを数秒使わないと、HPとMPのバー、クイックスロット、ミニマップ、状態異常タイマーが薄れます。それらを使うか、ダメージや回復を受けると戻ります。\n薄く：4分の1まで。消す：完全に。"},
+{"Bow Reticle", "弓の照準"},
+{"While you draw a bow, marks where the arrow will land. It brightens when the bow is drawn far enough to shoot.", "弓を引いている間、矢が当たる場所を示します。射てるまで弓を引くと明るくなります。"},
 {"Map", "マップ"},
 {"Automap", "オートマップ"},
 {"A map of where you have been, kept with each save. Opened by its key (M unless changed); the game waits while it is open.", "通ったところの地図で、セーブごとに保存されます。割り当てたキー（変えなければM）で開き、開いている間ゲームは止まります。"},
