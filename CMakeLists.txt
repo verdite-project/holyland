@@ -318,7 +318,8 @@ set_target_properties(kf4_render PROPERTIES CXX_STANDARD 14)
 target_link_libraries(kf4_port PUBLIC kf4_render)
 # the native draws' moves in the pictures between, for the PC renderer (port/render/part_moves.hpp): a library of its own
 # (C++20; the renderer core is C++14), with its test below
-add_library(kf4_part_moves STATIC port/render/part_moves.cpp port/render/pass_draw.cpp port/render/blended_cover.cpp)
+add_library(kf4_part_moves STATIC port/render/part_moves.cpp port/render/pass_draw.cpp port/render/blended_cover.cpp
+            port/render/view_bounds.cpp)
 target_include_directories(kf4_part_moves PUBLIC port/include port/render)
 set_target_properties(kf4_part_moves PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
@@ -552,7 +553,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
     endif()
     target_include_directories(kf4_pc PRIVATE ${KF4_SHADERS_DIR})
     target_include_directories(kf4_scene PRIVATE ${KF4_SHADERS_DIR})
-    target_link_libraries(kf4_scene PRIVATE parallel-gs kf4_pc kf4_pc_gif kf4_pc_textures kf4_profile)
+    target_link_libraries(kf4_scene PRIVATE parallel-gs kf4_pc kf4_pc_gif kf4_pc_textures kf4_part_moves kf4_profile)
     target_compile_options(kf4_scene PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
     set_target_properties(kf4_scene PROPERTIES CXX_STANDARD 20)
     target_link_libraries(kf4_port PUBLIC kf4_scene)
@@ -1847,6 +1848,15 @@ if(NOT WIN32)
     target_link_libraries(part_moves_test PRIVATE m)
 endif()
 add_test(NAME part_moves COMMAND part_moves_test)
+
+# Which models are out of a picture (port/render/view_bounds.cpp), against their vertices placed one by one
+add_executable(view_bounds_test tests/view_bounds_test.cpp)
+target_link_libraries(view_bounds_test PRIVATE kf4_part_moves)
+set_target_properties(view_bounds_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT WIN32)
+    target_link_libraries(view_bounds_test PRIVATE m)
+endif()
+add_test(NAME view_bounds COMMAND view_bounds_test)
 
 # A screen pass as GIF packets (port/render/pass_draw.cpp) against the game's own passes' packets (decomp game.c,
 # gs_draw.c) through the GIF front end, and the pictures between's moves against gif_moves.h's

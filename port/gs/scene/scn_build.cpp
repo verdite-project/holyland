@@ -1981,7 +1981,7 @@ public:
         }
     }
 
-    bool picture_between(const GsnInterpPicture &, const PictureBuffers &buffers) override {
+    bool picture_between(const GsnInterpPicture &picture, const PictureBuffers &buffers) override {
         if (kept_.empty()) {
             counts_.pictures_not_drawn++;
             return false;
@@ -2041,6 +2041,7 @@ public:
         }
         Drawer::PictureDraw pd;
         pd.buffers = buffers;
+        pd.camera_move = picture.move;
         pd.stand_ins = &stand_ins_;
         for (const auto &scp : kept_) {
             const Scene &sc = *scp;
@@ -2226,9 +2227,11 @@ public:
                 per(d.indirect_draws), (unsigned long long)d.settled_runs, per(d.settled_runs));
         fprintf(stderr,
                 "[stats] scene renderer vertices placed once (0x000, 0x280): %llu jobs (%.1f a scene, %llu draws sharing "
-                "one before them), %llu vertices (%.1f a scene), %llu dispatches\n",
+                "one before them), %llu vertices (%.1f a scene), %llu dispatches; %.1f draws a scene out of the picture, "
+                "left out\n",
                 (unsigned long long)d.place_jobs, per(d.place_jobs), (unsigned long long)d.place_shared,
-                (unsigned long long)d.placed_vertices, per(d.placed_vertices), (unsigned long long)d.place_dispatches);
+                (unsigned long long)d.placed_vertices, per(d.placed_vertices), (unsigned long long)d.place_dispatches,
+                per(d.out_of_view));
         fprintf(stderr,
                 "[stats] scene renderer DATE: %llu shadow draws by the first-draw image (%llu darkened; the image cleared "
                 "%llu times, %u triangles a frame at most), %llu DATE draws by a copy (%llu of them native); "
@@ -5528,6 +5531,7 @@ private:
         d.picture_instance = nb.picture_instance;
         d.kind = nb.kind;
         memcpy(d.id, nb.id, sizeof(d.id));
+        d.bounds = nb.bounds;
     }
 
     // The last draw made longer by a batch of its material whose triangles go on from its own in the same record (and

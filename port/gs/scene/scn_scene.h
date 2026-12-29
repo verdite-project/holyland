@@ -112,6 +112,8 @@ struct Draw {
     SurfaceSort surface = SurfaceSort::none;
     // (pictures between, later slices) the draw it is of: RdDraw's kind and identity
     uint32_t kind = 0, id[3] = {};
+    // (a native draw) where it can be in a picture: Drawer leaves it out of one it is not in
+    ViewBounds bounds;
 };
 
 // What a pass's draws are drawn as

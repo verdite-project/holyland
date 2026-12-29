@@ -18,6 +18,7 @@
 #include "gsn.h"
 #include "pcr_gif.h"
 #include "pcr_textures.h"
+#include "../../render/view_bounds.hpp"
 
 struct PlacedSurface; // (blended_cover.hpp)
 
@@ -64,6 +65,8 @@ struct NativeBatch {
     uint32_t kind = 0, id[3] = {};
     // (a map's scenery and the objects in it) where its triangles are on the screen (blended_cover.hpp); good for the call
     const PlacedSurface *surface = nullptr;
+    // (programs 0x000 and 0x280) where its draw can be in a picture; the batches of one record have the same
+    ViewBounds bounds;
 };
 
 // A rectangle of the GS's memory as the display reads it: DISPFB's base (in blocks), width (in 64 pixels),

@@ -750,6 +750,7 @@ void Drawer::record(const Scene &scene, CommandBuffer &c, const PictureDraw *pic
     counts_.scenes++;
     counts_.picture_scenes += picture ? 1 : 0;
     prepare(scene);
+    find_out_of_view(scene);
     bool after_pass = false;
     full_barrier(c); // (what was submitted before: the targets' last scene, uploads into images)
     place_vertices(c);
@@ -850,6 +851,29 @@ uint32_t Drawer::instance_of(const Draw &d) const {
 uint32_t Drawer::first_instance(uint32_t index, const Draw &d) const {
     const uint32_t job = index < prepared_.placing->job_of.size() ? prepared_.placing->job_of[index] : no_record;
     return job != no_record ? job : instance_of(d);
+}
+
+void Drawer::find_out_of_view(const Scene &scene) {
+    out_of_view_.assign(scene.draws.size(), 0);
+    if (!leave_out_on_) {
+        return;
+    }
+    const float *const camera_move = picture_ ? picture_->camera_move : nullptr;
+    for (size_t i = 0; i < scene.draws.size(); i++) {
+        const Draw &d = scene.draws[i];
+        if (!d.native || d.clear) {
+            continue;
+        }
+        // (the scissor in the GS's pixels: pcr_common.h's gs_to_clip the other way)
+        const pcr::PrimPush &push = scene.materials[d.material].push;
+        const float x_px = d.viewport.width * push.inv_size[0], y_px = d.viewport.height * push.inv_size[1];
+        const float left = float(d.scissor.offset.x) - d.viewport.x, top = float(d.scissor.offset.y) - d.viewport.y;
+        const ScreenWindow window = {left / x_px - float(push.place[0]), top / y_px - float(push.place[1]),
+                                     (left + float(d.scissor.extent.width)) / x_px - float(push.place[0]),
+                                     (top + float(d.scissor.extent.height)) / y_px - float(push.place[1])};
+        out_of_view_[i] = d.bounds.outside(window, camera_move);
+        counts_.out_of_view += out_of_view_[i];
+    }
 }
 
 void Drawer::PlaceJobs::begin(size_t draws) {
@@ -975,6 +999,8 @@ std::shared_ptr<const ScenePlacing> Drawer::make_placing(const Scene &scene, con
                                      std::min(split, e.key.count - o)});
         }
         vertices += places * e.key.count;
+        p.job_end.resize(jobs.size() / 4);
+        p.job_end[index] = uint32_t(jobs.size() / 4);
     }
     BufferCreateInfo info = {};
     info.domain = scene_domain_;
@@ -997,11 +1023,32 @@ std::shared_ptr<const ScenePlacing> Drawer::make_placing(const Scene &scene, con
     return made;
 }
 
-// The jobs' vertices placed (scn_place_*.comp), before the passes' vertex shaders read them
+// The end of the jobs from a wanted one that are best placed in one dispatch: a few not wanted between two that are
+// cost less than another dispatch
+uint32_t Drawer::end_of_wanted(uint32_t job, uint32_t end) const {
+    constexpr uint32_t GAP_MOST = 4;
+    uint32_t wanted_end = job + 1;
+    for (uint32_t at = wanted_end; at < end && at - wanted_end <= GAP_MOST; at++) {
+        if (job_wanted_[at]) {
+            wanted_end = at + 1;
+        }
+    }
+    return wanted_end;
+}
+
+// The jobs' vertices placed (scn_place_*.comp), before the passes' vertex shaders read them: those of the draws in the
+// picture (find_out_of_view)
 void Drawer::place_vertices(CommandBuffer &c) {
     const Prepared &p = prepared_;
     if (p.placing->dispatches.empty()) {
         return;
+    }
+    job_wanted_.assign(p.placing->job_end.size(), 0);
+    for (size_t di = 0; di < p.placing->job_of.size(); di++) {
+        const uint32_t job = p.placing->job_of[di];
+        if (job != no_record && !out_of_view_[di]) {
+            std::fill(job_wanted_.begin() + job, job_wanted_.begin() + p.placing->job_end[job], uint8_t(1));
+        }
     }
     for (const ScenePlacing::Dispatch &pl : p.placing->dispatches) {
         times_.begin(c, pl.slot == 0 ? pcr::GpuWork::native_000 : pcr::GpuWork::native_280);
@@ -1012,11 +1059,17 @@ void Drawer::place_vertices(CommandBuffer &c) {
         c.set_storage_buffer(0, at + 1, *pl.records);
         c.set_storage_buffer(1, 0, *p.placing->jobs);
         c.set_storage_buffer(1, 1, *p.placed);
-        for (uint32_t first = 0; first < pl.count; first += 65535) {
-            uint32_t job = pl.first_job + first;
+        const uint32_t end = pl.first_job + pl.count;
+        for (uint32_t job = pl.first_job; job < end;) {
+            if (!job_wanted_[job]) {
+                job++;
+                continue;
+            }
+            const uint32_t wanted_end = end_of_wanted(job, std::min(end, job + 65535));
             c.push_constants(&job, 0, sizeof(job));
-            c.dispatch(std::min(pl.count - first, 65535u), 1, 1);
+            c.dispatch(wanted_end - job, 1, 1);
             counts_.place_dispatches++;
+            job = wanted_end;
         }
     }
     c.barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
@@ -1080,6 +1133,10 @@ void Drawer::record_pass(const Scene &scene, const Pass &pass, CommandBuffer &c)
     uint32_t set = no_material; // (the material whose state the command buffer has: a draw of it again sets nothing)
     for (uint32_t i = 0; i < pass.draw_count; i++) {
         const Draw &d = scene.draws[pass.first_draw + i];
+        if (out_of_view_[pass.first_draw + i]) {
+            leave_out(prepared_.scene->first_record[pass.first_draw + i], scene.materials[d.material].pass_count);
+            continue;
+        }
         record_draw(scene, pass, pass.first_draw + i, c, set);
         set = d.clear || scene.materials[d.material].pass_count != 1 ? no_material : d.material;
     }
@@ -1202,7 +1259,13 @@ static uint32_t call_slot(const Draw &d) {
 bool Drawer::run_takes(uint32_t record) const {
     const Pending &r = pending_;
     return r.open && !run_.after_clear && prepared_.command_map && prepared_.commands_used < prepared_.command_capacity &&
-           r.count < max_run_ && record == r.first_record + r.count;
+           r.count + r.left_out < max_run_ && record == r.first_record + r.count + r.left_out;
+}
+void Drawer::leave_out(uint32_t first_record, uint32_t calls) {
+    Pending &r = pending_;
+    if (r.open && first_record == r.first_record + r.count + r.left_out) {
+        r.left_out += calls;
+    }
 }
 
 std::optional<Drawer::RunKey> Drawer::joined(const RunKey &key, uint32_t record) const {
@@ -1224,6 +1287,7 @@ void Drawer::open_run(const RunKey &key, uint32_t record, const VkDrawIndirectCo
     r.first_record = record;
     r.first_command = prepared_.commands_used;
     r.count = 0;
+    r.left_out = 0;
     r.slot = slot;
     r.first = command;
     add_command(command);
@@ -1241,10 +1305,17 @@ void Drawer::extend_run(const RunKey &state, const VkDrawIndirectCommand &comman
 
 void Drawer::add_command(const VkDrawIndirectCommand &command) {
     Prepared &p = prepared_;
-    if (p.command_map && p.commands_used < p.command_capacity) {
-        p.command_map[p.commands_used++] = command;
+    const auto add = [&](const VkDrawIndirectCommand &one) {
+        if (p.command_map && p.commands_used < p.command_capacity) {
+            p.command_map[p.commands_used++] = one;
+        }
+        pending_.count++;
+    };
+    // (a call's place in its run is its record's: those left out before it keep theirs)
+    for (; pending_.left_out != 0; pending_.left_out--) {
+        add({0, 0, 0, 0});
     }
-    pending_.count++;
+    add(command);
 }
 
 void Drawer::flush_run(CommandBuffer &c) {
