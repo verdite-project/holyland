@@ -1705,12 +1705,14 @@ int get_bow_reticle() {
 }
 void set_bow_reticle(int on) {
     port_settings.bow_reticle = on;
+    changed();
 }
 int get_discord() {
     return port_discord_on();
 }
 void set_discord(int on) {
     port_discord_set(on);
+    changed();
 }
 bool discord_available() {
     return port_discord_available() != 0;
