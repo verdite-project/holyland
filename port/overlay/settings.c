@@ -360,6 +360,9 @@ static void read_controls(const cJSON *controls) {
     } else {
         read_bindings(bindings);
     }
+    /* (new on 2026-12-29: a key the player had given to something else stays that one's) */
+    port_controls_give_way(ACTION_MINIMAP);
+    port_controls_give_way(ACTION_PLAYER_MENU);
 }
 
 /* 1 when the file held nothing but spaces and line ends (emptied by hand, or by a crash as it was written) */

@@ -12,10 +12,6 @@
 #include <dlfcn.h>
 #endif
 
-#ifdef KF4_HAVE_SDL
-#include <SDL3/SDL.h>
-#endif
-
 #include "port/controls.h"
 #include "port/host.h"
 #include "port/mod_api.h"
@@ -242,44 +238,13 @@ static float api_ui_scale(void) {
 
 static int api_key_is(HlMod *mod, const char *key, const void *sdl_event) {
 #ifdef KF4_HAVE_SDL
-    const SDL_Event *e = sdl_event;
-    int action = find_action(mod, key), slot;
+    int action = find_action(mod, key);
 
-    if (action < 0 || e == NULL) {
-        return 0;
-    }
-    for (slot = 0; slot < BINDING_SLOTS; slot++) {
-        int binding = port_controls_binding(action, slot), code = BINDING_CODE(binding);
-
-        switch (BINDING_KIND(binding)) {
-        case BINDING_KEY:
-            if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && (int)e->key.scancode == code) {
-                return 1;
-            }
-            break;
-        case BINDING_MOUSE:
-            if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && (int)e->button.button == code) {
-                return 1;
-            }
-            break;
-        case BINDING_PAD:
-            if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (int)e->gbutton.button == code) {
-                return 1;
-            }
-            break;
-        case BINDING_JOY:
-            if (e->type == SDL_EVENT_JOYSTICK_BUTTON_DOWN && (int)e->jbutton.button == code) {
-                return 1;
-            }
-            break;
-        default:
-            break;
-        }
-    }
+    return action >= 0 && sdl_event != NULL && port_controls_event_presses(sdl_event, action);
 #else
     (void)mod, (void)key, (void)sdl_event;
-#endif
     return 0;
+#endif
 }
 
 static const HlApi api = {

@@ -102,6 +102,8 @@ static struct {
     unsigned int action_bit;     /* the game's action button, as its last Player_Update said (cross until then) */
     int listen_action;           /* rebinding: the slot waiting for a press (-1: none) */
     int listen_slot;
+    int triggers_down;   /* a bit for each of the two, as the last events had them */
+    int trigger_pressed; /* the trigger's binding the last event pressed, or BINDING_NONE */
     uint32_t listen_until;
 } pc;
 
@@ -382,6 +384,13 @@ void port_controls_mod_action(int action, const char *id, const char *label, con
 int port_controls_is_default(int action) {
     tables_init();
     return memcmp(bindings[action], default_bindings[action], sizeof(bindings[action])) == 0;
+}
+
+void port_controls_give_way(int action) {
+    if (port_controls_is_default(action)) {
+        bindings_give_way(bindings, ACTION_COUNT, action);
+        port_gs_glyph_keys_changed();
+    }
 }
 
 int port_controls_menu_mouse(int button) {
@@ -1128,9 +1137,27 @@ static void note_device(const SDL_Event *event) {
     }
 }
 
+/* A trigger is an axis: the event that takes it past the point where it counts as pressed is its press */
+static void note_trigger(const SDL_Event *event) {
+    int bit, down;
+
+    pc.trigger_pressed = BINDING_NONE;
+    if (event->type != SDL_EVENT_GAMEPAD_AXIS_MOTION || (event->gaxis.axis != SDL_GAMEPAD_AXIS_LEFT_TRIGGER &&
+                                                         event->gaxis.axis != SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+        return;
+    }
+    bit = event->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? 1 : 2;
+    down = event->gaxis.value > trigger_down();
+    if (down && !(pc.triggers_down & bit)) {
+        pc.trigger_pressed = BINDING_TRIGGER | event->gaxis.axis;
+    }
+    pc.triggers_down = down ? pc.triggers_down | bit : pc.triggers_down & ~bit;
+}
+
 int port_controls_event(const void *sdl_event) {
     const SDL_Event *event = sdl_event;
 
+    note_trigger(event); /* (before a slot takes it: held on after, it is no new press) */
     if (listen_event(event)) {
         return 1;
     }
@@ -1166,6 +1193,12 @@ int port_controls_event_presses(const void *sdl_event, int action) {
         break;
     case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
         pressed = BINDING_JOY | event->jbutton.button;
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        pressed = BINDING_MOUSE | event->button.button;
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        pressed = pc.trigger_pressed;
         break;
     default:
         return 0;
