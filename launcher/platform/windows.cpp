@@ -453,6 +453,8 @@ public:
         return program_dir() / "content";
     }
 
+    fs::path folder_of_program() const override { return program_dir(); }
+
     std::optional<Toolchain> toolchain(const fs::path &content, std::string &why) const override {
         fs::path root = content / "toolchain";
         Toolchain tools;

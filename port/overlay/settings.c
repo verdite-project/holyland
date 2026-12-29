@@ -32,7 +32,7 @@
                     "equipped_mark": false, "item_categories": false, "narrow_map_arrow": false, "detailed_notices": false, "instant_smith": false,
                     "smith_jobs": false,
                     "attack_tracking": 0, "sidestep_room": 100, "hud_fade": "off"},
-       "game":     {"language": "fr"},
+       "game":     {"language": "fr", "skip_logos": false},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
                     "cheats_shown": false, "setup_version": 1}
      }
@@ -727,6 +727,7 @@ void port_settings_load(void) {
             snprintf(s->language, sizeof(s->language), "%s", disc_language_code(known));
         }
     }
+    s->skip_logos = read_bool(cJSON_GetObjectItemCaseSensitive(document, "game"), "skip_logos", s->skip_logos);
     overlay = cJSON_GetObjectItemCaseSensitive(document, "overlay");
     s->pause_when_open = read_bool(overlay, "pause_when_open", s->pause_when_open);
     s->show_fps = read_bool(overlay, "show_fps", s->show_fps);
@@ -1063,6 +1064,7 @@ void port_settings_save(void) {
     if (s->language[0] != 0) {
         put(section("game"), "language", cJSON_CreateString(s->language));
     }
+    put(section("game"), "skip_logos", cJSON_CreateBool(s->skip_logos));
     overlay = section("overlay");
     put(overlay, "pause_when_open", cJSON_CreateBool(s->pause_when_open));
     put(overlay, "show_fps", cJSON_CreateBool(s->show_fps));

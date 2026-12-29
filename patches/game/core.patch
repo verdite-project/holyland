@@ -1542,7 +1542,7 @@ index 608506cc622493703936bd88ef11da2034bd713b..a609b448fd8abef996a5fc7af38eea53
      time->min = BCD2DEC(time->min);
      time->hour = BCD2DEC(time->hour);
 diff --git a/src/game/core/system.c b/src/game/core/system.c
-index d8fb9aac24ace72bfc11c16896369294b8455f2c..10f8037ed8a9e430c018b8d9136fc4a2d0e18f24 100644
+index d8fb9aac24ace72bfc11c16896369294b8455f2c..46335e685e4f7a156f7b8671f6d230c25f3a2cfa 100644
 --- a/src/game/core/system.c
 +++ b/src/game/core/system.c
 @@ -6,6 +6,12 @@
@@ -1572,7 +1572,7 @@ index d8fb9aac24ace72bfc11c16896369294b8455f2c..10f8037ed8a9e430c018b8d9136fc4a2
  extern char opening_movie_path[];       /* "cdrom0:\DATA\KF4OP.PSS;1" */
  extern char ending_movie_path[];        /* "cdrom0:\DATA\KF4ED.PSS;1" */
  extern char staff_roll_movie_path[];    /* "cdrom0:\DATA\KF4STAFF.PSS;1" */
-@@ -28,31 +35,20 @@ extern GsDoubleBuffer game_dbuff_context2;  /* the same frame buffers, drawn thr
+@@ -28,37 +35,26 @@ extern GsDoubleBuffer game_dbuff_context2;  /* the same frame buffers, drawn thr
  extern GsRegisterPair frame_dispfb_regs;    /* the DISPFB values of the two frames */
  extern GsRegisterPair frame_display_regs;   /* the DISPLAY values of the two frames */
  
@@ -1606,6 +1606,13 @@ index d8fb9aac24ace72bfc11c16896369294b8455f2c..10f8037ed8a9e430c018b8d9136fc4a2
  
  /* The opening movie's per-frame callback (given to Movie_Play by Movie_PlayOpening): polls the controller
     and returns TRUE, ending the movie, when START is pressed. */
+ static int Movie_PollSkip(void) {
+     Pad_Update();
+-    if (Pad_GetReport(0, 0)->pressed & PAD_START) {
++    if (Pad_GetReport(0, 0)->pressed & (PAD_START | PAD_CIRCLE)) { /* PC: circle too (Escape) */
+         opening_movie_skipped = TRUE;
+         return TRUE;
+     }
 @@ -72,7 +68,7 @@ void Movie_PlayOpening(void) {
      char buf[0x40]; /* unused, but retail reserves the 0x40 bytes */
  

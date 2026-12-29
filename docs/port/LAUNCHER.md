@@ -68,6 +68,10 @@ The game runs with `KF4_LAUNCHER=1`. Its Restart Holyland? (mod changes) exits w
 | builds folder (`%LOCALAPPDATA%\holyland\builds`, `~/Library/Caches/Holyland/builds`, `$XDG_DATA_HOME/holyland/builds`, `KF4_BUILDS_DIR`; under `KF4_DATA_DIR` when that is set) | `<key>/kf4` and its libraries, and `vk_layers/` (the synchronization2 layer: `docs/port/PC_RENDERER.md`); older keys (and a `<key>/obj/` left over) are removed after a build and at each start, read-only files too; one still open (an antivirus scanning it) waits for the next start | the launcher |
 | install folder (read-only but for updates) | the launcher, `content/`; during and after an update `*.partial`, `*.delta`, `*.old`, `update.partial/`, removed at the next start | the installer, the launcher's update |
 
+A folder named `portable` beside the launcher (the `.exe`, the AppImage, the `.app`) is the data folder, with the builds
+in it: nothing is written to the usual folders (`use_portable_folder`, issue 241). `KF4_DATA_DIR` and RecompLauncher's
+folder come before it.
+
 ## Platforms
 
 `launcher/platform.h` is everything the launcher needs from a system: where `content/` is, the shipped tools

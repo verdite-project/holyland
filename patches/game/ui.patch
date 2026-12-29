@@ -6094,7 +6094,7 @@ index 9158a8a2bd6b47784a7aaa33e7bd5e8787d6e157..a2f71653e166205babb740e9d138dab2
  /* the effect shown when item `kind` is used (files item_ms/...), item_effect_defs_by_kind[kind] (kinds 0x46 to 0x52 are used) */
  typedef struct {
 diff --git a/src/game/ui/title.c b/src/game/ui/title.c
-index cd2dcc4df93e39118ed42306e12844f72b8cf19d..73610c68699bf41d898d2d3c2b58005b8da5d616 100644
+index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc372a8f4df0 100644
 --- a/src/game/ui/title.c
 +++ b/src/game/ui/title.c
 @@ -7,6 +7,8 @@
@@ -6218,7 +6218,26 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..73610c68699bf41d898d2d3c2b58005b
  }
  
  /* One frame of the logo screen; after both logos, or on START, goes on to PRESS START. */
-@@ -394,6 +403,33 @@ int Title_InitMenu(void) {
+@@ -305,7 +314,8 @@ int Title_UpdateLogos(void) {
+         Title_DrawSprite(1.0f, &logo_sprite, 0);
+     }
+     // match: retail returns early here rather than guarding the switch below
+-    if (!((report->pressed & PAD_START) || (screen_timer <= 0 && logo_phase == 1))) {
++    /* PC: cross and circle too (the mouse's buttons, Escape) */
++    if (!((report->pressed & (PAD_START | PAD_CROSS | PAD_CIRCLE)) || (screen_timer <= 0 && logo_phase == 1))) {
+         return 0;
+     }
+     current_screen_update = Title_UpdatePressStart;
+@@ -358,7 +368,7 @@ int Title_UpdatePressStart(void) {
+     Title_DrawSprite(brightness, &copyright_sprite, 0);
+     Title_DrawSprite(brightness, &title_logo_left_sprite, 2);
+     Title_DrawSprite(brightness, &title_logo_right_sprite, 2);
+-    if (press_start_fading_out == FALSE && (pad->pressed & PAD_START)) {
++    if (press_start_fading_out == FALSE && (pad->pressed & (PAD_START | PAD_CROSS))) { /* PC: cross too */
+         current_screen_update = Title_UpdateMenu;
+         Title_InitMenu();
+     }
+@@ -394,6 +404,33 @@ int Title_InitMenu(void) {
      return 0;
  }
  
@@ -6252,7 +6271,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..73610c68699bf41d898d2d3c2b58005b
  /* One frame of the menu: moves the choice with the pad, and once one is confirmed
     fades the screen out and returns the choice plus one. Returns 0 until then. */
  int Title_UpdateMenu(void) {
-@@ -413,6 +449,9 @@ int Title_UpdateMenu(void) {
+@@ -413,6 +450,9 @@ int Title_UpdateMenu(void) {
      }
      stick_pressed = stick & ~menu_held_stick;
      menu_held_stick = stick;
@@ -6262,7 +6281,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..73610c68699bf41d898d2d3c2b58005b
      if (menu_confirmed) {
          screen_timer--;
          if (screen_timer <= 0) {
-@@ -455,6 +494,9 @@ int Title_RunGameOver(void) {
+@@ -455,6 +495,9 @@ int Title_RunGameOver(void) {
      do {
          result = Title_UpdateGameOver();
          Title_SwapBuffers();
@@ -6272,7 +6291,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..73610c68699bf41d898d2d3c2b58005b
      } while (result == 0);
      return result;
  }
-@@ -466,7 +508,7 @@ int Title_InitGameOver(void) {
+@@ -466,7 +509,7 @@ int Title_InitGameOver(void) {
      sceGsSyncV(0);
      sceGsResetGraph(0, 1, 2, 1);
      sceGsSetDefDBuff(&title_dbuff, 0, 640, 224, 3, 0, 1);
@@ -6281,7 +6300,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..73610c68699bf41d898d2d3c2b58005b
      ((int (*)(void))Title_SwapBuffers)(); // match: called as if it returned a value, which keeps $2 busy
      texture_cursor = (TextureHeader *)map_file_area;
      Title_LoadTexture("title\\gameover_load.tm2", TITLE_TEXTURE_GAME_OVER_LOAD);
-@@ -510,6 +552,9 @@ int Title_UpdateGameOver(void) {
+@@ -510,6 +553,9 @@ int Title_UpdateGameOver(void) {
      }
      stick_pressed = stick & ~game_over_held_stick;
      game_over_held_stick = stick;
@@ -6314,10 +6333,27 @@ index d2f5e8400d6b90650eee3a9655e84c6329a51bd7..2d741d35a5e232d8215604a8882257f3
  int Title_Run(int screen);
  int Title_Init(void);
 diff --git a/src/game/ui/title_menu.c b/src/game/ui/title_menu.c
-index 2d93d8ffe6c19858a638f7e6f0beb307be469ea1..3adaa127017dca14e9b69bb4acce26c4fae003da 100644
+index 2d93d8ffe6c19858a638f7e6f0beb307be469ea1..f3b72f18b100161810c1d52d3c28d815e7f61545 100644
 --- a/src/game/ui/title_menu.c
 +++ b/src/game/ui/title_menu.c
-@@ -28,8 +28,11 @@ int TitleMenu_Run(void) {
+@@ -1,6 +1,7 @@
+ #include "ui/title.h"
+ #include "ui/menu_screens.h"
+ #include "item/item.h"
++#include "port/settings.h" /* PC */
+ 
+ extern u8 item_counts[];
+ extern u8 spell_levels[6][5];
+@@ -8,7 +9,7 @@ extern char fx_table[];
+ 
+ /* The title screen's loop: runs Title_Run and the menus it leads to; 0 for a new game, 1 once a game was loaded. */
+ int TitleMenu_Run(void) {
+-    int screen = 0;
++    int screen = port_settings.skip_logos ? 2 : 0; /* PC: straight to the menu, past the logos and PRESS START */
+ 
+     do {
+         switch (Title_Run(screen)) {
+@@ -28,8 +29,11 @@ int TitleMenu_Run(void) {
              Menu_Run(3);
              screen = 2;
              break;

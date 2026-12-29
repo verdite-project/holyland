@@ -30,6 +30,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "The build type (the presets': RelWithDebInfo)" FORCE)
 endif()
 project(kf4 C)
+include(cmake/glob.cmake)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
@@ -488,7 +489,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
     # the PC renderer (port/gs/pc/, docs/port/PC_RENDERER.md), on Granite as well, with what it shares with the scene
     # renderer in port/gs/shared (gs_drawing.h, the native draws: pcr_native.cpp) and gsn.h's plain types
     # (its parts without Vulkan, kf4_pc_gif and kf4_pc_textures, are libraries of their own with tests, below)
-    file(GLOB KF4_PC_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/port/gs/pc/*.cpp)
+    kf4_glob(GLOB KF4_PC_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/port/gs/pc/*.cpp)
     list(APPEND KF4_PC_SOURCES ${CMAKE_SOURCE_DIR}/port/gs/shared/pcr_native.cpp)
     # (the pipeline seed, port/gs/pc/pipeline_seed.bin, as an array: cmake/pipeline_seed.cmake)
     set(KF4_PIPELINE_SEED ${CMAKE_SOURCE_DIR}/port/gs/pc/pipeline_seed.bin)
@@ -515,7 +516,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
     endif()
     # the scene renderer (port/gs/scene/, docs/plans/scene-renderer-design.md: --renderer scene, developers' only), under
     # the PC renderer's shell
-    file(GLOB KF4_SCENE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/port/gs/scene/*.cpp)
+    kf4_glob(GLOB KF4_SCENE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/port/gs/scene/*.cpp)
     add_library(kf4_scene STATIC ${KF4_SCENE_SOURCES})
     target_include_directories(kf4_scene PRIVATE port/include PUBLIC port/gs/scene)
     # The renderers' SPIR-V (pcr_shaders.h, scn_shaders.h) is not committed: tools/build_shaders.py makes it into the
@@ -536,7 +537,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
         if(APPLE)
             set(KF4_SHADER_DEFINES --define PCR_MOLTENVK)
         endif()
-        file(GLOB KF4_SHADER_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/port/gs/pc/shaders/*
+        kf4_glob(GLOB KF4_SHADER_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/port/gs/pc/shaders/*
              ${CMAKE_SOURCE_DIR}/port/gs/scene/shaders/* ${CMAKE_SOURCE_DIR}/port/render/shaders/*
              ${CMAKE_SOURCE_DIR}/third_party/smaa/*)
         add_custom_command(OUTPUT ${KF4_SHADERS_DIR}/pcr_shaders.h ${KF4_SHADERS_DIR}/scn_shaders.h
@@ -568,7 +569,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
         # (port/platform/present_vk_ui.cpp); its files (port/ui/res/) carried in the game as arrays
         include(cmake/rmlui.cmake)
         set(KF4_UI_RES ${CMAKE_SOURCE_DIR}/port/ui/res)
-        file(GLOB_RECURSE KF4_UI_FILES CONFIGURE_DEPENDS RELATIVE ${KF4_UI_RES}
+        kf4_glob(GLOB_RECURSE KF4_UI_FILES CONFIGURE_DEPENDS RELATIVE ${KF4_UI_RES}
              ${KF4_UI_RES}/*.rml ${KF4_UI_RES}/*.rcss ${KF4_UI_RES}/*.ttf ${KF4_UI_RES}/*.alpha ${KF4_UI_RES}/*.rgba)
         list(SORT KF4_UI_FILES)
         list(TRANSFORM KF4_UI_FILES PREPEND ${KF4_UI_RES}/ OUTPUT_VARIABLE KF4_UI_FILE_PATHS)
@@ -628,7 +629,7 @@ if(KF4_DECOMP_PREPATCHED)
 else()
     find_package(Git REQUIRED)
 
-    file(GLOB_RECURSE KF4_PATCHES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/patches/*.patch)
+    kf4_glob(GLOB_RECURSE KF4_PATCHES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/patches/*.patch)
     list(SORT KF4_PATCHES)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KF4_PATCHES})
     # moving the decomp pin re-runs configure: git's HEAD file of the submodule changes with it
@@ -678,7 +679,7 @@ endif()
 # for them: .bss and .data in __DATA, .rodata in __DATA_CONST,__const (it holds pointers, which a
 # position-independent program relocates: __TEXT takes none). Elsewhere the copy is as the patches leave it.
 if(APPLE)
-    file(GLOB_RECURSE KF4_STAGED_C LIST_DIRECTORIES false ${KF4_STAGE}/src/*.c ${KF4_STAGE}/src/*.h)
+    kf4_glob(GLOB_RECURSE KF4_STAGED_C LIST_DIRECTORIES false ${KF4_STAGE}/src/*.c ${KF4_STAGE}/src/*.h)
     foreach(file ${KF4_STAGED_C})
         file(READ ${file} text)
         string(FIND "${text}" "section(\"." at)
@@ -711,7 +712,7 @@ if(EXISTS ${KF4_SRC}/src)
         FILE_PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
         DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endif()
-file(GLOB_RECURSE KF4_STAGED LIST_DIRECTORIES false RELATIVE ${KF4_STAGE} ${KF4_STAGE}/src/*)
+kf4_glob(GLOB_RECURSE KF4_STAGED LIST_DIRECTORIES false RELATIVE ${KF4_STAGE} ${KF4_STAGE}/src/*)
 foreach(rel ${KF4_STAGED})
     get_filename_component(dir ${KF4_SRC}/${rel} DIRECTORY)
     file(MAKE_DIRECTORY ${dir})
@@ -720,7 +721,7 @@ endforeach()
 # what decomp_src/ has and the staging copy does not (a patch's removed file, an old folder, the old
 # layout's .git) goes
 file(REMOVE_RECURSE ${KF4_SRC}/.git)
-file(GLOB_RECURSE KF4_OLD LIST_DIRECTORIES true RELATIVE ${KF4_SRC} ${KF4_SRC}/src/*)
+kf4_glob(GLOB_RECURSE KF4_OLD LIST_DIRECTORIES true RELATIVE ${KF4_SRC} ${KF4_SRC}/src/*)
 foreach(rel ${KF4_OLD})
     if(NOT EXISTS ${KF4_STAGE}/${rel})
         file(REMOVE_RECURSE ${KF4_SRC}/${rel})
@@ -735,12 +736,12 @@ file(CHMOD_RECURSE ${KF4_SRC}/src
 
 # ---- The game, one object library per folder of src/game ------------------------------------------
 # The libdev members the decomp keeps as src/game/func_0022*.c are PS2 debugging code: not built.
-file(GLOB KF4_GAME_FOLDERS LIST_DIRECTORIES true RELATIVE ${KF4_SRC}/src/game
+kf4_glob(GLOB KF4_GAME_FOLDERS LIST_DIRECTORIES true RELATIVE ${KF4_SRC}/src/game
      ${KF4_SRC}/src/game/*)
 set(KF4_GAME_TARGETS)
 foreach(folder ${KF4_GAME_FOLDERS})
     if(IS_DIRECTORY ${KF4_SRC}/src/game/${folder})
-        file(GLOB sources CONFIGURE_DEPENDS ${KF4_SRC}/src/game/${folder}/*.c)
+        kf4_glob(GLOB sources CONFIGURE_DEPENDS ${KF4_SRC}/src/game/${folder}/*.c)
         # no memory card on the PC: game/saves.c stands in for the card layer (save_card.c, and mc.c under it)
         list(FILTER sources EXCLUDE REGEX "/save/(save_card|mc)\\.c$")
         set(target game_${folder})
@@ -749,12 +750,12 @@ foreach(folder ${KF4_GAME_FOLDERS})
     endif()
 endforeach()
 target_sources(game_map PRIVATE ${KF4_SRC}/src/nonmatching/func_00112BD0.c) # the map draw at 0x112BD0, asm on the PS2
-file(GLOB top_sources CONFIGURE_DEPENDS ${KF4_SRC}/src/game/*.c)
+kf4_glob(GLOB top_sources CONFIGURE_DEPENDS ${KF4_SRC}/src/game/*.c)
 list(FILTER top_sources EXCLUDE REGEX "/func_0022[0-9A-F]+\\.c$")
 add_library(game_top OBJECT ${top_sources})
 list(APPEND KF4_GAME_TARGETS game_top)
 # the PC-only data sections (game/data/), built with the decomp's game code
-file(GLOB game_data_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/game/data/*.c)
+kf4_glob(GLOB game_data_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/game/data/*.c)
 add_library(game_data OBJECT ${game_data_sources} game/state_log.c game/widescreen.c game/fov.c game/draw_distance.c game/frame_interp.c game/native_draw/native_draw.c game/native_draw/nd_entities.c game/native_draw/nd_arm.c game/native_draw/nd_objects.c game/native_draw/nd_sky.c game/native_draw/nd_effects.c game/native_draw/nd_shadows.c game/native_draw/nd_water.c game/native_draw/nd_passes.c game/quicksave.c game/saves.c game/cheats.c game/attack_tracking.c game/sidestep_room.c game/cinematic.c game/screen_fx.c game/menu_pointer.c game/menu_steps.c game/hint_rows.c
     port/debug/game_dump.c) # F10's dump reads the game's structures (port/include/port/debug.h)
 list(APPEND KF4_GAME_TARGETS game_data)
@@ -838,7 +839,7 @@ add_custom_target(game DEPENDS ${KF4_GAME_TARGETS} game_host)
 # ps2_* (port/sdk/libm_ps2_names.h); port/sdk/libm_ps2.c has the rest. ef_sqrt.c, wf_sqrt.c and
 # w_sqrt.c are port/sdk's (the rounding ee-gcc folded, and dp-bit's NaN, written out), and atanf is
 # wrapped there.
-file(GLOB KF4_PS2_LIBM_SOURCES ${CMAKE_SOURCE_DIR}/decomp/src/sce/libm/math/*.c
+kf4_glob(GLOB KF4_PS2_LIBM_SOURCES ${CMAKE_SOURCE_DIR}/decomp/src/sce/libm/math/*.c
      ${CMAKE_SOURCE_DIR}/decomp/src/sce/libm/common/*.c)
 list(FILTER KF4_PS2_LIBM_SOURCES EXCLUDE REGEX "/(ef|wf|w)_sqrt\\.c$")
 add_library(ps2_libm OBJECT ${KF4_PS2_LIBM_SOURCES})

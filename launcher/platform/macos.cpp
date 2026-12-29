@@ -403,6 +403,11 @@ public:
         return dir / "content";
     }
 
+    fs::path folder_of_program() const override {
+        fs::path app = app_bundle();
+        return app.empty() ? program_dir() : app.parent_path();
+    }
+
     std::string build_blocker(const fs::path &content) const override {
         if (env_or_empty("KF4_TOOLCHAIN") == "system" || !fs::exists(content / "toolchain/ID"))
             return {};

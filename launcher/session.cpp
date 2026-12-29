@@ -848,6 +848,8 @@ int run_session(const LaunchOptions &options) {
     const Platform &platform = this_platform();
     platform.attach_console();
     std::fprintf(stderr, "[%s] %s\n", kProductId, launcher_version()[0] ? launcher_version() : "developer's build");
+    if (use_portable_folder(platform.folder_of_program()))
+        std::fprintf(stderr, "[%s] portable: the data folder is the one beside the launcher\n", kProductId);
     auto paths = data_paths();
     if (!paths) {
         std::fprintf(stderr, "[%s] the data folder's path is too long (KF4_DATA_DIR, APPDATA or HOME)\n", kProductId);

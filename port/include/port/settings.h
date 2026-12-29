@@ -115,6 +115,7 @@ typedef struct {
     int smith_jobs;        /* the smith's Receive lists every item he holds, with the time left (port_smith_jobs; off by default) */
     int instant_smith;     /* the smith restores and upgrades at once, for gold in place of the wait (port_instant_smith; off by default) */
     /* The overlay */
+    int skip_logos;        /* the title starts at its menu, past the logos and PRESS START (off) */
     int pause_when_open;
     int show_fps;
     float ui_scale;        /* the overlay's size, 0.75 to 2 */

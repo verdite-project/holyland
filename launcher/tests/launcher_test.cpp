@@ -165,6 +165,26 @@ void test_choices() {
     fs::remove_all(dir);
 }
 
+// a "portable" folder beside the launcher is the data folder, unless one is given already (issue 241)
+void test_portable_folder() {
+#ifndef _WIN32 // (setenv)
+    fs::path dir = temp_dir("holyland_launcher_test_portable");
+    std::string before = getenv("KF4_DATA_DIR") != nullptr ? getenv("KF4_DATA_DIR") : "";
+    unsetenv("KF4_DATA_DIR");
+    check("no portable folder: not used", !use_portable_folder(dir) && getenv("KF4_DATA_DIR") == nullptr);
+    fs::create_directories(dir / "portable");
+    check("portable folder used", use_portable_folder(dir) && data_paths()->data == dir / "portable" &&
+                                      data_paths()->builds == dir / "portable" / "builds");
+    setenv("KF4_DATA_DIR", "/given", 1);
+    check("a data folder given comes first", !use_portable_folder(dir) && data_paths()->data == "/given");
+    if (before.empty())
+        unsetenv("KF4_DATA_DIR");
+    else
+        setenv("KF4_DATA_DIR", before.c_str(), 1);
+    fs::remove_all(dir);
+#endif
+}
+
 // a build's folder as the game's configure leaves it, decomp_src/ read-only (CMakeLists.txt), and a read-only folder,
 // which on Linux stops fs::remove_all as a read-only file can on Windows (the builds left behind, #247)
 void test_remove_tree() {
@@ -269,6 +289,7 @@ public:
 
     std::string_view name() const override { return "test"; }
     fs::path content_dir() const override { return {}; }
+    fs::path folder_of_program() const override { return {}; }
     std::optional<Toolchain> toolchain(const fs::path &, std::string &why) const override {
         if (!have_tools) {
             why = "cmake is missing";
@@ -762,6 +783,7 @@ int main() {
     test_disc_folder();
     test_disc_chd();
     test_choices();
+    test_portable_folder();
     test_remove_tree();
     test_rml_escaped();
     test_setup_flow();

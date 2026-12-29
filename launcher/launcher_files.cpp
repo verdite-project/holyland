@@ -63,6 +63,23 @@ struct JsonDeleter {
 
 } // namespace
 
+bool use_portable_folder(const fs::path &beside) {
+    for (const char *decided : {"KF4_DATA_DIR", "RECOMPLAUNCHER_DATA"}) {
+        const char *value = read_env(decided);
+        if (value != nullptr && value[0] != 0)
+            return false;
+    }
+    std::error_code error;
+    fs::path folder = fs::absolute(beside / "portable", error);
+    if (beside.empty() || error || !fs::is_directory(folder, error))
+        return false;
+#ifdef _WIN32
+    return SetEnvironmentVariableW(L"KF4_DATA_DIR", folder.c_str()) != 0;
+#else
+    return setenv("KF4_DATA_DIR", folder.c_str(), 1) == 0;
+#endif
+}
+
 std::optional<DataPaths> data_paths() {
     char data[1024], builds[1024];
     DataDirSystem system = data_dir_this_system();
