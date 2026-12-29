@@ -136,6 +136,23 @@ void eyes() {
     check(hidden(floor(50), floor(80), eye), "a floor that goes past the eye, one below it");
     check(!hidden(floor(80), floor(50), eye), "... and one above it");
     check(!hidden(wall(-100, 50), wall(-200, 50), eye), "behind the eye");
+    // surfaces past one side of the screen and its border (64 pixels) or part way over it: at depth 100 a pixel is 1/3
+    const auto beside = [](float x, float y, float depth) {
+        return shape_of({{x, y, depth}, {x + 40, y, depth}, {x, y + 40, depth}, {x + 40, y + 40, depth}}, {0, 1, 2, 1, 2, 3});
+    };
+    const SurfaceShape far_wall = wall(200, 2000);
+    const struct {
+        float x, y;
+        bool seen;
+    } places[] = {{-166, 0, true}, {-170, 0, false}, {126, 0, true}, {130, 0, false},
+                  {0, -134, true}, {0, -138, false}, {0, 94, true},  {0, 98, false}};
+    for (const auto &at : places) {
+        check(hidden(beside(at.x, at.y, 100), far_wall, eye) == at.seen, "a surface over a side of the screen, or past it");
+        check(hidden(wall(50, 2000), beside(at.x, at.y, 100), eye) == at.seen, "... and one behind a surface everywhere");
+    }
+    // from behind the eye, beside it, to far off before it
+    const SurfaceShape slope = shape_of({{-900, 50, -300}, {-800, 50, -300}, {0, 50, 900}, {100, 50, 900}}, {0, 1, 2, 1, 2, 3});
+    check(hidden(wall(2000, 9000), slope, eye) == false && hidden(slope, wall(2000, 9000), eye), "one that starts behind the eye");
 }
 
 // Random surfaces drawn as sent and as ordered, at each of the cover's samples: the same picture

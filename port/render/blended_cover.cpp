@@ -162,10 +162,34 @@ template <class Span> bool BlendedCover::each_span(const PlacedSurface &surface,
     return false;
 }
 
+BlendedCover::PlacedBox BlendedCover::placed_box(const PlacedSurface &surface) {
+    const SurfaceShape &shape = *surface.shape;
+    PlacedBox box;
+    for (unsigned i = 0; i < 8; i++) {
+        box[i] = placed(surface.to_screen, {i & 1 ? shape.high[0] : shape.low[0], i & 2 ? shape.high[1] : shape.low[1],
+                                            i & 4 ? shape.high[2] : shape.low[2]});
+    }
+    return box;
+}
+
+// No sample is in it: all of it is nearer the eye than NEAREST_W, or past one side of the samples (each side is a plane
+// through the eye, so what holds at the box's corners holds in all of it; the samples start half a STEP inside)
+bool BlendedCover::outside(const PlacedBox &box) {
+    constexpr float left = SCREEN_LEFT - BORDER, right = left + WIDTH * STEP;
+    constexpr float top = SCREEN_TOP - BORDER, bottom = top + HEIGHT * STEP;
+    const auto all = [&box](auto &&past) { return std::all_of(box.begin(), box.end(), past); };
+    return all([](const Point &p) { return p[3] < NEAREST_W; }) || all([](const Point &p) { return p[0] < left * p[3]; }) ||
+           all([](const Point &p) { return p[0] > right * p[3]; }) || all([](const Point &p) { return p[1] < top * p[3]; }) ||
+           all([](const Point &p) { return p[1] > bottom * p[3]; });
+}
+
 void BlendedCover::add(const PlacedSurface &blended) {
     empty_ = false;
     if (blended.shape == nullptr) {
         everywhere_ = true;
+        return;
+    }
+    if (outside(placed_box(blended))) {
         return;
     }
     each_span(blended, [this](int row, int first, int end, float z, float step) {
@@ -183,12 +207,9 @@ void BlendedCover::add(const PlacedSurface &blended) {
 }
 
 // Not at all by the box round it: most of the solid surfaces
-bool BlendedCover::may_hide(const PlacedSurface &solid) const {
-    const SurfaceShape &shape = *solid.shape;
+bool BlendedCover::may_hide(const PlacedBox &solid) const {
     float left = INFINITY, right = -INFINITY, top = INFINITY, bottom = -INFINITY, farthest = INFINITY;
-    for (unsigned i = 0; i < 8; i++) {
-        const Point p = placed(solid.to_screen, {i & 1 ? shape.high[0] : shape.low[0], i & 2 ? shape.high[1] : shape.low[1],
-                                                 i & 4 ? shape.high[2] : shape.low[2]});
+    for (const Point &p : solid) {
         if (p[3] < NEAREST_W) {
             return true;
         }
@@ -223,7 +244,8 @@ bool BlendedCover::hides(const PlacedSurface &solid) const {
     if (everywhere_ || solid.shape == nullptr) {
         return true;
     }
-    return may_hide(solid) && each_span(solid, [this](int row, int first, int end, float z, float step) {
+    const PlacedBox box = placed_box(solid);
+    return !outside(box) && may_hide(box) && each_span(solid, [this](int row, int first, int end, float z, float step) {
                const float *const at = &nearest_[size_t(row) * WIDTH];
                for (int x = first; x < end; x++) {
                    if (at[x] != NOTHING && z + step * float(x - first) < at[x] + SAME_Z) {

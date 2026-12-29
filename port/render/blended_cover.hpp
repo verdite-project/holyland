@@ -62,7 +62,11 @@ private:
     };
     template <class Span> static bool each_span(const PlacedSurface &surface, Span &&span);
     template <class Span> static bool triangle_spans(const Corner &a, const Corner &b, const Corner &c, Span &&span);
-    bool may_hide(const PlacedSurface &solid) const;
+    // The box round a surface, placed (Vu1Record::vertex's x, y, z by w, and w)
+    using PlacedBox = std::array<std::array<float, 4>, 8>;
+    static PlacedBox placed_box(const PlacedSurface &surface);
+    static bool outside(const PlacedBox &box);
+    bool may_hide(const PlacedBox &solid) const;
 
     std::vector<float> nearest_;      // (WIDTH x HEIGHT; NOTHING: none there)
     std::vector<float> tile_nearest_; // the most of each tile's
