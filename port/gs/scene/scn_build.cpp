@@ -373,7 +373,7 @@ public:
                 const Draw &d = scene_.draws.back();
                 if (d.native && d.instance == nb.instance && d.first_triangle == nb.first_triangle) {
                     follow_fused(b, materials);
-                    fuse_ = {true, b.state, nb.instance, nb.triangle_count, nb.alpha_is_one, blend_covers(b), draws,
+                    fuse_ = {{b.state, nb.alpha_is_one, blend_covers(b)}, true, nb.instance, nb.triangle_count, draws,
                              scene_.steps.size(), pass_.index, scene_.materials.size() == materials + 1};
                 }
             }
@@ -400,6 +400,12 @@ public:
     }
 
 private:
+    // A draw the next may be drawn over, the same triangles: its registers, whether every corner's alpha is 0x80, and
+    // whether nothing behind it shows (blend_covers)
+    struct FirstPass {
+        DrawState state{};
+        bool alpha_one = false, covers = false;
+    };
     struct Fuse;
 
 public:
@@ -483,23 +489,24 @@ public:
     }
 
     // Why the pair cannot be one draw with the first pass's colour written as it is, or nullptr
-    static const char *not_fusable(const DrawState &a, bool alpha_one, const Batch &sb, const Material &first) {
-        const DrawState &s = sb.state;
+    static const char *not_fusable(const FirstPass &pass, const Batch &sb, const Material &first) {
+        const DrawState &a = pass.state, &s = sb.state;
         // the first's colour written as it is
-        if (bits(a.prim, 6, 1)) {
+        if (bits(a.prim, 6, 1) && !pass.covers) {
             bool source = bits(a.alpha, 0, 2) == 0 && bits(a.alpha, 2, 2) == 1 && bits(a.alpha, 6, 2) == 1 &&
-                          ((bits(a.alpha, 4, 2) == 0 && alpha_one) ||
+                          ((bits(a.alpha, 4, 2) == 0 && pass.alpha_one) ||
                            (bits(a.alpha, 4, 2) == 2 && bits(a.alpha, 32, 8) == 0x80));
             if (!source) {
                 return "the first pass blended";
             }
         }
-        // its alpha test passed everywhere: none, ALWAYS, or its alpha the vertices' 0x80 and passing
-        if (bits(a.test, 0, 1) && bits(a.test, 1, 3) != 1) {
-            bool known = (!bits(a.prim, 4, 1) || !bits(a.tex0, 34, 1)) && alpha_one;
-            if (!known || !alpha_test_passes_one(a.test)) {
-                return "the first pass's alpha test";
-            }
+        // its alpha test passed everywhere: none, ALWAYS, its alpha the vertices' 0x80 and passing, or 0x80 or more at
+        // every pixel, its texture's with it (armour with an alpha it does not use), and all of those passing
+        const bool vertices_alpha = pass.alpha_one && (!bits(a.prim, 4, 1) || !bits(a.tex0, 34, 1));
+        const bool solid = pass.covers && bits(a.prim, 6, 1) && bits(a.alpha, 4, 2) == 0; // (its blend by As covers)
+        if (!passes_from(a.test, 0) && !(vertices_alpha && alpha_test_passes_one(a.test)) &&
+            !(solid && passes_from(a.test, 0x80))) {
+            return "the first pass's alpha test";
         }
         // the sphere's alpha test: none, or the pixel kept where it fails
         if (bits(s.test, 0, 1) && bits(s.test, 1, 3) != 1 && bits(s.test, 12, 2) != 0) {
@@ -568,12 +575,13 @@ public:
         if (scene_.draws.size() != first.draw + 2 || scene_.steps.size() != first.steps) {
             return;
         }
-        counts_.grouped += mark_apart(first.draw, first.state, first.alpha_one, sb) ? 1 : 0;
+        counts_.grouped += mark_apart(first.draw, first, sb) ? 1 : 0;
     }
 
-    // Draw skin_at (of state, alpha_one its corners' alpha 0x80) and the scene's last (sb's), the same triangles over it,
-    // marked to be drawn apart where their order makes no difference; false: it may, not marked
-    bool mark_apart(size_t skin_at, const DrawState &state, bool alpha_one, const Batch &sb) {
+    // Draw skin_at (pass) and the scene's last (sb's), the same triangles over it, marked to be drawn apart where their
+    // order makes no difference; false: it may, not marked
+    bool mark_apart(size_t skin_at, const FirstPass &pass, const Batch &sb) {
+        const DrawState &state = pass.state;
         Draw &skin = scene_.draws[skin_at];
         Draw &shine = scene_.draws.back();
         const Material &sm = scene_.materials[skin.material];
@@ -581,7 +589,7 @@ public:
         const bool writes_z = bits(state.zbuf, 32, 1) == 0;
         // (exact Z calls the blended shine a decal: that is only its test's top fine part, kept)
         const bool decal = (sm.push.flags & F_DECAL) != 0;
-        if (!geequal || !writes_z || decal || not_fusable(state, alpha_one, sb, sm)) {
+        if (!geequal || !writes_z || decal || not_fusable(pass, sb, sm)) {
             return false;
         }
         if (exact_z_) {
@@ -589,8 +597,8 @@ public:
             // So it writes none and needs no settling (a material of its own: others may share this one)
             Material quiet = scene_.materials[shine.material];
             quiet.settle = false;
-            for (Material::AlphaPass &pass : quiet.passes) {
-                pass.zwrite = false;
+            for (Material::AlphaPass &quiet_pass : quiet.passes) {
+                quiet_pass.zwrite = false;
             }
             shine.material = uint32_t(scene_.materials.size());
             scene_.materials.push_back(quiet);
@@ -613,11 +621,11 @@ public:
         const bool next = under.valid && under.pass == pass_.index && under.steps == scene_.steps.size() &&
                           under.draw + 1 == draws_before;
         if (next && same_places(scene_.draws[under.draw], over) &&
-            mark_apart(under.draw, under.state, false, b)) {
+            mark_apart(under.draw, under, b)) {
             counts_.gif_grouped++;
             return;
         }
-        gif_under_ = {true, b.state, draws_before, scene_.steps.size(), pass_.index};
+        gif_under_ = {{b.state, false, blend_covers(b)}, true, draws_before, scene_.steps.size(), pass_.index};
     }
 
     // Two of the GIF's draws of the same triangles: every corner's place and Z
@@ -635,7 +643,9 @@ public:
     bool fuse_280(const Batch &sb) {
         Draw &d = scene_.draws[fuse_.draw];
         const Material first = scene_.materials[d.material];
-        const bool covers = fuse_on_ && !not_fusable(fuse_.state, fuse_.alpha_one, sb, first);
+        // (one draw's skin is written without its blend: only where that is its colour as it is)
+        const FirstPass as_it_is = {fuse_.state, fuse_.alpha_one, false};
+        const bool covers = fuse_on_ && !not_fusable(as_it_is, sb, first);
         const bool over = !covers && over_on_ && drawer_.fuses_over();
         const char *why = covers ? nullptr : over ? not_fusable_over(fuse_, sb, first) : "not asked for";
         if (why) {
@@ -6309,20 +6319,16 @@ private:
     // KF4_SCN_ORDER=0: as sent
     bool order_on_ = !getenv("KF4_SCN_ORDER") || strcmp(getenv("KF4_SCN_ORDER"), "0") != 0;
     BlendedSurfaces blended_;
-    // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
-    // whether that made a material), the scene's steps and the pass then
     // The GIF's 3D draw last built, which the next may be drawn over (mark_gif_pair)
-    struct GifUnder {
+    struct GifUnder : FirstPass {
         bool valid = false;
-        DrawState state{};
         size_t draw = 0, steps = 0, pass = 0;
     } gif_under_;
-    struct Fuse {
+    // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
+    // whether that made a material), the scene's steps and the pass then
+    struct Fuse : FirstPass {
         bool valid = false;
-        DrawState state{};
         uint32_t instance = 0, count = 0;
-        bool alpha_one = false;
-        bool covers = false; // (nothing behind it shows: blend_covers)
         size_t draw = 0, steps = 0;
         uint32_t pass = 0;
         bool material_made = false;
