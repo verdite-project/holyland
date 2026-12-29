@@ -116,6 +116,8 @@ typedef struct {
     int instant_smith;     /* the smith restores and upgrades at once, for gold in place of the wait (port_instant_smith; off by default) */
     /* The overlay */
     int bow_reticle;       /* a mark where the bow's arrow will land (game/bow_reticle.h; off) */
+    int discord_presence;  /* what is played shows on the player's Discord profile (port/include/port/discord_presence.h;
+                              off) */
     int skip_logos;        /* the title starts at its menu, past the logos and PRESS START (off) */
     int pause_when_open;
     int show_fps;

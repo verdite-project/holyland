@@ -43,6 +43,7 @@
 #include "port/profile_run.h"
 #include "port/savestate.h"
 #include "port/quicksave.h"
+#include "port/discord_presence.h"
 #include "port/teleport.h"
 #include "port/render.h"
 #include "port/zones.h"
@@ -454,6 +455,7 @@ static void vblank_start(void) {
     port_video_present();
     port_host_float_end(mode);
     port_teleport_vblank();
+    port_discord_vblank();
     port_quick_vblank();
     /* the settings overlay can hold the game while it is open: EE time stands still, and the pacing
        starts again from here. A save state asked for meanwhile is taken below, at once. */
