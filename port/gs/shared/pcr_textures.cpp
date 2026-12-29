@@ -715,6 +715,7 @@ struct TextureStore::State {
     void write_chunks(const std::vector<uint64_t> &ids);
     void write_chunks_for(const std::vector<uint64_t> &ids, std::span<const VramRect> read);
     bool copied_from_uploads(const TextureKey &key, DecodedTexture &t) const;
+    std::optional<std::vector<uint8_t>> copied_as_sent(const VramRect &from, const VramRect &to, uint64_t chunk) const;
     std::shared_ptr<const DecodedTexture> decode(const TextureKey &key);
     void keep_decoded(const TextureKey &key, std::shared_ptr<const DecodedTexture> texture);
     ClutDecoded &clut_from(const std::vector<uint64_t> &ids, uint64_t tex0, uint64_t texclut);
@@ -1235,6 +1236,38 @@ bool TextureStore::State::copied_from_uploads(const TextureKey &key, DecodedText
     return true;
 }
 
+// The pixels a copy writes, all of them one upload's: its bytes from as they were sent, a row at a time, with no VRAM
+// between (the game scrolls a texture so, its rows copied round a line further each frame). None where the upload's rows
+// are not from's (another buffer or format, a part not sent, rows not of whole bytes) or the copy may write over what
+// it reads.
+std::optional<std::vector<uint8_t>> TextureStore::State::copied_as_sent(const VramRect &from, const VramRect &to,
+                                                                        uint64_t chunk) const {
+    const Chunk &c = chunks.at(chunk);
+    const VramRect sent = sent_to(c.regs);
+    const bool all_sent = c.pixels == uint64_t(sent.width_px) * sent.height_px;
+    if (from.psm != to.psm || sent.psm != from.psm || sent.bp != from.bp || sent.bw != from.bw || !all_sent ||
+        !lies_flat(sent) || !lies_flat(from) || !lies_flat(to) || (pages_of(from) & pages_of(to)).any()) {
+        return std::nullopt;
+    }
+    if (from.x < sent.x || from.y < sent.y || from.x + from.width_px > sent.x + sent.width_px ||
+        from.y + from.height_px > sent.y + sent.height_px) {
+        return std::nullopt;
+    }
+    const size_t pixel_bits = size_t(gsn_psm_bits(from.psm));
+    const size_t row_bits = from.width_px * pixel_bits, sent_row_bits = sent.width_px * pixel_bits;
+    const size_t left_bits = (from.x - sent.x) * pixel_bits;
+    if (row_bits % 8 != 0 || sent_row_bits % 8 != 0 || left_bits % 8 != 0) {
+        return std::nullopt;
+    }
+    const size_t row_bytes = row_bits / 8, sent_row_bytes = sent_row_bits / 8;
+    std::vector<uint8_t> bytes(row_bytes * from.height_px);
+    for (uint32_t y = 0; y < from.height_px; y++) {
+        memcpy(bytes.data() + y * row_bytes, c.bytes->data() + (from.y - sent.y + y) * sent_row_bytes + left_bits / 8,
+               row_bytes);
+    }
+    return bytes;
+}
+
 // A texture's levels from its chunks: copied when they are its texels as they stand, else written into VRAM and read
 // back as its format
 std::shared_ptr<const DecodedTexture> TextureStore::State::decode(const TextureKey &key) {
@@ -1464,9 +1497,9 @@ void TextureStore::copied(const TransferRegs &regs) {
     }
     // A copy of what uploads hold is an upload of what it writes: the source's chunks written into the scratch
     // VRAM, the copy made there as the GS makes it, and the destination's pixels read back as its upload
-    Owners owners = s.owners_of(wrapped({field(regs.bitbltbuf, 0, 14), field(regs.bitbltbuf, 16, 6), spsm,
-                                         field(regs.trxpos, 0, 11), field(regs.trxpos, 16, 11), width, height}),
-                                0);
+    const VramRect source = {field(regs.bitbltbuf, 0, 14), field(regs.bitbltbuf, 16, 6), spsm,
+                             field(regs.trxpos, 0, 11), field(regs.trxpos, 16, 11), width, height};
+    Owners owners = s.owners_of(wrapped(source), 0);
     if (owners.source != TextureSource::FromUploads) {
         drawn(dest);
         return;
@@ -1488,15 +1521,21 @@ void TextureStore::copied(const TransferRegs &regs) {
             return;
         }
     }
-    s.write_chunks(owners.chunks);
-    gsn_vram_copy(s.scratch.data(), regs.bitbltbuf, regs.trxpos, regs.trxreg);
-    size_t bytes = (size_t(width) * height * uint32_t(gsn_psm_bits(dpsm)) + 7) / 8;
-    std::vector<uint8_t> pixels((bytes + 15) / 16 * 16);
-    uint64_t read_from = regs.bitbltbuf >> 32; // (the destination's DBP, DBW and DPSM, as a read's source)
-    uint64_t read_at = regs.trxpos >> 32;      // (DSAX and DSAY as SSAX and SSAY; read top down, left to right)
-    gsn_vram_read_image(s.scratch.data(), read_from, read_at & 0x07FF07FFull, regs.trxreg, pixels.data(),
-                        pixels.size() / 16);
-    pixels.resize(bytes);
+    std::vector<uint8_t> pixels;
+    if (auto as_sent = owners.chunks.size() == 1 ? s.copied_as_sent(source, dest, owners.chunks[0]) : std::nullopt) {
+        pixels = std::move(*as_sent);
+        s.counts.copies_as_sent++;
+    } else {
+        s.write_chunks(owners.chunks);
+        gsn_vram_copy(s.scratch.data(), regs.bitbltbuf, regs.trxpos, regs.trxreg);
+        const size_t bytes = (size_t(width) * height * uint32_t(gsn_psm_bits(dpsm)) + 7) / 8;
+        pixels.resize((bytes + 15) / 16 * 16);
+        const uint64_t read_from = regs.bitbltbuf >> 32; // (the destination's DBP, DBW and DPSM, as a read's source)
+        const uint64_t read_at = regs.trxpos >> 32; // (DSAX and DSAY as SSAX and SSAY; read top down, left to right)
+        gsn_vram_read_image(s.scratch.data(), read_from, read_at & 0x07FF07FFull, regs.trxreg, pixels.data(),
+                            pixels.size() / 16);
+        pixels.resize(bytes);
+    }
     s.counts.copies_as_uploads++;
     if (upload(regs, pixels)) {
         if (s.copies_made.size() >= 4096) {

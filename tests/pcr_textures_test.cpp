@@ -1318,6 +1318,55 @@ bool kept_answers() {
     return expect_true(kept_since(kept) == 0, "an answer kept from before forget was used") && ok;
 }
 
+// ---- Copies made from their upload's bytes --------------------------------------------------------
+// A texture scrolled as the game does it, its rows copied round to another place by two copies: each made from the
+// upload's bytes, in every format, and the texture there the GS's. Copies those bytes do not answer go by VRAM: an odd
+// nibble's place, over what is read, another format.
+bool copies_as_sent() {
+    Rng rng{31};
+    bool ok = true;
+    constexpr uint32_t WIDTH = 64, HEIGHT = 64, FROM = 96 * 32, TO = 160 * 32, BW = 2;
+    for (uint32_t psm : kTextureFormats) {
+        ReferenceGs gs;
+        pcr::TextureStore store;
+        const std::vector<uint8_t> bytes = bytes_from(rng, size_t(WIDTH) * HEIGHT * gsn_psm_bits(psm) / 8);
+        const pcr::TransferRegs sent{bitbltbuf_of(FROM, BW, psm), 0, uint64_t(WIDTH) | uint64_t(HEIGHT) << 32};
+        gs.upload(sent, bytes);
+        store.upload(sent, bytes);
+        const auto copy = [&](uint32_t to_psm, uint32_t x, uint32_t y, uint32_t to_bp, uint32_t to_y, uint32_t w, uint32_t h) {
+            const pcr::TransferRegs regs{bitbltbuf_of(to_bp, BW, to_psm) | bitbltbuf_of(FROM, BW, psm) >> 32,
+                                         uint64_t(x) | uint64_t(y) << 16 | uint64_t(to_y) << 48,
+                                         uint64_t(w) | uint64_t(h) << 32};
+            const uint64_t before = store.counts().copies_as_sent;
+            gsn_vram_copy(gs.vram.data(), regs.bitbltbuf, regs.trxpos, regs.trxreg);
+            store.copied(regs);
+            return store.counts().copies_as_sent != before;
+        };
+        const auto as_the_gs = [&](uint32_t bp, uint32_t w, uint32_t h) {
+            const pcr::TransferRegs regs{bitbltbuf_of(bp, BW, psm) >> 32, 0, uint64_t(w) | uint64_t(h) << 32};
+            std::vector<uint8_t> mine;
+            if (!store.read_back(regs, mine)) {
+                return false;
+            }
+            std::vector<uint8_t> want(mine.size());
+            gsn_vram_read_image(gs.vram.data(), regs.bitbltbuf, regs.trxpos, regs.trxreg, want.data(), want.size() / 16);
+            return mine == want;
+        };
+        for (uint32_t line : {1u, 13u, 63u}) {
+            ok = expect_true(copy(psm, 0, 0, TO, HEIGHT - line, WIDTH, line), "a scroll's first rows went by VRAM") && ok;
+            ok = expect_true(copy(psm, 0, line, TO, 0, WIDTH, HEIGHT - line), "a scroll's other rows went by VRAM") && ok;
+            ok = expect_true(as_the_gs(TO, WIDTH, HEIGHT), "a scrolled texture is not the GS's") && ok;
+        }
+        ok = expect_true(copy(psm, 8, 5, TO, 0, 16, 7) && as_the_gs(TO, 16, 7), "a part of the rows is not the GS's") && ok;
+        if (gsn_psm_bits(psm) == 4) {
+            ok = expect_true(!copy(psm, 3, 0, TO, 0, 16, 7) && as_the_gs(TO, 16, 7), "an odd nibble's place") && ok;
+        }
+        ok = expect_true(!copy(psm, 0, 0, FROM, 8, WIDTH, HEIGHT - 8) && as_the_gs(FROM, WIDTH, HEIGHT),
+                         "a copy over what it reads") && ok;
+    }
+    return ok;
+}
+
 // ---- A read-back part drawn over (issue 245) ------------------------------------------------------
 // The effects' area as King's Field IV has it: uploaded whole (the effects' textures sent each frame), a picture copied
 // over all of it (a map change's), then sfx.tmx's textures uploaded into most of it, but not all; then read back
@@ -1429,6 +1478,7 @@ int main(int argc, char **argv) {
     ok = whole_page_taken_in_part() && ok;
     ok = replaced_uploads_let_go() && ok;
     ok = kept_answers() && ok;
+    ok = copies_as_sent() && ok;
     ok = read_back_part_drawn() && ok;
     for (uint64_t seed : seeds) {
         ok = run_seed(seed) && ok;

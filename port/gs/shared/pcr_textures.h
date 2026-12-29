@@ -149,6 +149,7 @@ struct TextureStoreCounts {
     uint64_t resolves_kept = 0; // (of resolves: answered from a kept answer, without the walk)
     uint64_t clut_loads = 0, clut_decodes = 0, clut_hits = 0;
     uint64_t copies_as_uploads = 0; // local copies whose source was uploads': uploads of what they wrote
+    uint64_t copies_as_sent = 0;    // (of copies_as_uploads: made from their upload's bytes, without VRAM)
     uint64_t read_backs = 0, read_backs_refused = 0;
     uint64_t read_backs_uploads = 0; // read_back_uploads' answers (a read-back read_back refused, as far as uploads go)
     uint64_t uploads_again = 0; // (of uploads: made again from their chunk)
