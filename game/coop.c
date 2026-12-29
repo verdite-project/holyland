@@ -1020,7 +1020,7 @@ static void trace(void) {
 #ifndef KF4_PLAYER_BUILD
 /* ---- KF4_COOP_SCRIPT="VBLANK WHAT A B;...": what a test does at a vblank, which a player would take minutes to ----
    hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; kind K ON: every one of a kind;
-   drop ITEM, pile GOLD: before the player;
+   drop ITEM, pile GOLD: before the player; garble N: N bytes of the shared world;
    map N: this player there; leave */
 
 static void do_scripted(const char *what, int a, int b) {
@@ -1065,6 +1065,27 @@ static void do_scripted(const char *what, int a, int b) {
         } else {
             Gold_Drop((Vector4 *)at, (Vector4 *)none, current_map_slot, a, 0, FALSE, FALSE);
         }
+    } else if (strcmp(what, "garble") == 0) { /* what a hostile player could send that is well formed
+                                                (not dropped_item_records, which are checked on arrival) */
+        static u8 *const parts[] = {map_script_flags, story_flags, entity_group_state, story_values, map_entry_flags,
+                                    (u8 *)map_entry_counters, (u8 *)map_item_pickup_counts, map_object_marks};
+        static const u32 sizes[] = {sizeof(map_script_flags), sizeof(story_flags), sizeof(entity_group_state), sizeof(story_values),
+                                    sizeof(map_entry_flags), sizeof(map_entry_counters), sizeof(map_item_pickup_counts),
+                                    sizeof(map_object_marks)};
+        static u32 random = 1;
+
+        while (a-- > 0) {
+            random = random * 1103515245u + 12345u;
+            {
+                u32 part = (random >> 16) % 8, at;
+
+                random = random * 1103515245u + 12345u;
+                at = (random >> 8) % sizes[part];
+                random = random * 1103515245u + 12345u;
+                parts[part][at] = (u8)(random >> 16);
+            }
+        }
+        refresh_maps(); /* as when another machine sent them */
     } else if (strcmp(what, "map") == 0 && map_on_disc(a)) {
         coop.restart_expected = 1;
         Quick_RestartOnMap(a);
