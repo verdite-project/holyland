@@ -357,7 +357,7 @@
 {"Pause While Open", "開いている間ポーズ"},
 {"The game holds still while this menu is open.", "このメニューを開いている間、ゲームが止まります。"},
 {"Make a Report", "報告を作成"},
-{"Saves a report file (.zip) and opens GitHub's issue form in your browser. Drag the file into the form.\nIt holds the game's log, your PC's details, your settings, a picture of the game and your saves, with your user and computer names taken out. The game sends nothing itself.", "報告ファイル（.zip）を保存し、ブラウザでGitHubのIssueフォームを開きます。ファイルをフォームにドラッグしてください。\nゲームのログ、PCの情報、設定、ゲーム画面の画像、セーブが入ります。ユーザー名とコンピューター名は取り除かれます。ゲーム自体は何も送信しません。"},
+{"Saves a report file (.zip) and opens GitHub's issue form in your browser. Drag the file into the form.\nIt holds the game's log, your PC's details, your settings, a picture of the game, its last seconds of sound and your saves, with your user and computer names taken out. The game sends nothing itself.", "報告ファイル（.zip）を保存し、ブラウザでGitHubのIssueフォームを開きます。ファイルをフォームにドラッグしてください。\nゲームのログ、PCの情報、設定、ゲーム画面の画像、直前の数秒間の音、セーブが入ります。ユーザー名とコンピューター名は取り除かれます。ゲーム自体は何も送信しません。"},
 {"Quit to Desktop", "デスクトップに戻る"},
 {"Closes Holyland. Play since your last save is lost.", "Holylandを終了します。最後にセーブした後のプレイは失われます。"},
 {"Cheats", "チート"},

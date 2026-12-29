@@ -36,6 +36,9 @@ void port_debug_write_state_dump(void); /* the game's thread, at a vblank */
 /* F10's JSON into an open file (a problem report's game_state.json); the game's thread */
 void port_debug_write_state(FILE *file);
 void port_debug_write_audio_tail(void);
+/* The last `most_ms` of the sound (at most 20 s are kept) as a WAV file at `path`: how many ms it holds, 0 when it
+   could not be written. Any thread. */
+uint32_t port_debug_write_sound(const char *path, uint32_t most_ms);
 /* The captures folder, and what the last request did (for the overlay and stderr) */
 const char *port_debug_folder(void);
 const char *port_debug_message(void);
@@ -87,6 +90,11 @@ void port_gs_state_records(void (*emit)(uint32_t type, const void *data, size_t 
 
 /* ---- The sound (port/audio/output.c): frames as the SPU2 made them, before the volume ----------- */
 void port_debug_audio_frames(const int16_t *frames, int count);
+
+/* (port/audio/modhsyn.c) every voice that sounds, as a JSON list: what the sound chip plays and what the driver thinks
+   of it, for a sound that does not stop (issue 349: a voice that is "free" but sounds has been lost). Under the
+   sound's lock. */
+void port_modhsyn_dump_voices(FILE *file);
 
 /* ---- The game's state as JSON (port/debug/game_dump.c, compiled with the game code) ------------ */
 void kf4_game_dump(FILE *file);

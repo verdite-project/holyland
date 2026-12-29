@@ -357,7 +357,7 @@
 {"Pause While Open", "Pause bei geöffnetem Menü"},
 {"The game holds still while this menu is open.", "Das Spiel steht still, solange dieses Menü offen ist."},
 {"Make a Report", "Bericht erstellen"},
-{"Saves a report file (.zip) and opens GitHub's issue form in your browser. Drag the file into the form.\nIt holds the game's log, your PC's details, your settings, a picture of the game and your saves, with your user and computer names taken out. The game sends nothing itself.", "Speichert eine Berichtsdatei (.zip) und öffnet das Problemformular von GitHub in deinem Browser. Ziehe die Datei in das Formular.\nSie enthält das Protokoll des Spiels, die Angaben zu deinem PC, deine Einstellungen, ein Bild des Spiels und deine Spielstände, ohne deinen Benutzer- und Computernamen. Das Spiel sendet selbst nichts."},
+{"Saves a report file (.zip) and opens GitHub's issue form in your browser. Drag the file into the form.\nIt holds the game's log, your PC's details, your settings, a picture of the game, its last seconds of sound and your saves, with your user and computer names taken out. The game sends nothing itself.", "Speichert eine Berichtsdatei (.zip) und öffnet das Problemformular von GitHub in deinem Browser. Ziehe die Datei in das Formular.\nSie enthält das Protokoll des Spiels, die Angaben zu deinem PC, deine Einstellungen, ein Bild des Spiels, die letzten Sekunden seines Tons und deine Spielstände, ohne deinen Benutzer- und Computernamen. Das Spiel sendet selbst nichts."},
 {"Quit to Desktop", "Zum Desktop beenden"},
 {"Closes Holyland. Play since your last save is lost.", "Schließt Holyland. Der Spielfortschritt seit dem letzten Speichern geht verloren."},
 {"Cheats", "Cheats"},
