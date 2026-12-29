@@ -945,6 +945,9 @@ struct vo_session {
         config.maxMessageSize = vo::frame_bytes;
         if (!root_certificates.empty())
             config.caCertificatePemFile = root_certificates;
+        // Not libdatachannel's own ping: with Mbed TLS the read timeout it hangs on is taken for the connection's end
+        // (TlsTransport::ReadCallback returns 0). ping_if_due is this session's.
+        config.pingInterval = std::chrono::milliseconds::zero();
         socket = std::make_shared<rtc::WebSocket>(config);
         const MailboxRef box = mailbox;
         socket->onMessage([](const rtc::binary &) {}, // binary frames are not the protocol's

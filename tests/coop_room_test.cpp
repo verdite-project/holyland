@@ -149,7 +149,7 @@ void play_together() {
     CHECK(host.room.refused() == 0 && one.room.refused() == 0 && two.room.refused() == 0); // honest play refuses nothing
     post.leave(1);
     one.room.poll(1600, true);
-    CHECK(one.room.stage() == Stage::over && one.room.why() == "the host has left");
+    CHECK(one.room.stage() == Stage::over && one.room.why() == "The host has left.");
 }
 
 void codes_taken_and_empty() {

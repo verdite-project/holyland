@@ -2489,8 +2489,8 @@ bool cheats_shown() {
 }
 
 // ---- Co-op (port/include/port/coop.h) ---------------------------------------------------------------------------------
-constexpr const char *kCoopName = "coop name";
-constexpr const char *kCoopCode = "coop code";
+constexpr const char *kCoopName = "coop_name";
+constexpr const char *kCoopCode = "coop_code";
 constexpr std::size_t kCoopNameMost = 16;
 
 bool coop_outside() { return port_coop_state() == PORT_COOP_OFF; }
@@ -2505,7 +2505,7 @@ void type_coop_name() {
 }
 void describe_coop_name(int, char *out, size_t size) {
     const std::string text = text_entry().typing(kCoopName) ? text_entry().shown()
-                             : port_settings.coop_name[0] != 0 ? port_settings.coop_name : "Player";
+                             : port_settings.coop_name[0] != 0 ? port_settings.coop_name : port_own_text(OWN_WORD("Player"));
     std::snprintf(out, size, "%s", text.c_str());
 }
 void type_coop_code() {
@@ -2541,9 +2541,10 @@ template <int n> void describe_coop_player(int, char *out, size_t size) {
         out[0] = 0;
 }
 template <int n> void send_coop_player_away() { port_coop_ask_send_away(n); }
-#define COOP_PLAYER_ROW(n)                                                                                              \
-    {"Send Away", "Sends this player out of the room, back to their own game.", RowKind::action, {}, {}, nullptr, nullptr,       \
-     send_coop_player_away<n>, describe_coop_player<n>, coop_player_there<n>}
+template <int n> constexpr SettingRow coop_player_row() {
+    return {"Send Away", "Sends this player out of the room, back to their own game.", RowKind::action, {}, {}, nullptr, nullptr,
+            send_coop_player_away<n>, describe_coop_player<n>, coop_player_there<n>};
+}
 
 const SettingRow coop_rows[] = {
     {"Your Name", "What the others see over your head.", RowKind::action, {}, {}, nullptr, nullptr, type_coop_name,
@@ -2555,9 +2556,9 @@ const SettingRow coop_rows[] = {
      RowKind::action, {}, {}, nullptr, nullptr, type_coop_code, describe_coop_code, coop_outside, nullptr, nullptr, port_coop_status},
     {"Room Code", "Copies the code. Anyone who has it can join.", RowKind::action, {}, {}, nullptr, nullptr, copy_coop_code,
      describe_coop_room, coop_inside, nullptr, nullptr, port_coop_status},
-    COOP_PLAYER_ROW(0),
-    COOP_PLAYER_ROW(1),
-    COOP_PLAYER_ROW(2),
+    coop_player_row<0>(),
+    coop_player_row<1>(),
+    coop_player_row<2>(),
     {"Leave Room", "The room ends for everyone when its host leaves.", RowKind::action, {}, {}, nullptr, nullptr, port_coop_ask_leave,
      nullptr, coop_inside, nullptr, nullptr, port_coop_status},
 };

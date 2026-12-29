@@ -88,7 +88,7 @@ void Room::take(const Wire::Event &event, std::uint32_t now_ms) {
         self_ = event.peer;
         host_ = event.first == 0 ? event.peer : event.first;
         if (hosting_ != (event.first == 0))
-            end(hosting_ ? "the code is taken" : "no one is there");
+            end(hosting_ ? "That room code is taken. Try again." : "No room has that code now.");
         else
             stage_ = hosting_ ? Stage::playing : Stage::waiting;
         break;
@@ -105,7 +105,7 @@ void Room::take(const Wire::Event &event, std::uint32_t now_ms) {
         owners_.left(event.peer);
         std::erase_if(seen_, [&](const auto &each) { return each.second.from == event.peer; });
         if (event.peer == host_)
-            end("the host has left");
+            end("The host has left.");
         break;
     case Wire::Kind::packet: take_packet(event.peer, event.bytes, now_ms); break;
     case Wire::Kind::failed: end(event.why); break;
@@ -178,7 +178,7 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
         waiting_world_.clear();
         waiting_bytes_ = 0;
     } else {
-        end("the host sent you away");
+        end("The host sent you out of the room.");
     }
     return true;
 }
@@ -215,7 +215,7 @@ bool Room::keep_world(PeerId from, const Other &other, World world) {
         return false;
     if (waiting_bytes_ + world.runs.size() > waiting_world_most) {
         if (!hosting_)
-            end("too far behind the host");
+            end("The connection is too slow to keep up with the host.");
         return false;
     }
     waiting_bytes_ += world.runs.size();
@@ -255,7 +255,7 @@ void Room::share(std::vector<Region> regions) {
     if (!hosting_)
         put_world();
     if (refused_ != refused_before)
-        end("the host's world is damaged");
+        end("The host's world could not be read.");
 }
 
 void Room::arrived() {

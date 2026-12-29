@@ -2,6 +2,7 @@
 #include "coop.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,6 +10,7 @@
 #include "coop_body.h"
 #include "coop_pose.h"
 #include "entity/entity_ai_handlers.h"
+#include "entity/entity_events.h"
 #include "gfx/screen.h"
 #include "hud_packet.h"
 #include "item/item.h"
@@ -98,7 +100,7 @@ static struct {
     u8 *own_game;             /* a guest's, set aside */
     u8 *last_save;            /* the host's, which a party that is all down goes back to */
     u32 world;                /* the host's world's number */
-    u32 vblanks, pose_at, creatures_at, world_at, character_at;
+    u32 vblanks, pose_at, creatures_at, world_at, character_at, trace_at;
     u8 act, act_count;
     s32 last_power, last_magic, last_hp, hurt_frames;
     f32 last_place[3];
@@ -357,11 +359,11 @@ static void arrive(void) {
 
     coop.world = port_coop_arrival(&at);
     if (!map_on_disc(at.map)) {
-        go_home(OWN_WORD("the host is on a map this disc does not have"));
+        go_home(OWN_WORD("The host is on a map this disc does not have."));
         return;
     }
     if (!coop.returning_from_wipe && !keep_image(&coop.own_game)) {
-        go_home(OWN_WORD("out of memory"));
+        go_home(OWN_WORD("There is not enough memory to join."));
         return;
     }
     if (coop.returning_from_wipe) {
@@ -465,7 +467,7 @@ void Coop_Vblank(void) {
 
 void Coop_SessionStarts(void) {
     if (!coop.restart_expected && (coop.playing || port_coop_stage() != PORT_COOP_STAGE_NONE)) {
-        port_coop_close(OWN_WORD("Co-op ended: another game was started"));
+        port_coop_close(OWN_WORD("You left the co-op room: another game was started."));
         free(coop.own_game);
         coop.own_game = NULL;
         forget_room();
@@ -615,6 +617,10 @@ static void take_back(Entity *entity, Puppet *puppet) {
     if (puppet->shown) {
         ENTITY_FLAG_BITS(entity)->bits11 = puppet->step_mode;
         puppet->shown = 0;
+        if ((entity->busy_flags & ENTITY_BUSY_DORMANT) && entity->ai_state.dormant == (void (*)(void))EntityAi_Dormant &&
+            entity->animation_index != 1) {
+            entity->action_step = 3; /* it woke elsewhere: it does not rise again here */
+        }
     }
 }
 
@@ -641,6 +647,18 @@ static void animate_puppet(Entity *entity, Puppet *puppet, const PortCoopCreatur
     }
     entity->knockback_speed = 0.0f;
     ENTITY_FLAG_BITS(entity)->bits36 = 0;
+}
+
+int Coop_Appears(Entity *entity) {
+    PortCoopCreature now;
+
+    if (!in_room() || !shared_creature(entity) ||
+        !port_coop_creature(map_slots[(int)entity->group_id].tag, entity->spawn_index, 0xFFFF, &now) || now.hit_points == 0 ||
+        now.type != (u8)entity->spawn_info->type_id) {
+        return 0;
+    }
+    to_world(entity->group_id, now.place, entity->model->position);
+    return 1;
 }
 
 int Coop_RunsElsewhere(Entity *entity) {
@@ -937,6 +955,40 @@ int Coop_StaysDown(void) {
     return 1;
 }
 
+/* ---- KF4_COOP_TRACE=1: each second, what this machine has, to set beside another's log ---- */
+
+static u32 sum_of(const void *bytes, size_t size) {
+    const u8 *at = bytes;
+    u32 sum = 2166136261u;
+
+    while (size-- > 0) {
+        sum = (sum ^ *at++) * 16777619u;
+    }
+    return sum;
+}
+
+static void trace(void) {
+    const Entity *entity;
+    char line[1000];
+    int length = 0;
+
+    port_event("co-op trace: map %02d hp %d xp %d gold %d pack %08x scripts %08x story %08x groups %08x objects %08x items %08x",
+               map_slots[current_map_slot].tag, player_state.hp_now, player_state.experience, player_state.gold,
+               sum_of(item_counts, ITEM_COUNT), sum_of(map_script_flags, sizeof(map_script_flags)),
+               sum_of(story_flags, sizeof(story_flags)), sum_of(entity_group_state, sizeof(entity_group_state)),
+               sum_of(map_entry_flags, sizeof(map_entry_flags)), sum_of(dropped_item_records, sizeof(dropped_item_records)));
+    for (entity = active_entities_head; entity != NULL && length < (int)sizeof(line) - 60; entity = entity->next) {
+        if (shared_creature(entity)) {
+            length += snprintf(line + length, sizeof(line) - length, " %d:%s hp%d (%.0f %.0f)", entity->spawn_index,
+                               puppet_of(entity)->shown ? "theirs" : live(entity) ? "ours" : "gone", entity->hit_points,
+                               entity->model->position[0], entity->model->position[2]);
+        }
+    }
+    if (length != 0) {
+        port_event("co-op creatures:%s", line);
+    }
+}
+
 /* ---- Each frame ---- */
 
 static int due(u32 *at, u32 every) {
@@ -948,6 +1000,11 @@ static int due(u32 *at, u32 every) {
 }
 
 void Coop_AfterCreatures(void) {
+    static int tracing = -1;
+
+    if (tracing < 0) {
+        tracing = getenv("KF4_COOP_TRACE") != NULL;
+    }
     if (!in_room() || game_status.bit9) {
         CoopBodies_HideAll();
         return;
@@ -968,6 +1025,9 @@ void Coop_AfterCreatures(void) {
         keep_character();
     }
     show_others();
+    if (tracing && due(&coop.trace_at, 60)) {
+        trace();
+    }
 }
 
 /* ---- The names ---- */

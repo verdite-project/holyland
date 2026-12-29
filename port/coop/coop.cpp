@@ -117,6 +117,23 @@ std::filesystem::path character_path(std::uint32_t world) {
     return folder() / name;
 }
 
+// What the room ends with (coop_room.cpp, coop_wire.cpp), for the translations: close() looks them up
+[[maybe_unused]] constexpr const char *kEndings[] = {
+    OWN_WORD("The co-op service cannot be reached."),
+    OWN_WORD("The connection was lost."),
+    OWN_WORD("The room is full."),
+    OWN_WORD("The room is of another version of the game."),
+    OWN_WORD("The co-op service refused."),
+    OWN_WORD("That room code is taken. Try again."),
+    OWN_WORD("No room has that code now."),
+    OWN_WORD("The host has left."),
+    OWN_WORD("The host sent you out of the room."),
+    OWN_WORD("The connection is too slow to keep up with the host."),
+    OWN_WORD("The host's world could not be read."),
+    OWN_WORD("This computer's certificates could not be read, so the co-op service cannot be trusted."),
+    OWN_WORD("That is not a room's code: they are 8 letters and digits."),
+};
+
 void close(State &s, const char *why) {
     if (why != nullptr)
         tell_player(port_own_text(why));

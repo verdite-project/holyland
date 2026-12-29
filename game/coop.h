@@ -28,6 +28,9 @@ const char *Coop_WhyNot(int loading);
 /* A save point's save: 1 when it is the host's to write, which is then asked to */
 int Coop_SaveIsTheHosts(void);
 
+/* Entity_UpdateAll: 1 when a creature that is not in this machine's map now is in another's. Which ones a map starts with,
+   and when the dead return, is by chance on each machine. */
+int Coop_Appears(Entity *entity);
 /* Entity_UpdateAll, before a creature's update: puts it where its own machine has it. 1: it is another's to run, and has
    been animated; the game's update is not for it. */
 int Coop_RunsElsewhere(Entity *entity);

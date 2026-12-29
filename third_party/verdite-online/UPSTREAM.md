@@ -9,3 +9,4 @@ Changed here:
 - What a peer sends between two `vo_poll`s is bounded; one that sends more is dropped.
 - `vo_drop`: ends the connection to one peer.
 - The tests run without doctest (`tests/doctest/doctest.h` has the macros they use).
+- `src/session.cpp`: no WebSocket ping of the library's own; built with Mbed TLS, libdatachannel ends an idle connection at it.

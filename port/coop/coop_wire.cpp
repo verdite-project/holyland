@@ -1,4 +1,7 @@
 // (coop_wire.hpp)
+extern "C" {
+#include "port/platform.h"
+}
 #include "coop_wire.hpp"
 
 #include "port/root_certificates.hpp"
@@ -20,11 +23,11 @@ struct Close {
 
 const char *words(vo_error error) {
     switch (error) {
-    case VO_ERROR_UNREACHABLE: return "the service cannot be reached";
-    case VO_ERROR_DISCONNECTED: return "the connection was lost";
-    case VO_ERROR_FULL: return "the room is full";
-    case VO_ERROR_BUILD_MISMATCH: return "the room is of another version of the game";
-    default: return "the service refused";
+    case VO_ERROR_UNREACHABLE: return "The co-op service cannot be reached.";
+    case VO_ERROR_DISCONNECTED: return "The connection was lost.";
+    case VO_ERROR_FULL: return "The room is full.";
+    case VO_ERROR_BUILD_MISMATCH: return "The room is of another version of the game.";
+    default: return "The co-op service refused.";
     }
 }
 
@@ -42,7 +45,10 @@ public:
             case VO_EVENT_PACKET: return Event{Kind::packet, event.peer, 0, {event.data, event.data + event.size}, {}};
             case VO_EVENT_ERROR:
                 if (event.error != VO_ERROR_PEER_FAILED) // (that one is closed too, and said so)
+                {
+                    port_event("co-op: the service's connection ended: %s", event.message != nullptr ? event.message : "");
                     return Event{Kind::failed, 0, 0, {}, words(event.error)};
+                }
                 break;
             }
         }
@@ -77,14 +83,14 @@ std::string new_room_code() {
 std::unique_ptr<Wire> open_wire(const WireRoom &room, std::string &why) {
     const std::string roots = root_certificates();
     if (roots.empty() && room.service.starts_with("https://")) {
-        why = "this computer has no certificates to know the service by";
+        why = "This computer's certificates could not be read, so the co-op service cannot be trusted.";
         return nullptr;
     }
     const vo_config config{.service_url = room.service.c_str(), .game = "kf4", .build = room.build.c_str(), .room = room.code.c_str(),
                            .listed_as = nullptr, .root_certificates = roots.empty() ? nullptr : roots.c_str()};
     vo_session *session = vo_open(&config);
     if (session == nullptr) {
-        why = "the room's code is not one";
+        why = "That is not a room's code: they are 8 letters and digits.";
         return nullptr;
     }
     return std::make_unique<ServiceWire>(session);
