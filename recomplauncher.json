@@ -2,7 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "Holyland",
-  "repo": "Voicedrew11/holyland",
+  "repo": "verdite-project/holyland",
   "inputs": [
     {
       "id": "game",
@@ -18,11 +18,12 @@
     }
   ],
   "start": {
-    "program": ["holyland.exe", "Holyland-x86_64.AppImage"],
-    "args": ["--disc", "{input:game}"]
+    "program": ["holyland.exe", "Holyland.app", "Holyland-x86_64.AppImage"],
+    "args": ["--disc", "{input:game}"],
+    "opens": "game"
   },
   "prepare": {
-    "program": ["holyland.exe", "Holyland-x86_64.AppImage"],
+    "program": ["holyland.exe", "Holyland.app", "Holyland-x86_64.AppImage"],
     "args": ["--prepare"],
     "label": "Building the game on your PC from this release's source"
   },
@@ -43,6 +44,12 @@
       { "path": "{local}/holyland", "if": "{local}/holyland/saves" },
       { "path": "{config}/holyland", "if": "{config}/holyland/saves" },
       { "path": "{data}" }
+    ],
+    "mods": [
+      { "path": "{data}/mods", "if": "{data}/saves" },
+      { "path": "{local}/holyland/mods", "if": "{local}/holyland/saves" },
+      { "path": "{config}/holyland/mods", "if": "{config}/holyland/saves" },
+      { "path": "{data}/mods" }
     ]
   },
   "config": [
@@ -120,10 +127,12 @@
     }
   ],
   "actions": [
-    { "id": "saves", "label": "Saves", "help": "Your saves.", "open": "saves" }
+    { "id": "saves", "label": "Saves", "help": "Your saves.", "open": "saves" },
+    { "id": "mods", "label": "Open Mods Folder", "help": "Mods, each in a folder of its own.", "open": "mods" }
   ],
   "system": {
     "windows": { "version": "10", "graphics": { "vulkan": "1.2" } },
-    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.2" } }
+    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.2" } },
+    "macos": { "version": "13" }
   }
 }
