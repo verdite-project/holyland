@@ -147,6 +147,17 @@ int main(void) {
               controller_buttons_swapped(TRIGGER(RIGHT)) == TRIGGER(RIGHT) &&
               controller_buttons_swapped(BINDING_KEY | 1) == (BINDING_KEY | 1) &&
               controller_buttons_swapped(BINDING_NONE) == BINDING_NONE);
+    {
+        int table[3][BINDING_SLOTS] = {{BINDING_KEY | 1, 0, PAD(TOUCHPAD), 0},
+                                       {BINDING_KEY | 2, 0, 0, PAD(TOUCHPAD)},
+                                       {BINDING_KEY | 3, 0, 0, 0}};
+
+        bindings_give_way(table, 3, 0);
+        check("a default the player gave to something else is left out, the others stay",
+              table[0][0] == (BINDING_KEY | 1) && table[0][2] == BINDING_NONE && table[1][3] == PAD(TOUCHPAD));
+        bindings_give_way(table, 3, 2);
+        check("empty slots are no clash", table[2][0] == (BINDING_KEY | 3));
+    }
     check("an unknown name is no layout", controller_layout_from_id("verdite") == -1 &&
                                               controller_layout_from_id(NULL) == -1);
     check("at most `max` written", controller_layout_play_bindings(CONTROLLER_LAYOUT_MODERN_TRIGGERS, ACTION_CROSS,
