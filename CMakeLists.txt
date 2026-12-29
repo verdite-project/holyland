@@ -318,6 +318,7 @@ set_target_properties(kf4_mod_link PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUI
 if(NOT MSVC)
     target_compile_options(kf4_mod_link PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wshadow>)
 endif()
+include(cmake/verdite_online.cmake)
 # Discord Rich Presence (port/include/port/discord_presence.h): what is said, the local pipe and the thread that talks
 if(WIN32)
     set(KF4_DISCORD_PIPE port/discord/discord_pipe_windows.cpp)
@@ -834,6 +835,8 @@ target_sources(game_data PRIVATE game/release_text.c)
 # the mods' plugins (port/include/port/mod_api.h, modding/include/holyland_mod.h): the game's side of their events
 target_sources(game_data PRIVATE game/mod_events.c)
 target_sources(game_data PRIVATE game/arachnophobia.c game/arachnophobia_picture.c game/arachnophobia_billboard.c) # Arachnophobia mode (game/arachnophobia.h)
+# co-op (port/include/port/coop.h): the game's side
+target_sources(game_data PRIVATE game/coop_body.c game/coop_figure.c game/coop_pose.c game/coop_test.c)
 target_sources(kf4_port PRIVATE port/platform/hands.c port/platform/hands_rules.c)
 # the HUD's fade when idle (port/include/port/hud_fade.h): the setting and timing, and what wakes it
 target_sources(kf4_port PRIVATE port/platform/hud_fade.c)
@@ -1250,6 +1253,19 @@ endif()
 if(KF4_TESTS)
     add_test(NAME fog COMMAND fog_test)
 endif()
+
+# Co-op's figure: the Equip screen's pieces made into a creature's model, and how it moves (game/coop_figure.h, coop_pose.h)
+foreach(module coop_figure coop_pose)
+    add_executable(${module}_test tests/${module}_test.c game/${module}.c)
+    target_include_directories(${module}_test PRIVATE game)
+    if(NOT WIN32)
+        target_compile_options(${module}_test PRIVATE -Wall -Wextra -Wshadow)
+        target_link_libraries(${module}_test PRIVATE m)
+    endif()
+    if(KF4_TESTS)
+        add_test(NAME ${module} COMMAND ${module}_test)
+    endif()
+endforeach()
 
 # The widescreen shapes: names, Fill's shape from the window, the squeeze and the scale across (port/include/port/widescreen.h)
 add_executable(widescreen_test tests/widescreen_test.c)

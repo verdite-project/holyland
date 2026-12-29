@@ -3334,10 +3334,10 @@ index d96bdada0a9d06660caa93fd252c407bf4594e93..22da47a2b800816f86ac52a0ba24273f
  /* 0x3E74C0 the Fire Lord's model matrix (second row zero in retail) */
  ModelMatrix fire_lord_model_matrix = {
 diff --git a/src/game/entity/entity_world.c b/src/game/entity/entity_world.c
-index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109cf8ea84e 100644
+index fb60460a3876d71caa23331e952e6898f39cb22d..2452004aa83a22d7530026e4011d65a615efd65b 100644
 --- a/src/game/entity/entity_world.c
 +++ b/src/game/entity/entity_world.c
-@@ -4,8 +4,17 @@
+@@ -4,8 +4,19 @@
  #include "gfx/gs.h"
  #include "map/map.h"
  #include "entity/entity.h"
@@ -3348,6 +3348,8 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
 +/* PC: the wind-up's turning (game/attack_tracking.h) */
 +void AttackTracking_BeforeUpdate(Entity *entity);
 +void AttackTracking_AfterUpdate(Entity *entity);
++/* PC: the other players of a co-op room (game/coop_body.h) */
++void CoopBodies_Draw(void);
 +/* PC: Arachnophobia mode (game/arachnophobia.h) */
 +void Arachnophobia_BeginDraw(ModelInstance *model);
 +void Arachnophobia_EndDraw(ModelInstance *model);
@@ -3356,7 +3358,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
  int rand(void);
  
  extern MapSlot map_slots[];
-@@ -15,15 +24,16 @@ extern int map_spawn_counts[2];
+@@ -15,15 +26,16 @@ extern int map_spawn_counts[2];
  extern EntitySpawnInfo *map_spawn_infos[2];
  extern char *entity_params;
  extern Vector4Arg entity_unit_scale;
@@ -3376,7 +3378,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
  extern const f32 D_004467F8[];
  
  void Vector_Copy(void *, void *);
-@@ -40,21 +50,20 @@ float EntityMath_DistanceXZ(void *, void *);
+@@ -40,21 +52,20 @@ float EntityMath_DistanceXZ(void *, void *);
  float EntityMath_HeadingTo(float *, float *);
  void ModelMatrix_Build(ModelInstance *, Vector4 *, Vector4 *, f32 *);
  float EntityMath_WrapAngle(float);
@@ -3401,7 +3403,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
  #define MAP_RECORD(entity) ((MapRecord *)(entity)->map_record)
  #define SPAWN_FLAGS(spawn_info) ((EntitySpawnFlags *)&(spawn_info)->spawn_flags)
  
-@@ -65,7 +74,7 @@ static int Entity_IsMapRecordActive(Entity *entity);
+@@ -65,7 +76,7 @@ static int Entity_IsMapRecordActive(Entity *entity);
  static MapRecordBounds *Entity_FindMapRecordUnder(Entity *entity);
  static inline void entity_draw_set_model_tint(Entity *entity, f32 red, f32 green, f32 blue);
  
@@ -3410,7 +3412,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
  
  /* The set-up function entity_type_handlers gives types 27 and 83 to 95, which have no AI: puts the motion at
     animation 0, clears the work area, sets flags 22-28 and installs the table's update (Entity_UpdateInert).
-@@ -117,7 +126,7 @@ void Entity_InitFromMapSpawns(int map) {
+@@ -117,7 +128,7 @@ void Entity_InitFromMapSpawns(int map) {
          entity->pool_slot_index = -1;
          entity->spawn_info = spawn_info;
          entity_by_spawn_id[map][SPAWN_FLAGS(spawn_info)->bytes[4]] = entity;
@@ -3419,7 +3421,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
              ENTITY_FLAG_BITS(entity)->bit7 = FALSE;
          } else {
              ENTITY_FLAG_BITS(entity)->bit7 = TRUE;
-@@ -199,7 +208,7 @@ void Entity_ResetToSpawn(Entity *entity) {
+@@ -199,7 +210,7 @@ void Entity_ResetToSpawn(Entity *entity) {
      ENTITY_FLAG_BITS(entity)->bit10 = FALSE;
      ENTITY_FLAG_BITS(entity)->bit17 = TRUE;
      ENTITY_FLAG_BITS(entity)->bit31 = FALSE;
@@ -3428,7 +3430,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
      entity->handler = NULL;
      entity->prev_handler = NULL;
      entity->stun_frames = 0;
-@@ -240,7 +249,7 @@ void Entity_ResetToSpawn(Entity *entity) {
+@@ -240,7 +251,7 @@ void Entity_ResetToSpawn(Entity *entity) {
      entity->knockback_damping = ABS(entity->knockback_damping);
      entity->model->radius = (entity->collision_radius < entity->collision_height) ? entity->collision_height : entity->collision_radius;
      Motion_Start(entity, 0, 0, 0, 1);
@@ -3437,7 +3439,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
      Entity_RebuildModelMatrices(entity);
  }
  
-@@ -372,10 +381,12 @@ void Entity_UpdateAll(void) {
+@@ -372,10 +383,12 @@ void Entity_UpdateAll(void) {
              Vector_Scale(SCRATCH_VECTOR, SCRATCH_VECTOR, entity->knockback_speed);
              Vector_Add(entity->model->position, entity->model->position, SCRATCH_VECTOR);
          }
@@ -3452,7 +3454,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
          if (entity->knockback_speed > 0.0f) {
              entity->knockback_speed -= entity->knockback_damping * 4.0f / 10.0f;
          }
-@@ -390,9 +401,9 @@ void Entity_UpdateAll(void) {
+@@ -390,9 +403,9 @@ void Entity_UpdateAll(void) {
              ENTITY_MODEL(entity)->fog_block = &map_draw_state.fog_blocks[(u8)(MAP_RECORD(entity)->record_flags >> 27) & 1][MAP_RECORD(entity)->draw_block_index];
          }
          if ((s8)SPAWN_FLAGS(spawn_info)->bytes[3] != -1 || entity->map_record == NULL) {
@@ -3464,7 +3466,7 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
          }
          Model_UpdateSkinnedBonePoints(ENTITY_MODEL(entity));
      }
-@@ -483,8 +494,12 @@ void Entity_DrawAll(int list) {
+@@ -483,8 +496,12 @@ void Entity_DrawAll(int list) {
                  if (ENTITY_MODEL(entity)->alpha < 128.0f || (ENTITY_MODEL(entity)->model_flags & 0x200) || entity->spawn_info->type_id == 0x10) {
                      DrawList_Add(ENTITY_MODEL(entity), 0, list);
                  } else {
@@ -3478,7 +3480,15 @@ index fb60460a3876d71caa23331e952e6898f39cb22d..d57bfc75d3ac2f82eb95be00cab6a109
                  }
                  if (entity->spawn_info->type_id == 0xF) {
                      FireLord_DrawAfterimages(entity, list);
-@@ -621,7 +636,7 @@ static MapRecordBounds *Entity_FindMapRecordUnder(Entity *entity) {
+@@ -492,6 +509,7 @@ void Entity_DrawAll(int list) {
+             }
+         }
+     }
++    CoopBodies_Draw(); /* PC */
+ }
+ 
+ /* Rebuilds the entity's model matrices with the root part's own offset and rotation left out. */
+@@ -621,7 +639,7 @@ static MapRecordBounds *Entity_FindMapRecordUnder(Entity *entity) {
                  if (record->collision_mesh_index == 0xFFFF) {
                      continue;
                  }

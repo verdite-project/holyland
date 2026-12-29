@@ -1,0 +1,10 @@
+verdite-online: a room of peers through the Verdite online service, over WebRTC data channels relayed by TURN.
+
+From Verdite1 (`online/client` and `online/protocol/PROTOCOL.md` at ddc8348b), without its records and floor meshes.
+Changed here:
+
+- `vo_config.root_certificates`: Mbed TLS knows none by itself, so the game names them.
+- A service that names no relay is refused unless it is on this computer: a direct connection would show each player
+  the other's address.
+- What a peer sends between two `vo_poll`s is bounded; one that sends more is dropped.
+- The tests run without doctest (`tests/doctest/doctest.h` has the macros they use).
