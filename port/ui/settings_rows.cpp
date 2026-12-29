@@ -18,6 +18,7 @@
 
 extern "C" {
 #include "port/achievements.h"
+#include "port/coop.h"
 #include "port/antialias.h"
 #include "port/fog.h"
 #include "port/hdr.h"
@@ -2487,11 +2488,86 @@ bool cheats_shown() {
     return port_settings.cheats_shown != 0; // (the logo's five clicks: port/ui/player_ui.cpp)
 }
 
+// ---- Co-op (port/include/port/coop.h) ---------------------------------------------------------------------------------
+constexpr const char *kCoopName = "coop name";
+constexpr const char *kCoopCode = "coop code";
+constexpr std::size_t kCoopNameMost = 16;
+
+bool coop_outside() { return port_coop_state() == PORT_COOP_OFF; }
+bool coop_inside() { return !coop_outside(); }
+bool coop_shown() { return port_coop_available() != 0; }
+
+void type_coop_name() {
+    text_entry().begin(kCoopName, port_settings.coop_name, TextEntry::Look::plain, kCoopNameMost, [](const std::string &name) {
+        std::snprintf(port_settings.coop_name, sizeof(port_settings.coop_name), "%s", name.c_str());
+        port_settings_changed();
+    });
+}
+void describe_coop_name(int, char *out, size_t size) {
+    const std::string text = text_entry().typing(kCoopName) ? text_entry().shown()
+                             : port_settings.coop_name[0] != 0 ? port_settings.coop_name : "Player";
+    std::snprintf(out, size, "%s", text.c_str());
+}
+void type_coop_code() {
+    text_entry().begin(kCoopCode, "", TextEntry::Look::plain, 16, [](const std::string &code) {
+        if (port_coop_code_valid(code.c_str())) {
+            port_coop_ask_join(code.c_str());
+        } else if (!code.empty()) {
+            port_player_ui_notice(port_own_text(OWN_WORD("That is not a room's code: they are 8 letters and digits.")), 5000);
+        }
+    });
+}
+void describe_coop_code(int, char *out, size_t size) {
+    std::snprintf(out, size, "%s", text_entry().typing(kCoopCode) ? text_entry().shown().c_str() : "");
+}
+void describe_coop_room(int, char *out, size_t size) {
+    const std::string code = port_coop_code();
+    if (code.size() == 8)
+        std::snprintf(out, size, "%s-%s", code.substr(0, 4).c_str(), code.substr(4).c_str());
+    else
+        std::snprintf(out, size, "%s", code.c_str());
+}
+void copy_coop_code() {
+    if (SDL_SetClipboardText(port_coop_code())) {
+        port_player_ui_notice(port_own_text(OWN_WORD("The code is copied.")), 3000);
+    }
+}
+template <int n> bool coop_player_there() {
+    char name[64];
+    return port_coop_hosting() && port_coop_player_name(n, name, sizeof(name));
+}
+template <int n> void describe_coop_player(int, char *out, size_t size) {
+    if (!port_coop_player_name(n, out, size))
+        out[0] = 0;
+}
+template <int n> void send_coop_player_away() { port_coop_ask_send_away(n); }
+#define COOP_PLAYER_ROW(n)                                                                                              \
+    {"Send Away", "Sends this player out of the room, back to their own game.", RowKind::action, {}, {}, nullptr, nullptr,       \
+     send_coop_player_away<n>, describe_coop_player<n>, coop_player_there<n>}
+
+const SettingRow coop_rows[] = {
+    {"Your Name", "What the others see over your head.", RowKind::action, {}, {}, nullptr, nullptr, type_coop_name,
+     describe_coop_name, nullptr, coop_outside},
+    {"Host a Room", "Up to three others play in your game, with the code you give them. Your saves stay yours.",
+     RowKind::action, {}, {}, nullptr, nullptr, port_coop_ask_host, nullptr, coop_outside, nullptr, nullptr, port_coop_status},
+    {"Join with a Code",
+     "Type the host's code. Your own game is quick saved and comes back when you leave; in the host's you have a character of your own.",
+     RowKind::action, {}, {}, nullptr, nullptr, type_coop_code, describe_coop_code, coop_outside, nullptr, nullptr, port_coop_status},
+    {"Room Code", "Copies the code. Anyone who has it can join.", RowKind::action, {}, {}, nullptr, nullptr, copy_coop_code,
+     describe_coop_room, coop_inside, nullptr, nullptr, port_coop_status},
+    COOP_PLAYER_ROW(0),
+    COOP_PLAYER_ROW(1),
+    COOP_PLAYER_ROW(2),
+    {"Leave Room", "The room ends for everyone when its host leaves.", RowKind::action, {}, {}, nullptr, nullptr, port_coop_ask_leave,
+     nullptr, coop_inside, nullptr, nullptr, port_coop_status},
+};
+
 const SettingTab tabs[] = {
     {"display", "Display", display_rows},       {"graphics", "Graphics", graphics_rows},
     {"controls", "Controls", controls_rows},    {"keys", "Key Bindings", binding_rows, nullptr, nullptr, binding_help},
     {"gameplay", "Gameplay", gameplay_rows},    {"interface", "Interface", interface_rows},
     {"general", "General", general_rows},       {"mods", "Mods", mod_rows_table, nullptr, mods_tab_title},
+    {"coop", "Co-op", coop_rows, coop_shown},
     {"cheats", "Cheats", cheats_rows, cheats_shown},
     {"report", "Report an Issue", report_rows},
     {"quit", "Quit", quit_rows},

@@ -1082,6 +1082,11 @@ int vo_send(vo_session *session, vo_peer peer, vo_channel channel, const uint8_t
     }
 }
 
+void vo_drop(vo_session *session, vo_peer peer) {
+    if (session != nullptr)
+        session->drop_peer(peer, std::nullopt);
+}
+
 void vo_broadcast(vo_session *session, vo_channel channel, const uint8_t *data, size_t size) {
     if (session == nullptr)
         return;

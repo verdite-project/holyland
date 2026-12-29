@@ -1,0 +1,366 @@
+// (coop_room.hpp)
+#include "coop_room.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace port::coop {
+namespace {
+
+constexpr std::uint32_t shown_late_ms = 100;   // others are shown this far back, between two poses they sent
+constexpr std::uint32_t gone_after_ms = 3000;  // no pose for this long: not shown
+constexpr std::uint32_t creature_ms = CreatureOwners::silence_ms;
+constexpr std::size_t poses_kept = 32;
+constexpr std::size_t hits_kept = 256;
+constexpr std::size_t waiting_world_most = 2 * 1024 * 1024;
+constexpr float same_step = 600.0f;            // further between two poses is no step: it is put there
+constexpr float pi = 3.14159265f;
+
+bool newer(std::uint16_t number, std::uint16_t than) {
+    return static_cast<std::int16_t>(number - than) > 0;
+}
+
+float turned(float from, float to, float part) {
+    float way = std::remainder(to - from, 2.0f * pi);
+    return std::remainder(from + way * part, 2.0f * pi);
+}
+
+float apart(const Pose &a, const Pose &b) {
+    return std::hypot(a.place[0] - b.place[0], a.place[1] - b.place[1], a.place[2] - b.place[2]);
+}
+
+Pose between(const Pose &a, const Pose &b, float part) {
+    if (a.map != b.map || apart(a, b) > same_step)
+        return part < 0.5f ? a : b;
+    Pose pose = part < 0.5f ? a : b;
+    for (int axis = 0; axis < 3; ++axis)
+        pose.place[axis] = a.place[axis] + (b.place[axis] - a.place[axis]) * part;
+    pose.heading = turned(a.heading, b.heading, part);
+    return pose;
+}
+
+} // namespace
+
+Room::Room(std::unique_ptr<Wire> wire, std::string name, bool hosting)
+    : wire_(std::move(wire)), name_(std::move(name)), hosting_(hosting) {}
+
+void Room::end(std::string why) {
+    if (stage_ == Stage::over)
+        return;
+    stage_ = Stage::over;
+    why_ = std::move(why);
+    others_.clear();
+    owners_.clear();
+    seen_.clear();
+}
+
+bool Room::send(PeerId peer, bool reliable, const Message &message) {
+    return wire_->send(peer, reliable, encode(message));
+}
+
+void Room::send_all(bool reliable, const Message &message, PeerId but) {
+    if (stage_ != Stage::playing)
+        return;
+    const auto bytes = encode(message);
+    std::vector<PeerId> peers;
+    for (const auto &[peer, other] : others_)
+        if (peer != but && !other.name.empty() && (!hosting_ || other.welcomed))
+            peers.push_back(peer);
+    for (const PeerId peer : peers)
+        wire_->send(peer, reliable, bytes);
+}
+
+void Room::poll(std::uint32_t now_ms, bool may_change_world) {
+    while (stage_ != Stage::over) {
+        const auto event = wire_->poll();
+        if (!event)
+            break;
+        take(*event, now_ms);
+    }
+    if (may_change_world && stage_ == Stage::playing)
+        put_world();
+}
+
+void Room::take(const Wire::Event &event, std::uint32_t now_ms) {
+    switch (event.kind) {
+    case Wire::Kind::joined:
+        self_ = event.peer;
+        host_ = event.first == 0 ? event.peer : event.first;
+        if (hosting_ != (event.first == 0))
+            end(hosting_ ? "the code is taken" : "no one is there");
+        else
+            stage_ = hosting_ ? Stage::playing : Stage::waiting;
+        break;
+    case Wire::Kind::peer_open:
+        if (others_.size() >= others_most || event.peer == 0 || event.peer == self_) {
+            wire_->drop(event.peer);
+            break;
+        }
+        others_[event.peer] = {};
+        send(event.peer, true, Hello{name_});
+        break;
+    case Wire::Kind::peer_closed:
+        others_.erase(event.peer);
+        owners_.left(event.peer);
+        std::erase_if(seen_, [&](const auto &each) { return each.second.from == event.peer; });
+        if (event.peer == host_)
+            end("the host has left");
+        break;
+    case Wire::Kind::packet: take_packet(event.peer, event.bytes, now_ms); break;
+    case Wire::Kind::failed: end(event.why); break;
+    }
+}
+
+bool Room::within_budget(Other &other, std::uint32_t now_ms) {
+    if (now_ms - other.budget_at_ms >= 1000) {
+        other.budget_at_ms = now_ms;
+        other.budget = reliable_a_second;
+    }
+    return other.budget-- > 0;
+}
+
+void Room::take_packet(PeerId from, std::span<const std::uint8_t> bytes, std::uint32_t now_ms) {
+    const auto other = others_.find(from);
+    if (other == others_.end())
+        return;
+    auto message = decode(bytes);
+    if (!message || !take_message(from, other->second, *message, now_ms))
+        ++refused_;
+}
+
+// Whether it was taken
+bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32_t now_ms) {
+    if (const auto *pose = std::get_if<Pose>(&message))
+        return take_pose(other, *pose, now_ms);
+    if (const auto *creatures = std::get_if<Creatures>(&message))
+        return take_creatures(from, other, *creatures, now_ms);
+    const bool from_host = from == host_;
+    if (auto *world = std::get_if<World>(&message))
+        return (from_host || within_budget(other, now_ms)) && keep_world(from, other, std::move(*world));
+    if (!within_budget(other, now_ms))
+        return false;
+    if (const auto *hello = std::get_if<Hello>(&message)) {
+        if (!other.name.empty())
+            return false; // (a name is said once)
+        other.name = hello->name;
+        if (hosting_)
+            welcome(from, other);
+        return true;
+    }
+    if (const auto *arrival = std::get_if<Welcome>(&message)) {
+        if (!from_host || stage_ != Stage::waiting)
+            return false;
+        arrival_ = *arrival;
+        stage_ = Stage::arriving;
+        return true;
+    }
+    if (const auto *hit = std::get_if<Hit>(&message)) {
+        if (stage_ != Stage::playing || other.name.empty() || hits_.size() >= hits_kept)
+            return false;
+        hits_.push_back(*hit);
+        return true;
+    }
+    if (std::holds_alternative<Save>(message)) {
+        if (!hosting_ || !other.welcomed)
+            return false;
+        save_asked_ = true;
+        return true;
+    }
+    if (!from_host)
+        return false;
+    if (std::holds_alternative<Wipe>(message)) {
+        if (stage_ != Stage::playing && stage_ != Stage::arriving)
+            return false;
+        wiped_ = true;
+        stage_ = Stage::waiting;
+        world_.reset();
+        waiting_world_.clear();
+        waiting_bytes_ = 0;
+    } else {
+        end("the host sent you away");
+    }
+    return true;
+}
+
+bool Room::take_pose(Other &other, const Pose &pose, std::uint32_t now_ms) {
+    if (other.name.empty() || (hosting_ && !other.welcomed))
+        return false;
+    if (!other.poses.empty() && !newer(pose.number, other.poses.back().pose.number))
+        return true; // (late, not wrong)
+    other.poses.push_back({now_ms, pose});
+    if (other.poses.size() > poses_kept)
+        other.poses.pop_front();
+    return true;
+}
+
+bool Room::take_creatures(PeerId from, Other &other, const Creatures &creatures, std::uint32_t now_ms) {
+    if (other.name.empty() || (hosting_ && !other.welcomed))
+        return false;
+    if (other.creatures_heard && !newer(creatures.number, other.creatures_number))
+        return true;
+    other.creatures_heard = true;
+    other.creatures_number = creatures.number;
+    for (const Creature &each : creatures.creatures) {
+        owners_.heard(from, creatures.map, each.spawn, each.distance, now_ms);
+        Seen &seen = seen_[{creatures.map, each.spawn}]; // (at most every spawn of every map)
+        if (seen.from == from || seen.from == 0 || now_ms - seen.at_ms > creature_ms || each.distance <= seen.creature.distance)
+            seen = {from, now_ms, each};
+    }
+    return true;
+}
+
+bool Room::keep_world(PeerId from, const Other &other, World world) {
+    if (hosting_ ? !other.welcomed : from != host_)
+        return false;
+    if (waiting_bytes_ + world.runs.size() > waiting_world_most) {
+        if (!hosting_)
+            end("too far behind the host");
+        return false;
+    }
+    waiting_bytes_ += world.runs.size();
+    waiting_world_.push_back({from, std::move(world)});
+    return true;
+}
+
+// The host passes a guest's changes on, so that all of them come to everyone in one order
+void Room::put_world() {
+    while (world_ && !waiting_world_.empty()) {
+        const Told told = std::move(waiting_world_.front());
+        waiting_world_.pop_front();
+        waiting_bytes_ -= told.world.runs.size();
+        if (!world_->accept(told.world.runs)) {
+            ++refused_;
+            continue;
+        }
+        world_changed_ = true;
+        if (hosting_)
+            send_all(true, told.world, told.from);
+    }
+}
+
+void Room::welcome(PeerId peer, Other &other) {
+    if (!world_)
+        return; // (it is between two loads: welcome_all)
+    tell_world(); // (what is not told yet goes to the others first, then the whole of it to this one)
+    for (auto &runs : world_->everything(world_bytes_most))
+        send(peer, true, World{std::move(runs)});
+    send(peer, true, stand_);
+    other.welcomed = true;
+}
+
+void Room::share(std::vector<Region> regions) {
+    world_ = std::make_unique<SharedWorld>(std::move(regions));
+    const std::uint32_t refused_before = refused_;
+    if (!hosting_)
+        put_world();
+    if (refused_ != refused_before)
+        end("the host's world is damaged");
+}
+
+void Room::arrived() {
+    if (stage_ == Stage::arriving)
+        stage_ = Stage::playing;
+}
+
+std::vector<Player> Room::players(std::uint32_t now_ms) const {
+    std::vector<Player> players;
+    for (const auto &[peer, other] : others_) {
+        if (other.name.empty())
+            continue;
+        Player player{peer, other.name, false, {}};
+        if (!other.poses.empty() && now_ms - other.poses.back().at_ms < gone_after_ms) {
+            const std::uint32_t shown = now_ms - shown_late_ms;
+            std::size_t i = other.poses.size() - 1;
+            while (i > 0 && static_cast<std::int32_t>(shown - other.poses[i].at_ms) < 0)
+                --i;
+            const Heard &a = other.poses[i], &b = other.poses[std::min(i + 1, other.poses.size() - 1)];
+            const float length = static_cast<float>(b.at_ms - a.at_ms);
+            const float part = length > 0 ? std::clamp(static_cast<float>(static_cast<std::int32_t>(shown - a.at_ms)) / length, 0.0f, 1.0f) : 0.0f;
+            player.here = true;
+            player.pose = between(a.pose, b.pose, part);
+        }
+        players.push_back(std::move(player));
+    }
+    return players;
+}
+
+bool Room::send_away(PeerId peer) {
+    if (!hosting_ || !others_.contains(peer))
+        return false;
+    send(peer, true, SentAway{});
+    others_.erase(peer);
+    owners_.left(peer);
+    return true; // (what it still sends is of no one here; its own game leaves when it hears)
+}
+
+void Room::tell(const Pose &pose) {
+    Pose numbered = pose;
+    numbered.number = ++pose_number_;
+    send_all(false, numbered);
+}
+
+void Room::tell(const Creatures &creatures) {
+    if (creatures.creatures.empty())
+        return;
+    Creatures numbered = creatures;
+    numbered.number = ++creatures_number_;
+    send_all(false, numbered);
+}
+
+void Room::tell(const Hit &hit) { send_all(true, hit); }
+
+void Room::tell_world() {
+    if (stage_ != Stage::playing || !world_)
+        return;
+    auto runs = world_->changes(world_bytes_most);
+    if (runs.empty())
+        return;
+    if (hosting_)
+        send_all(true, World{std::move(runs)});
+    else
+        send(host_, true, World{std::move(runs)});
+}
+
+void Room::ask_save() {
+    if (!hosting_ && stage_ == Stage::playing)
+        send(host_, true, Save{});
+}
+
+void Room::wipe() {
+    if (!hosting_)
+        return;
+    send_all(true, Wipe{});
+    world_.reset();
+    waiting_world_.clear();
+    waiting_bytes_ = 0;
+    hits_.clear();
+    for (auto &[peer, other] : others_)
+        other.welcomed = false;
+}
+
+void Room::welcome_all() {
+    if (hosting_ && world_)
+        for (auto &[peer, other] : others_)
+            if (!other.name.empty() && !other.welcomed)
+                welcome(peer, other);
+}
+
+const Creature *Room::creature(std::uint8_t map, std::uint8_t spawn, std::uint32_t now_ms) const {
+    const auto seen = seen_.find({map, spawn});
+    return seen != seen_.end() && now_ms - seen->second.at_ms <= creature_ms ? &seen->second.creature : nullptr;
+}
+
+std::optional<Hit> Room::next_hit() {
+    if (hits_.empty())
+        return std::nullopt;
+    const Hit hit = hits_.front();
+    hits_.pop_front();
+    return hit;
+}
+
+bool Room::take_save() { return std::exchange(save_asked_, false); }
+bool Room::take_world_changed() { return std::exchange(world_changed_, false); }
+bool Room::take_wipe() { return std::exchange(wiped_, false); }
+
+} // namespace port::coop

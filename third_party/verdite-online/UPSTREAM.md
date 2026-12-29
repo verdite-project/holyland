@@ -7,4 +7,5 @@ Changed here:
 - A service that names no relay is refused unless it is on this computer: a direct connection would show each player
   the other's address.
 - What a peer sends between two `vo_poll`s is bounded; one that sends more is dropped.
+- `vo_drop`: ends the connection to one peer.
 - The tests run without doctest (`tests/doctest/doctest.h` has the macros they use).

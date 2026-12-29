@@ -98,6 +98,8 @@ enum {
  * packets arrive in order, once each, unless the peer closes; STATE packets may not arrive at
  * all, and are dropped rather than queued behind a slow peer. */
 int vo_send(vo_session *session, vo_peer peer, vo_channel channel, const uint8_t *data, size_t size);
+/* Ends the connection to one peer, which stays in the room but is no longer heard. */
+void vo_drop(vo_session *session, vo_peer peer);
 /* vo_send to every open peer. */
 void vo_broadcast(vo_session *session, vo_channel channel, const uint8_t *data, size_t size);
 

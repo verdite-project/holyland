@@ -34,7 +34,7 @@
                     "smith_jobs": false, "slash_defence": false,
                     "attack_tracking": 0, "sidestep_room": 100, "hud_fade": "off",
                     "bow_reticle": false},
-       "game":     {"language": "fr", "opening_voice": "ja", "skip_logos": false, "discord_presence": false},
+       "game":     {"language": "fr", "opening_voice": "ja", "skip_logos": false, "discord_presence": false, "coop_name": ""},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
                     "cheats_shown": false, "setup_version": 1}
      }
@@ -808,6 +808,13 @@ void port_settings_load(void) {
     }
     s->bow_reticle = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "bow_reticle", s->bow_reticle);
     s->discord_presence = read_bool(cJSON_GetObjectItemCaseSensitive(document, "game"), "discord_presence", s->discord_presence);
+    {
+        const char *name = read_string(cJSON_GetObjectItemCaseSensitive(document, "game"), "coop_name");
+
+        if (name != NULL && strlen(name) < sizeof(s->coop_name)) {
+            snprintf(s->coop_name, sizeof(s->coop_name), "%s", name);
+        }
+    }
     s->skip_logos = read_bool(cJSON_GetObjectItemCaseSensitive(document, "game"), "skip_logos", s->skip_logos);
     overlay = cJSON_GetObjectItemCaseSensitive(document, "overlay");
     s->pause_when_open = read_bool(overlay, "pause_when_open", s->pause_when_open);
@@ -1182,6 +1189,7 @@ void port_settings_save(void) {
     }
     put(section("game"), "opening_voice", cJSON_CreateString(s->opening_voice));
     put(section("mods"), "bow_reticle", cJSON_CreateBool(s->bow_reticle));
+    put(section("game"), "coop_name", cJSON_CreateString(s->coop_name));
     put(section("game"), "discord_presence", cJSON_CreateBool(s->discord_presence));
     put(section("game"), "skip_logos", cJSON_CreateBool(s->skip_logos));
     overlay = section("overlay");

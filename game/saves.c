@@ -23,6 +23,9 @@
 #include "core/game.h"
 #include "player/player.h"
 #include "save/save_card.h"
+#include "coop.h"
+#include "port/own_text.h"
+#include "port/player_ui.h"
 #include "port/achievements.h"
 #include "port/automap.h"
 #include "port/hands.h"
@@ -222,6 +225,11 @@ static void fill_record(SaveInfo *info) {
 static s32 do_save(void) {
     CardRecord *card = &cards[task.card & 1];
     SaveInfo record;
+
+    if (Coop_SaveIsTheHosts()) { /* co-op (game/coop.h): a guest's save point saves the host's game, on its machine */
+        port_player_ui_notice(port_own_text(OWN_WORD("The host's game is being saved.")), 5000);
+        return 1;
+    }
 
     if (!card_usable(task.card) || task.data == NULL) {
         return fail();

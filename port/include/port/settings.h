@@ -129,6 +129,7 @@ typedef struct {
     int bow_reticle;       /* a mark where the bow's arrow will land (game/bow_reticle.h; off) */
     int discord_presence;  /* what is played shows on the player's Discord profile (port/include/port/discord_presence.h;
                               off) */
+    char coop_name[20];    /* what the others in a co-op room see (port/include/port/coop.h; "": "Player") */
     int skip_logos;        /* the title starts at its menu, past the logos and PRESS START (off) */
     int pause_when_open;
     int show_fps;

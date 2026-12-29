@@ -34,6 +34,7 @@
 #endif
 
 extern "C" {
+#include "port/coop.h"
 #include "port/automap.h"
 #include "port/overlay.h"
 #include "port/player_ui.h"
@@ -377,7 +378,8 @@ extern "C" int port_overlay_holds_input(void) {
 
 extern "C" int port_overlay_paused(void) {
     // (the first-start setup holds the game still whatever the setting: it opens over the game's start)
-    bool pause = port_settings.pause_when_open || port_player_ui_setup_open();
+    // (nor does the menu hold it still in co-op, where the others play on)
+    bool pause = (port_settings.pause_when_open && port_coop_state() == PORT_COOP_OFF) || port_player_ui_setup_open();
     // (port_player_ui_pauses: the menu, or a mod's page in its place)
     return ready && !shot_mode && ((port_player_ui_pauses() && pause) || port_automap_holds_game());
 }
