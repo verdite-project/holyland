@@ -989,6 +989,53 @@ static void trace(void) {
     }
 }
 
+/* ---- KF4_COOP_SCRIPT="VBLANK WHAT A B;...": what a test does at a vblank, which a player would take minutes to ----
+   hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; leave */
+
+static void do_scripted(const char *what, int a, int b) {
+    if (strcmp(what, "hit") == 0) {
+        Entity *entity;
+
+        for (entity = active_entities_head; entity != NULL; entity = entity->next) {
+            if (entity->group_id == current_map_slot && entity->spawn_index == a && live(entity) && !Coop_HitCreature(entity, b)) {
+                entity->hit_points = b < entity->hit_points ? entity->hit_points - b : 0;
+                ENTITY_FLAG_HIT_BITS(entity)->hit_source = 1;
+            }
+        }
+    } else if (strcmp(what, "gold") == 0) {
+        player_state.gold += a;
+    } else if (strcmp(what, "item") == 0 && a > 0 && a < ITEM_COUNT) {
+        item_counts[a] = (u8)(item_counts[a] + b);
+    } else if (strcmp(what, "kill") == 0) {
+        player_state.hp_now = 0;
+    } else if (strcmp(what, "object") == 0 && a >= 0 && a < map_object_counts[current_map_slot]) {
+        MapObject_Signal(&map_slot_objects[current_map_slot][a], b);
+    } else if (strcmp(what, "leave") == 0) {
+        port_coop_ask_leave();
+    }
+    port_event("co-op script: %s %d %d", what, a, b);
+}
+
+static void run_script(void) {
+    static const char *at;
+    static int read;
+    char what[16];
+    unsigned vblank;
+    int a = 0, b = 0;
+
+    if (!read) {
+        read = 1;
+        at = getenv("KF4_COOP_SCRIPT");
+    }
+    if (at == NULL || sscanf(at, "%u %15s %d %d", &vblank, what, &a, &b) < 2 || coop.vblanks < vblank) {
+        return;
+    }
+    what[strcspn(what, ";")] = 0;
+    do_scripted(what, a, b);
+    at = strchr(at, ';');
+    at = at != NULL ? at + 1 : NULL;
+}
+
 /* ---- Each frame ---- */
 
 static int due(u32 *at, u32 every) {
@@ -1009,6 +1056,7 @@ void Coop_AfterCreatures(void) {
         CoopBodies_HideAll();
         return;
     }
+    run_script();
     watch_player();
     take_hits();
     note_motions();

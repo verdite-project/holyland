@@ -44,6 +44,11 @@ constexpr auto renew_margin_most = std::chrono::minutes(15);
 constexpr auto move_timeout = std::chrono::seconds(30); // a next connection not open by then is dropped
 constexpr std::size_t waiting_bytes_most = std::size_t{4} * 1024 * 1024; // from one peer, between two polls
 constexpr std::size_t candidates_most = 64;      // a connection's from a peer: relays have a handful
+// The relay now and then never answers one side's request for an address, and the library repeats that request
+// alone: a first connection not open by then is made again, by the peer that offers.
+constexpr auto first_open_most = std::chrono::seconds(5);
+constexpr auto first_least_apart = std::chrono::seconds(3); // a peer asking faster is not heard
+constexpr int first_tries_most = 6;
 constexpr auto move_least_apart = std::chrono::seconds(5); // a peer asking faster is not heard: each makes a connection
 constexpr std::string_view moved_marker = "moved";
 constexpr std::string_view seen_marker = "seen";
@@ -198,6 +203,8 @@ struct Link {
     std::optional<Move> move;
     std::optional<Clock::time_point> retry_move_at;
     std::optional<Clock::time_point> move_begun_at;
+    Clock::time_point connected_at{}; // when `current` was made, while not announced
+    int first_tries = 0;
     std::uint32_t newest_generation = 0; // never reused, so a gone one's late news is ignored
     std::vector<Event> early; // packets that came before PEER_OPEN
     std::size_t early_bytes = 0;
@@ -494,13 +501,49 @@ struct vo_session {
         }
     }
 
+    void connect_first(PeerId peer, Link &link) {
+        link.connected_at = Clock::now();
+        ++link.first_tries;
+        connect(peer, link.older, link.current);
+    }
+
+    // The first connection given up for a new one: nothing the game was told of has gone over it.
+    void connect_again(PeerId peer, Link &link, std::uint32_t generation) {
+        std::fprintf(stderr, "[co-op] %s: not open yet: connecting again (%d)\n", vo::peer_hex(peer).c_str(), link.first_tries);
+        retire(peer, std::exchange(link.current, {}));
+        link.early.clear();
+        link.early_bytes = 0;
+        link.newest_generation = generation;
+        link.current.generation = generation;
+        connect_first(peer, link);
+    }
+
+    void connect_again_if_due(PeerId peer, Link &link, Clock::time_point now) {
+        if (link.announced || !link.current.peer_connection || now - link.connected_at < first_open_most)
+            return;
+        if (link.first_tries >= first_tries_most)
+            throw std::runtime_error("no connection opened");
+        if (link.older)
+            connect_again(peer, link, link.newest_generation + 1);
+    }
+
+    // The offerer's new first connection: ours is made anew to answer it.
+    Connection *answer_again(PeerId peer, Link &link, const Signal &signal) {
+        if (link.older || link.announced || signal.kind != Signal::Kind::Offer || signal.generation <= link.newest_generation ||
+            !link.current.peer_connection || link.first_tries > first_tries_most ||
+            Clock::now() - link.connected_at < first_least_apart)
+            return nullptr;
+        connect_again(peer, link, signal.generation);
+        return &link.current;
+    }
+
     void connect_waiting() {
         std::vector<std::pair<PeerId, std::string>> failed;
         for (auto &[peer, link] : links) {
             if (link.current.peer_connection)
                 continue;
             try {
-                connect(peer, link.older, link.current);
+                connect_first(peer, link);
             } catch (const std::exception &error) {
                 failed.emplace_back(peer, std::string("connecting: ") + error.what());
             }
@@ -628,7 +671,7 @@ struct vo_session {
             }
             Connection *connection = link.connection_of(signal.generation);
             if (!connection)
-                connection = answer_move(peer, link, signal);
+                connection = link.announced ? answer_move(peer, link, signal) : answer_again(peer, link, signal);
             if (connection)
                 apply(*connection, std::move(signal));
         } catch (const std::exception &error) {
@@ -931,9 +974,10 @@ struct vo_session {
         std::vector<std::pair<PeerId, std::string>> failed;
         for (auto &[peer, link] : links) {
             try {
+                connect_again_if_due(peer, link, now);
                 move_if_due(peer, link, now);
             } catch (const std::exception &error) {
-                failed.emplace_back(peer, std::string("moving: ") + error.what());
+                failed.emplace_back(peer, std::string("connecting: ") + error.what());
             }
         }
         for (auto &[peer, why] : failed)
