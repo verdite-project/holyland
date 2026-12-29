@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "eekernel.h"
+#include "port/achievements.h"
 #include "port/controls.h"
 #include "port/host.h"
 #include "port/live_settings.h"
@@ -456,6 +457,7 @@ static void vblank_start(void) {
     port_host_float_end(mode);
     port_teleport_vblank();
     port_discord_vblank();
+    port_achievements_vblank(1);
     port_quick_vblank();
     /* the settings overlay can hold the game while it is open: EE time stands still, and the pacing
        starts again from here. A save state asked for meanwhile is taken below, at once. */
@@ -510,6 +512,7 @@ static void vblank_start(void) {
         while (port_overlay_paused() && !port_state_wanted()) {
             port_sleep(1.0 / 60.0);
             port_pad_poll();
+            port_achievements_vblank(0);
             port_video_present();
         }
         port_host_float_end(mode);

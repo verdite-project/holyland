@@ -311,6 +311,24 @@ else()
 endif()
 set(KF4_DISCORD port/discord/discord_message.cpp port/discord/discord_publisher.cpp ${KF4_DISCORD_PIPE})
 target_sources(kf4_port PRIVATE port/discord/discord_presence.cpp ${KF4_DISCORD})
+# RetroAchievements (port/include/port/achievements.h) over the site's client library (third_party/rcheevos)
+kf4_glob(GLOB KF4_RCHEEVOS_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/rcheevos/src/api/*.c
+     ${CMAKE_SOURCE_DIR}/third_party/rcheevos/src/client/*.c ${CMAKE_SOURCE_DIR}/third_party/rcheevos/src/runtime/*.c
+     ${CMAKE_SOURCE_DIR}/third_party/rcheevos/src/util/*.c)
+add_library(kf4_rcheevos STATIC ${KF4_RCHEEVOS_FILES})
+target_include_directories(kf4_rcheevos PUBLIC third_party/rcheevos/include third_party/rcheevos/src)
+target_compile_definitions(kf4_rcheevos PUBLIC RC_DISABLE_LUA)
+add_library(kf4_achievements STATIC port/achievements/session.cpp port/achievements/web_worker.cpp
+            port/platform/thread_name.c)
+target_include_directories(kf4_achievements PUBLIC port/achievements PRIVATE port/include)
+find_package(Threads REQUIRED)
+target_link_libraries(kf4_achievements PUBLIC kf4_rcheevos Threads::Threads)
+set_target_properties(kf4_achievements PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(kf4_achievements PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wshadow>)
+endif()
+target_sources(kf4_port PRIVATE port/achievements/achievements.cpp port/achievements/disc_hash.cpp)
+target_link_libraries(kf4_port PRIVATE kf4_achievements kf4_mod_link)
 # the plain GS types the PC renderer and the port share (port/gs/shared/gsn.h, gs_api.h includes it)
 target_include_directories(kf4_port PRIVATE port/gs/shared)
 # native draw's renderer core (port/include/port/render.h): the game's side hands it draws, the PC renderer
@@ -586,7 +604,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
                     -DOUT=${CMAKE_BINARY_DIR}/ui_assets.cpp -P ${CMAKE_SOURCE_DIR}/cmake/ui_assets.cmake
             DEPENDS ${KF4_UI_FILE_PATHS} ${CMAKE_SOURCE_DIR}/cmake/ui_assets.cmake
             COMMENT "The player menu's files" VERBATIM)
-        add_library(kf4_player_ui STATIC port/ui/player_ui.cpp port/ui/menu_model.cpp port/ui/settings_rows.cpp port/ui/mods_rows.cpp port/ui/disc_choice.cpp port/platform/disc_check.cpp port/platform/disc_list.cpp
+        add_library(kf4_player_ui STATIC port/ui/player_ui.cpp port/ui/menu_model.cpp port/ui/settings_rows.cpp port/ui/text_entry.cpp port/ui/mods_rows.cpp port/ui/disc_choice.cpp port/platform/disc_check.cpp port/platform/disc_list.cpp
                     port/ui/setting_row.cpp port/ui/rows_rml.cpp port/ui/setup_pages.cpp port/ui/setup_model.cpp
                     port/ui/setup_view.cpp port/ui/ui_render.cpp port/ui/ui_ties.cpp port/ui/game_menu_art.cpp
                     port/ui/pad_glyphs.cpp port/ui/key_glyphs.cpp port/ui/emulator_saves.cpp
@@ -782,6 +800,7 @@ if(TARGET imgui)
                    port/overlay/stats_timers.cpp)
 endif()
 # the hands mod (port/include/port/hands.h)
+target_sources(game_data PRIVATE game/achievement_memory.c)
 target_sources(game_data PRIVATE game/hands.c game/hands_cross.c game/hands_put.c)
 # the Recollection page scrolling a long text (game/recollection_scroll.c; ui.patch)
 target_sources(game_data PRIVATE game/recollection_scroll.c)
@@ -1485,6 +1504,28 @@ if(NOT MSVC)
 endif()
 if(KF4_TESTS)
     add_test(NAME ui_menu COMMAND ui_menu_test)
+endif()
+
+# A line typed into a row of the menu (port/ui/text_entry.hpp)
+add_executable(text_entry_test tests/text_entry_test.cpp port/ui/text_entry.cpp)
+target_include_directories(text_entry_test PRIVATE port/ui)
+set_target_properties(text_entry_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(text_entry_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME text_entry COMMAND text_entry_test)
+endif()
+
+# A sitting with RetroAchievements (port/achievements/session.hpp) with a stand-in site and game
+add_executable(achievements_test tests/achievements_test.cpp)
+target_link_libraries(achievements_test PRIVATE kf4_achievements)
+set_target_properties(achievements_test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(achievements_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME achievements COMMAND achievements_test)
 endif()
 
 # The first-start setup (port/ui/setup_model.hpp, setup_pages.hpp): its pages, cards, presets, Cancel and Skip, on

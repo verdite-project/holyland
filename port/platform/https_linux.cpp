@@ -19,7 +19,8 @@ constexpr int kOptWriteData = 10001, kOptUrl = 10002, kOptUserAgent = 10018, kOp
 constexpr int kOptFailOnError = 45, kOptFollowLocation = 52, kOptNoSignal = 99, kOptTimeoutMs = 155;
 constexpr int kOptWriteFunction = 20011, kOptConnectTimeoutMs = 156, kOptLowSpeedLimit = 19, kOptLowSpeedTime = 20;
 constexpr int kOptNoProgress = 43, kOptXferInfoFunction = 20219, kOptXferInfoData = 10057;
-constexpr std::size_t kMaxAnswer = 1 << 20;
+constexpr int kOptPostFields = 10015, kInfoResponseCode = 0x200002;
+constexpr std::size_t kMaxAnswer = 1 << 20, kMaxExchange = 8 << 20;
 
 struct Curl {
     void *(*easy_init)();
@@ -59,10 +60,11 @@ const Curl *load_curl() {
     return loaded ? &curl : nullptr;
 }
 
+template <std::size_t most>
 std::size_t keep_answer(char *data, std::size_t size, std::size_t count, void *context) {
     auto *answer = static_cast<std::string *>(context);
     std::size_t bytes = size * count;
-    if (answer->size() + bytes > kMaxAnswer)
+    if (answer->size() + bytes > most)
         return 0; // stops the transfer
     answer->append(data, bytes);
     return bytes;
@@ -122,7 +124,7 @@ std::optional<std::string> https_get(std::string_view url, std::string_view user
     curl->easy_setopt(handle, kOptFollowLocation, 1L);
     curl->easy_setopt(handle, kOptNoSignal, 1L);
     curl->easy_setopt(handle, kOptTimeoutMs, (long)timeout_ms);
-    curl->easy_setopt(handle, kOptWriteFunction, &keep_answer);
+    curl->easy_setopt(handle, kOptWriteFunction, &keep_answer<kMaxAnswer>);
     curl->easy_setopt(handle, kOptWriteData, &answer);
     int result = curl->easy_perform(handle);
     curl->easy_cleanup(handle);
@@ -130,6 +132,31 @@ std::optional<std::string> https_get(std::string_view url, std::string_view user
         curl->slist_free_all(headers);
     if (result != 0)
         return std::nullopt;
+    return answer;
+}
+
+HttpsAnswer https_exchange(const std::string &url, const std::string &form, const std::string &user_agent,
+                           int timeout_ms) {
+    const Curl *curl = load_curl();
+    void *handle = curl != nullptr ? curl->easy_init() : nullptr;
+    if (handle == nullptr)
+        return {};
+    HttpsAnswer answer;
+    curl->easy_setopt(handle, kOptUrl, url.c_str());
+    curl->easy_setopt(handle, kOptUserAgent, user_agent.c_str());
+    if (!form.empty())
+        curl->easy_setopt(handle, kOptPostFields, form.c_str()); // (a POST, URL-encoded)
+    curl->easy_setopt(handle, kOptNoSignal, 1L);
+    curl->easy_setopt(handle, kOptTimeoutMs, (long)timeout_ms);
+    curl->easy_setopt(handle, kOptWriteFunction, &keep_answer<kMaxExchange>);
+    curl->easy_setopt(handle, kOptWriteData, &answer.body);
+    long status = 0;
+    const bool answered = curl->easy_perform(handle) == 0 &&
+                          curl->easy_getinfo(handle, kInfoResponseCode, &status) == 0;
+    curl->easy_cleanup(handle);
+    if (!answered)
+        return {};
+    answer.status = (int)status;
     return answer;
 }
 
