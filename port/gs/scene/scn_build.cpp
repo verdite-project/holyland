@@ -15,9 +15,12 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "finer_pictures.h"
@@ -565,15 +568,21 @@ public:
         if (scene_.draws.size() != first.draw + 2 || scene_.steps.size() != first.steps) {
             return;
         }
-        Draw &skin = scene_.draws[first.draw];
+        counts_.grouped += mark_apart(first.draw, first.state, first.alpha_one, sb) ? 1 : 0;
+    }
+
+    // Draw skin_at (of state, alpha_one its corners' alpha 0x80) and the scene's last (sb's), the same triangles over it,
+    // marked to be drawn apart where their order makes no difference; false: it may, not marked
+    bool mark_apart(size_t skin_at, const DrawState &state, bool alpha_one, const Batch &sb) {
+        Draw &skin = scene_.draws[skin_at];
         Draw &shine = scene_.draws.back();
         const Material &sm = scene_.materials[skin.material];
-        const bool geequal = bits(first.state.test, 16, 3) == 5 && bits(sb.state.test, 16, 3) == 5; // (ZTE, ZTST 2)
-        const bool writes_z = bits(first.state.zbuf, 32, 1) == 0;
+        const bool geequal = bits(state.test, 16, 3) == 5 && bits(sb.state.test, 16, 3) == 5; // (ZTE, ZTST 2)
+        const bool writes_z = bits(state.zbuf, 32, 1) == 0;
         // (exact Z calls the blended shine a decal: that is only its test's top fine part, kept)
         const bool decal = (sm.push.flags & F_DECAL) != 0;
-        if (!geequal || !writes_z || decal || not_fusable(first.state, first.alpha_one, sb, sm)) {
-            return;
+        if (!geequal || !writes_z || decal || not_fusable(state, alpha_one, sb, sm)) {
+            return false;
         }
         if (exact_z_) {
             // The shine is its skin's own triangles: where it passes, the depth it would settle to is there already.
@@ -588,7 +597,37 @@ public:
         }
         skin.skin_pass = SkinPass::skin;
         shine.skin_pass = SkinPass::shine;
-        counts_.grouped++;
+        return true;
+    }
+
+    // The GIF's 3D: the menus' figure and items, which the game works out itself (menu_draw.c: PoolPart_Draw), each strip
+    // sent lit and untextured, then again with its texture added over it. As the skins and shines: all the strips, then
+    // all their textures (the Equipment menu's figure was 736 draw calls, a strip or its texture each).
+    // b: the GIF's batch just built, draws_before the scene's draws before it
+    void mark_gif_pair(const Batch &b, size_t draws_before) {
+        const GifUnder under = std::exchange(gif_under_, GifUnder());
+        if (!group_on_ || !pass_.open || scene_.draws.size() != draws_before + 1 || !scene_.draws.back().gif_3d) {
+            return;
+        }
+        const Draw &over = scene_.draws.back();
+        const bool next = under.valid && under.pass == pass_.index && under.steps == scene_.steps.size() &&
+                          under.draw + 1 == draws_before;
+        if (next && same_places(scene_.draws[under.draw], over) &&
+            mark_apart(under.draw, under.state, false, b)) {
+            counts_.gif_grouped++;
+            return;
+        }
+        gif_under_ = {true, b.state, draws_before, scene_.steps.size(), pass_.index};
+    }
+
+    // Two of the GIF's draws of the same triangles: every corner's place and Z
+    bool same_places(const Draw &a, const Draw &b) const {
+        const auto corners = [this](const Draw &d) {
+            return std::span<const Vertex>(scene_.vertices).subspan(d.first_vertex, d.vertex_count);
+        };
+        return std::ranges::equal(corners(a), corners(b), [](const Vertex &x, const Vertex &y) {
+            return x.x == y.x && x.y == y.y && x.z == y.z && x.kicks[3] == y.kicks[3];
+        });
     }
 
     // The sphere pass sb drawn in its first pass's draw (fuse_), if it can be (not_fusable, not_fusable_over); false:
@@ -2131,7 +2170,8 @@ public:
             print_census();
         }
         if (group_on_ && !fuse_on_) {
-            fprintf(stderr, "[stats] scene renderer 0x280 grouped: %llu pairs\n", (unsigned long long)counts_.grouped);
+            fprintf(stderr, "[stats] scene renderer 0x280 grouped: %llu pairs; the GIF's 3D: %llu\n",
+                    (unsigned long long)counts_.grouped, (unsigned long long)counts_.gif_grouped);
         }
         if (order_on_) {
             fprintf(stderr,
@@ -2313,6 +2353,7 @@ private:
         fuse_.valid = false;
         pair_.valid = false;
         last_fused_.valid = false;
+        gif_under_.valid = false;
         if (scene_.empty()) {
             return;
         }
@@ -4922,7 +4963,9 @@ private:
         }
         batch_open_ = false;
         if (!batch_.vertices.empty()) {
+            const size_t draws = scene_.draws.size();
             build_draw(batch_);
+            mark_gif_pair(batch_, draws);
         }
         batch_ = Batch();
     }
@@ -6268,6 +6311,12 @@ private:
     BlendedSurfaces blended_;
     // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
     // whether that made a material), the scene's steps and the pass then
+    // The GIF's 3D draw last built, which the next may be drawn over (mark_gif_pair)
+    struct GifUnder {
+        bool valid = false;
+        DrawState state{};
+        size_t draw = 0, steps = 0, pass = 0;
+    } gif_under_;
     struct Fuse {
         bool valid = false;
         DrawState state{};
@@ -6321,6 +6370,7 @@ private:
         uint64_t pairs_lengthened = 0; // (lengthen_pair)
         uint64_t fuse_followed = 0; // (follow_fused)
         uint64_t grouped = 0; // (0x280 pairs marked to be drawn apart: scn_group.h)
+        uint64_t gif_grouped = 0; // (... and the GIF's: mark_gif_pair)
         uint64_t fuse_firsts = 0, fused = 0, fused_same = 0; // (slice 3d: first passes, pairs drawn as one, of them the
                                                              // pair before's materials again)
         // (slice 2) clears held back, then drawn as load ops, in a pass or alone, or dead; layers kept, drawn into the
