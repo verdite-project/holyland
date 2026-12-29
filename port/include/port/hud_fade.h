@@ -31,6 +31,10 @@ void port_hud_fade_settings_write(void *mods);
 
 /* (the game's thread) something the HUD shows just happened: it comes back, and fades again after a while */
 void port_hud_fade_wake(void);
+/* (the game's thread) a save state was loaded, and the vblank count jumped to the state's: the HUD is shown, and the
+   fade is timed from the new count. The vblanks remembered before it may lie ahead of it, and held the HUD faded
+   until the count passed them (issue 413) */
+void port_hud_fade_restart(void);
 /* (any thread) the HUD's alpha now: 1 shown, down to 0.25 (Dim) or 0 (Hide); always 1 when the setting is off */
 float port_hud_fade_alpha(void);
 
