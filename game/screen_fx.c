@@ -36,6 +36,8 @@
      without a link: the frame captured to 0x2BC0, its fade, the new map's start; this one changes the game)
    - crystal=N: the crystal of item N (70 to 82) shown before the player once, when the player has had control 60
      frames, as using it does
+   - trade=N: the shop's screen N opened once, when the player has had control 60 frames, as a script does
+     (ScriptCmd_OpenTrade); smith: the smith's (ScriptCmd_OpenSmith)
    - savepoint: the save screen opened once, when the player has had control 60 frames, as a save point opens it
      (game_status.save_requested: SaveScreen_Run, its backdrop of the frame; this one changes the game)
    KF4_FX_LOG=1 prints, every 60 frames, the map, the player's place and the Dark Succubus' distance. */
@@ -96,6 +98,8 @@ enum {
     FX_MAPCHANGE = 1 << 21,
     FX_SAVEPOINT = 1 << 22,
     FX_CRYSTAL = 1 << 23,
+    FX_TRADE = 1 << 24,
+    FX_SMITH = 1 << 25,
 };
 
 static const struct {
@@ -107,9 +111,10 @@ static const struct {
     {"updown", FX_UPDOWN}, {"shift", FX_SHIFT},     {"fill", FX_FILL},           {"fade", FX_FADE},
     {"tint", FX_TINT},     {"dim", FX_DIM},         {"bright40", FX_BRIGHT40},   {"brightff", FX_BRIGHTFF},
     {"succubus", FX_SUCCUBUS}, {"copytex", FX_COPYTEX}, {"savepoint", FX_SAVEPOINT},
+    {"smith", FX_SMITH},
 };
 
-static int fx_mapchange, fx_in_play, fx_crystal;
+static int fx_mapchange, fx_in_play, fx_crystal, fx_trade;
 static int fx_read, fx, fx_log, fx_spell, fx_mapview, fx_creature, fx_creature_done, fx_creature_seen;
 static float fx_creature_distance = 600.0f;
 static float fx_creature_heading = -1.0f; /* degrees; below 0: the player's own */
@@ -160,6 +165,9 @@ static void fx_parse(void) {
             } else if (n > 8 && strncmp(p, "mapview=", 8) == 0) {
                 fx |= FX_MAPVIEW;
                 fx_mapview = atoi(p + 8);
+            } else if (n > 6 && strncmp(p, "trade=", 6) == 0) {
+                fx |= FX_TRADE;
+                fx_trade = atoi(p + 6);
             } else if (n > 8 && strncmp(p, "crystal=", 8) == 0) {
                 fx |= FX_CRYSTAL;
                 fx_crystal = atoi(p + 8);
@@ -233,6 +241,15 @@ void ScreenFx_Frame(void) {
     if ((fx & FX_CRYSTAL) && fx_in_play == 60) {
         fprintf(stderr, "[fx] frame %u: the crystal of item %d asked for\n", frame_counter, fx_crystal);
         ItemEffect_Start(fx_crystal, 0);
+    }
+    if ((fx & FX_TRADE) && fx_in_play == 60) {
+        fprintf(stderr, "[fx] frame %u: the shop's screen %d asked for\n", frame_counter, fx_trade);
+        game_status.trade_screen_id = fx_trade;
+        game_status.bit3 = TRUE;
+    }
+    if ((fx & FX_SMITH) && fx_in_play == 60) {
+        fprintf(stderr, "[fx] frame %u: the smith's screen asked for\n", frame_counter);
+        game_status.bit4 = TRUE;
     }
     if ((fx & FX_SAVEPOINT) && fx_in_play == 60) {
         fprintf(stderr, "[fx] frame %u: the save screen asked for\n", frame_counter);
