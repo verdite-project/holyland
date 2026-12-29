@@ -119,7 +119,8 @@ typedef enum {
    bottom and right face buttons are each other's, everywhere at once: the binding as the controller has it, and back
    (any other binding, and every one with Western buttons, is itself). */
 int port_controls_on_controller(int binding);
-/* The event presses (down, no repeat) one of the action's keys or controller buttons (triggers left out) */
+/* The event presses (down, no repeat) one of the action's keys, mouse buttons, controller buttons or triggers. For the
+   event last given to port_controls_event, which sees a trigger go down. */
 int port_controls_event_presses(const void *sdl_event, int action);
 const char *port_controls_action_label(int action); /* "Cross", "Left stick up", "Quick save" */
 const char *port_controls_action_id(int action);    /* "cross", "left_stick_up": settings.json's names */
@@ -141,6 +142,9 @@ int port_controls_mod_held(int action);
 int port_controls_binding(int action, int slot);
 void port_controls_bind(int action, int slot, int binding);
 int port_controls_is_default(int action);
+/* Takes away those of the action's default bindings that another action has: an action new in this version leaves a key
+   the player gave to something else alone. Nothing when the player has bound the action. */
+void port_controls_give_way(int action);
 void port_controls_reset(void); /* the defaults, mouse included */
 /* For people ("Space", "Mouse left", "Pad A") and for settings.json ("key:Space", "mouse:left",
    "pad:a", "trigger:lefttrigger"); 0 when the text is no binding. */
