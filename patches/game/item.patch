@@ -223,7 +223,7 @@ index 0594b38176e84720f45364fd6332ff2ec1cbb15c..269c10ab4d7dbd97a10bd25fe11ee901
 +GameDefinition *const weapon_name_defs = item_name_defs + 150;
 +GameDefinition *const worn_name_defs = item_name_defs + 220;
 diff --git a/src/game/item/map_item.c b/src/game/item/map_item.c
-index 2ee95737a736c28f019ae010355d1f3e29f4f7df..549453cb6ebb6723d27963516e524bd25e4b3f47 100644
+index 2ee95737a736c28f019ae010355d1f3e29f4f7df..85c52ffa82c76f267aeb1f4b7185156b933e6ae4 100644
 --- a/src/game/item/map_item.c
 +++ b/src/game/item/map_item.c
 @@ -8,6 +8,8 @@
@@ -322,7 +322,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..549453cb6ebb6723d27963516e524bd2
 +        if (node == pickup_item || (int)ITEM_NODE_BITS(node)->map != map) {
 +            continue;
 +        }
-+        if ((node->record != NULL && !node->record->used) ||
++        if ((node->record != NULL && (!node->record->used || node->record->item != node->item)) ||
 +            (node->map_object != NULL && (node->map_object->state_flags & MAP_OBJECT_EMPTIED)) ||
 +            (node->def != NULL && node->def->required_flag != 0 && map_item_pickup_counts[tag][node->index] >= node->def->required_flag)) {
 +            MapItem_Unlink(node);

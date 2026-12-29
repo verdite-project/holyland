@@ -13,6 +13,7 @@
 #include "entity/entity_events.h"
 #include "gfx/screen.h"
 #include "hud_packet.h"
+#include "item/gold.h"
 #include "item/item.h"
 #include "map/map.h"
 #include "map_object/map_object.h"
@@ -76,6 +77,7 @@ void Game_ResetProgress(void);
 void Player_ResetForNewGame(void);
 void Game_NormalizeStartState(void);
 void Ini_Load(int arg);
+s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f32 *offset, f32 *rotation, f32 *scale, u32 order);
 void MapItem_Refresh(int map);
 void Gold_Refresh(int map);
 
@@ -997,7 +999,7 @@ static void trace(void) {
             const MapObject *object = &map_slot_objects[current_map_slot][i];
 
             if (MAP_OBJECT_BITS(object)->bit17) {
-                port_event("co-op on: object %d, kind %x", i, object->definition->kind);
+                port_event("co-op on: object %d, kind %d", i, object->definition->kind);
             }
         }
     }
@@ -1020,7 +1022,9 @@ static void trace(void) {
 }
 
 /* ---- KF4_COOP_SCRIPT="VBLANK WHAT A B;...": what a test does at a vblank, which a player would take minutes to ----
-   hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; map N: this player there; leave */
+   hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; kind K ON: every one of a kind;
+   drop ITEM, pile GOLD: before the player;
+   map N: this player there; leave */
 
 static void do_scripted(const char *what, int a, int b) {
     if (strcmp(what, "hit") == 0) {
@@ -1044,6 +1048,26 @@ static void do_scripted(const char *what, int a, int b) {
         MapObject_Signal(object, b);
         port_event("co-op object %d: kind %x, on %d, in use %d", a, object->definition->kind,
                    (int)MAP_OBJECT_BITS(object)->bit17, (int)MAP_OBJECT_BITS(object)->bit16);
+    } else if (strcmp(what, "kind") == 0) {
+        int i;
+
+        for (i = 0; i < map_object_counts[current_map_slot]; i++) {
+            if (map_slot_objects[current_map_slot][i].definition->kind == a) {
+                MapObject_Signal(&map_slot_objects[current_map_slot][i], b);
+            }
+        }
+    } else if (strcmp(what, "drop") == 0 || strcmp(what, "pile") == 0) { /* a little ahead of the player */
+        f32 at[4] = {player_state.position.x + sinf(player_state.rotation.y) * 150.0f, player_state.position.y,
+                     player_state.position.z + cosf(player_state.rotation.y) * 150.0f, 1.0f};
+        f32 none[4] = {0.0f, 0.0f, 0.0f, 1.0f}, whole[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+
+        if (what[0] == 'd') {
+            while (a < ITEM_COUNT && !MapItem_Drop(current_map_slot, a, 0, at, at[1], none, none, whole, 0)) {
+                a++; /* (only the kinds this map has the models of) */
+            }
+        } else {
+            Gold_Drop((Vector4 *)at, (Vector4 *)none, current_map_slot, a, 0, FALSE, FALSE);
+        }
     } else if (strcmp(what, "map") == 0 && map_on_disc(a)) {
         coop.restart_expected = 1;
         Quick_RestartOnMap(a);
