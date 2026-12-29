@@ -2315,7 +2315,7 @@ public:
                 "[stats] scene renderer targets and textures: %llu targets made, %llu come back, %llu grown, %llu filled from uploads, "
                 "%llu uploads written into them (%llu writes from pixels staged before), %llu copies between them, %llu depth aliases cleared; textures %llu "
                 "decoded, %llu sampled (%llu fonts, word pictures and buttons made finer, %llu at the GPU's own level), %llu from targets "
-                "(%llu into a kept image), "
+                "(%llu into a kept image, %llu more as the image held them), "
                 "%llu missing, %llu reused; "
                 "%llu shader blends, %llu read-backs; "
                 "not drawn: %llu shapes, %llu blends, %llu textures on targets, %llu copies, %llu uploads into targets, "
@@ -2329,6 +2329,7 @@ public:
                 (unsigned long long)counts_.finer_pictures, (unsigned long long)counts_.textures_gpu_levels,
                 (unsigned long long)counts_.textures_from_targets,
                 (unsigned long long)counts_.target_copies_reused,
+                (unsigned long long)counts_.target_copies_as_they_are,
                 (unsigned long long)counts_.textures_missing,
                 (unsigned long long)counts_.textures_reused, (unsigned long long)counts_.shader_blends,
                 (unsigned long long)counts_.read_backs, (unsigned long long)counts_.unsupported_shapes,
@@ -2445,6 +2446,7 @@ private:
             scene_.clear();
         }
         clut_at_ = no_clut;
+        forget_copies([](const TargetCopy &) { return true; }); // (a scene is drawn again on its own: a picture between)
     }
 
     // (developers', KF4_SCN_SCENE_LOG=FILE) A line a scene closed: its wall time (port_wall_seconds, as the budget's log,
@@ -2489,9 +2491,10 @@ private:
         for (const Step &st : scene_.steps) {
             if (st.kind == Step::Kind::op) {
                 const Op &o = scene_.ops[st.index];
-                fprintf(stderr, "[scn dump]   op %-5s work %2d dst %p %ux%u extent %ux%u%s\n", ops[int(o.kind)],
+                fprintf(stderr, "[scn dump]   op %-5s work %2d dst %p %ux%u extent %ux%u src %p at %d,%d%s\n", ops[int(o.kind)],
                         int(o.work), (const void *)o.dst.get(), o.dst ? o.dst->get_width() : 0,
-                        o.dst ? o.dst->get_height() : 0, o.extent.width, o.extent.height, o.depth ? " depth" : "");
+                        o.dst ? o.dst->get_height() : 0, o.extent.width, o.extent.height, (const void *)o.src.get(),
+                        o.src_at.x, o.src_at.y, o.depth ? " depth" : "");
                 continue;
             }
             const Pass &ps = scene_.passes[st.index];
@@ -2674,6 +2677,9 @@ private:
         if (last_native_.valid && last_native_.texture.src == SRC_SURFACE && op.dst) {
             // (a target written outside the passes, or the copy's kept image written again: no longer known the same)
             last_native_.valid = false;
+        }
+        if (op.dst) {
+            forget_copies([&op](const TargetCopy &c) { return c.image.get() == op.dst.get() || c.from == op.dst.get(); });
         }
         scene_.steps.push_back({Step::Kind::op, uint32_t(scene_.ops.size())});
         scene_.ops.push_back(std::move(op));
@@ -4275,6 +4281,7 @@ private:
         first_image_.reset();
         first_generation_ = first_generations;
         last_native_ = {};
+        forget_copies([](const TargetCopy &) { return true; });
     }
 
     // ---- Textures (pcr_canvas.cpp's) ----
@@ -4717,9 +4724,22 @@ private:
         // full barrier around each op, so a copy into it comes after every draw that read what it held before. It is
         // cleared only where what was copied into it before reaches past this copy (as pcr_copy_pool.h's).
         uint32_t pw = w * scale_[0], ph = h * scale_[1];
-        uint64_t key = uint64_t(cols * scale_[0]) | uint64_t(rows * scale_[1]) << 16 |
-                       uint64_t(from->image->get_format()) << 32;
-        TargetCopy &kept = target_copies_[key];
+        // (a small one an image for each place in the GS's memory: the lava's layers are read in turn)
+        const uint32_t place = cols * rows <= 256 * 256 ? tbp + 1 : 0;
+        TargetCopy &kept = target_copies_[{cols * scale_[0], rows * scale_[1], uint32_t(from->image->get_format()), place}];
+        const VkRect2D region = {{int32_t(ox * scale_[0]), int32_t(oy * scale_[1])}, {pw, ph}};
+        const auto bound = [&b, &kept, cols, rows] {
+            b.image = kept.image;
+            b.src = SRC_SURFACE;
+            b.cols = cols;
+            b.rows = rows;
+            b.ok = true;
+            return b;
+        };
+        if (kept.from == from->image.get() && same_rect(kept.region, region)) {
+            counts_.target_copies_as_they_are++;
+            return bound();
+        }
         bool clear_first = false;
         if (!kept.image) {
             ImageCreateInfo info =
@@ -4730,7 +4750,6 @@ private:
             info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
             kept.image = device_.create_image(info, nullptr);
             if (!kept.image) {
-                target_copies_.erase(key);
                 return b;
             }
             kept.image_bytes = vram_diag::approx_bytes(info.width, info.height, info.levels, 4);
@@ -4750,8 +4769,7 @@ private:
             clear.work = GpuWork::texture_copy;
             add_op(std::move(clear));
         }
-        const VkRect2D region = {{int32_t(ox * scale_[0]), int32_t(oy * scale_[1])}, {pw, ph}};
-        if (const Layer *kept = history_for(*from, region)) {
+        if (const Layer *layer = history_for(*from, region)) {
             // (a frame whose brightness is kept: the target's pixels, its clears held back drawn but not the layer,
             // and where the layer is, the history's)
             touch(from->image, false, region, false);
@@ -4763,16 +4781,16 @@ private:
             op.extent = {pw, ph, 1};
             op.work = GpuWork::texture_copy;
             push_op(std::move(op));
-            int32_t x0 = std::max(kept->rect.offset.x, region.offset.x);
-            int32_t y0 = std::max(kept->rect.offset.y, region.offset.y);
-            int32_t x1 = std::min(kept->rect.offset.x + int32_t(kept->rect.extent.width), region.offset.x + int32_t(pw));
-            int32_t y1 = std::min(kept->rect.offset.y + int32_t(kept->rect.extent.height), region.offset.y + int32_t(ph));
+            int32_t x0 = std::max(layer->rect.offset.x, region.offset.x);
+            int32_t y0 = std::max(layer->rect.offset.y, region.offset.y);
+            int32_t x1 = std::min(layer->rect.offset.x + int32_t(layer->rect.extent.width), region.offset.x + int32_t(pw));
+            int32_t y1 = std::min(layer->rect.offset.y + int32_t(layer->rect.extent.height), region.offset.y + int32_t(ph));
             Op from_history;
             from_history.kind = Op::Kind::copy;
             from_history.dst = copy;
             from_history.src = history_.image;
             from_history.dst_at = {x0 - region.offset.x, y0 - region.offset.y, 0};
-            from_history.src_at = {x0 - kept->rect.offset.x, y0 - kept->rect.offset.y, 0};
+            from_history.src_at = {x0 - layer->rect.offset.x, y0 - layer->rect.offset.y, 0};
             from_history.extent = {uint32_t(x1 - x0), uint32_t(y1 - y0), 1};
             from_history.work = GpuWork::texture_copy;
             push_op(std::move(from_history));
@@ -4780,22 +4798,40 @@ private:
         } else {
             op_copy(copy, {0, 0, 0}, from->image, {region.offset.x, region.offset.y, 0}, {pw, ph, 1}, false,
                     GpuWork::texture_copy);
+            kept.from = from->image.get();
+            kept.region = region;
+            kept.pages = pages_of({tbp, std::max(1u, tbw), psm, 0, 0, cols, rows});
         }
-        b.image = copy;
-        b.src = SRC_SURFACE;
-        b.cols = cols;
-        b.rows = rows;
-        b.ok = true;
         counts_.textures_from_targets++;
-        return b;
+        return bound();
     }
 
     struct TargetCopy {
         ImageHandle image;
         uint32_t w = 0, h = 0; // (pixels: what copies wrote into it since it was cleared)
         uint64_t image_bytes = 0;
+        // What it holds, until the scene ends or something is drawn or written there: the target it was copied from
+        // (nullptr: not known), the part, and the GS's pages of it. The next texture there is this one, with no copy:
+        // each ends the pass, and the cavern of lava's scene had seven, five of what the image held already
+        const Image *from = nullptr;
+        VkRect2D region = {};
+        std::bitset<512> pages;
     };
-    std::unordered_map<uint64_t, TargetCopy> target_copies_;
+    std::map<std::array<uint32_t, 4>, TargetCopy> target_copies_; // (by width, height, format, place)
+
+    static bool same_rect(const VkRect2D &a, const VkRect2D &b) {
+        return a.offset.x == b.offset.x && a.offset.y == b.offset.y && a.extent.width == b.extent.width &&
+               a.extent.height == b.extent.height;
+    }
+
+    // The copies of which written(copy) no longer known to hold what they were copied from
+    template <class Written> void forget_copies(Written &&written) {
+        for (auto &[place, copy] : target_copies_) {
+            if (copy.from != nullptr && written(copy)) {
+                copy.from = nullptr;
+            }
+        }
+    }
 
     void texture_added(vram_diag::Site site, uint64_t bytes) {
         vram_diag::created(site, bytes);
@@ -5461,6 +5497,7 @@ private:
                               uint32_t(x1 - x0 + 1), uint32_t(y1 - y0 + 1)};
                 pages |= store_.drawn(z);
             }
+            forget_copies([&pages](const TargetCopy &c) { return (pages & c.pages).any(); });
             // (the last native batch's texture kept only while nothing is drawn over its pages)
             if (last_native_.valid && (pages & last_native_.pages).any()) {
                 last_native_.valid = false;
@@ -6380,7 +6417,7 @@ private:
         uint64_t scenes = 0, bound_pictures = 0, frames_kept = 0, frames_not_kept = 0, pictures_between = 0,
                  pictures_not_drawn = 0, scanouts_unchanged = 0, aheads = 0, ahead_refused = 0, ahead_unshown = 0, pictures_shown = 0, pictures_unshown = 0, pictures_without_layers = 0, stand_ins_made = 0, stand_in_copies = 0, primitives = 0, native_batches = 0, load_clears = 0;
         uint64_t native_repeated = 0; // (of native_joined and native_same_material: draw_repeated's)
-        uint64_t native_joined = 0, native_same_material = 0, target_copies_reused = 0;
+        uint64_t native_joined = 0, native_same_material = 0, target_copies_reused = 0, target_copies_as_they_are = 0;
         uint32_t shadow_triangles_most = 0; // (a frame's)
         uint64_t date_copies = 0, date_copies_native = 0, first_cleared = 0, alpha_resets = 0, alpha_read_frames = 0,
                  alpha_checked_frames = 0;
