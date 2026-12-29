@@ -311,8 +311,13 @@ AppImage, the Windows zip, the installer, the macOS zip) is in a zip locked with
 
 [RecompLauncher](https://github.com/elripalda/RecompLauncher) installs, sets up and starts Holyland from its
 releases, by `recomplauncher.json` (its guide: that repository's `docs/DEVELOPERS.md`). The file is at the top of
-the repository; `build-appimage.sh` puts it at the AppImage's root and `build-windows.sh` beside `holyland.exe`
-(and `payload.sh` leaves it out of `content/src`, so editing it never changes the build key).
+the repository; `build-appimage.sh` puts it at the AppImage's root, `build-windows.sh` beside `holyland.exe` and
+`build-macos.sh` beside `Holyland.app` (and `payload.sh` leaves it out of `content/src`, so editing it never changes
+the build key). Only a release's copy counts: an edit reaches players with the next release.
+
+- `repo` must be the repository's name on GitHub now. recomplauncher.com refuses a file that names another one ("It names
+  another repo") and then shows none of its features: 0.4.7's still said `Voicedrew11/holyland` after the move to
+  `verdite-project`. Check Your File, in its developer hub, says what it finds in the newest release.
 
 - The player's disc: `check.ids` (the three releases' serials; a `.chd` is taken because the label names it) and the
   dumps for the verified badge: the USA disc's Redump dump (Redump disc 27994: 3464921088 bytes, CRC-32 `879215a7`),
@@ -323,13 +328,16 @@ the repository; `build-appimage.sh` puts it at the AppImage's root and `build-wi
   `.chd` or folder is never refused for being another game. Don't add `check.iso9660`: RecompLauncher can't read
   a `.chd`, so it would refuse every one.
 - Its setup step runs `holyland --prepare`: `--build-only` with `progress 0.40 TEXT` lines on stdout.
-- Play runs `holyland --disc <the disc>`. RecompLauncher gives its folder for the game (`{data}`, `<install>/recompdata`)
-  as `RECOMPLAUNCHER_DATA`, and the data folder rule (`port/include/port/data_dir.h`) takes it: settings, saves, quick
+- Play runs `holyland --disc <the disc>`, which goes straight into the game (`"opens": "game"`): the launcher's window
+  shows only if the build is missing, and then only its progress. RecompLauncher gives its folder for the game
+  (`{data}`, `<install>/recompdata`) as `RECOMPLAUNCHER_DATA`, and the data folder rule (`port/include/port/data_dir.h`) takes it: settings, saves, quick
   saves, save states and logs go there, and the builds in `{data}/cache/builds` (its backups leave `cache` out). A
   player from before keeps their usual folder (`~/.local/share/holyland`, `%APPDATA%\holyland`): it is used when it has
   a `saves` folder and RecompLauncher's has none, nothing moved or copied (as Super Odyssey's port does). The builds
   still go in RecompLauncher's folder. `recomplauncher.json` lists both places for saves, settings and logs, each
-  `if` its `saves` folder is there, the same rule.
+  `if` its `saves` folder is there, the same rule (mods too, for its Open Mods Folder button). Its guide has since
+  ruled out listing places outside `{data}`; they stay for those players, whose saves it could not carry over. A Mac
+  player's usual folder is not listed.
 - RecompLauncher sets `RECOMPLAUNCHER=1` in every game it starts and installs the releases itself, so then the
   launcher asks GitHub nothing and the game offers no update (`update_left_to_recomplauncher`).
 - Started from its Big Picture mode (`RECOMPLAUNCHER_MODE=bigpicture`, a controller on the couch), the game opens full
