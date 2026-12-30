@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "build_key.h"
+#include "build_log.h"
 #include "build_strategy.h"
 #include "crash_report.h"
 #include "disc_check.h"
@@ -73,6 +74,7 @@ public:
         tail_.emplace_back(line);
         if (tail_.size() > kLogLinesShown)
             tail_.pop_front();
+        failed_step_.add(line);
     }
     bool cancelled() const override { return cancelled_; }
     void running(ChildProcess *process) override {
@@ -100,10 +102,11 @@ public:
         int done, total;
         std::deque<std::string> tail;
         std::optional<BuildResult> result;
+        std::vector<std::string> failed_step; // (build_log.h)
     };
     View view() const {
         std::lock_guard<std::mutex> lock(mutex_);
-        return View{stage_, done_steps_, total_steps_, tail_, result_};
+        return View{stage_, done_steps_, total_steps_, tail_, result_, failed_step_.lines()};
     }
 
 private:
@@ -112,6 +115,7 @@ private:
     std::string stage_ = OWN_WORD("Starting");
     int done_steps_ = 0, total_steps_ = 0;
     std::deque<std::string> tail_;
+    FailedStep failed_step_;
     std::atomic<bool> cancelled_{false};
     ChildProcess *process_ = nullptr;
     std::optional<BuildResult> result_;
@@ -714,8 +718,12 @@ Screen Session::draw_build_failed(Window &window) {
         return Screen::updating;
     }
     window.set_text("message", view.result ? view.result->message : "");
-    window.set_rml("log", log_rml(view.tail));
-    window.scroll_to_end("log");
+    if (!view.failed_step.empty()) { // from its top: the first error is the one that counts
+        window.set_rml("log", log_rml(view.failed_step));
+    } else {
+        window.set_rml("log", log_rml(view.tail));
+        window.scroll_to_end("log");
+    }
     return Screen::build_failed;
 }
 

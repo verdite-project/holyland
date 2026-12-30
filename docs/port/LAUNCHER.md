@@ -29,7 +29,11 @@ first start after the rename moves the `darker-reality` data and local folders b
 4. The build key (`launcher/build_key.h`): SHA-256 of the version, `content/manifest.txt` and the tools' `ID`.
    No `builds/<key>/kf4` yet: the build starts as the setup opens (it needs no disc), so it runs while the player
    is on the setup's pages; then a progress window if it is still going. A failure keeps the window up with the
-   end of `build.log`, Try again, Copy the log.
+   first step that failed and its errors (`FailedStep`, `launcher/build_log.h`; the end of `build.log` when no step
+   did), Try again, Copy the log.
+   Before it configures, a build removes the files of `content/src` that `content/manifest.txt` does not list
+   (`launcher/source_leftovers.h`), and logs each: another launcher's update, or a player's unzipping, puts a release
+   over an older one, whose dropped files stay and can be compiled in (a player's 0.4.7 found 0.4.0's `scn_shaders.h`).
 5. Play: the window closes, `kf4 --disc <disc> [what came after --]` runs in the player's working folder, its
    output goes to the console and to `game.log`. A crash shows "The game stopped" with the log's end.
 
