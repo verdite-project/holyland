@@ -4737,7 +4737,8 @@ private:
         // full barrier around each op, so a copy into it comes after every draw that read what it held before. It is
         // cleared only where what was copied into it before reaches past this copy (as pcr_copy_pool.h's).
         uint32_t pw = w * scale_[0], ph = h * scale_[1];
-        // (a small one an image for each place in the GS's memory: the lava's layers are read in turn)
+        // (a small one an image for each place in the GS's memory: the lava's layers are read in turn. All the maps
+        // together have six such places, so none is let go)
         const uint32_t place = cols * rows <= 256 * 256 ? tbp + 1 : 0;
         TargetCopy &kept = target_copies_[{cols * scale_[0], rows * scale_[1], uint32_t(from->image->get_format()), place}];
         const VkRect2D region = {{int32_t(ox * scale_[0]), int32_t(oy * scale_[1])}, {pw, ph}};
