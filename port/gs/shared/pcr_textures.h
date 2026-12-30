@@ -132,8 +132,11 @@ struct ClutColours {
 // A texture's colours as the GPU's sampler reads them (RGBA8, every level back to back at texture.level_start's
 // places): Index8 through clut, Rgba8 with TEXA applied as the GS applies it to psm (PSMCT24/Z24: A is TA0;
 // PSMCT16/16S/Z16/Z16S: TA1 where bit 15 was set, else TA0; with AEM, A 0 where the colour is black and the alpha
-// would have been TA0; PSMCT32/Z32: as they are). texa is the TEXA register.
-std::vector<uint32_t> colour_texels(const DecodedTexture &texture, uint32_t psm, const ClutColours &clut, uint64_t texa);
+// would have been TA0; PSMCT32/Z32: as they are). texa is the TEXA register. memory: a vector no longer wanted (a
+// texture's colours before), whose memory the answer uses again: a few megabytes new from the system for each texture
+// cost more than the colours.
+std::vector<uint32_t> colour_texels(const DecodedTexture &texture, uint32_t psm, const ClutColours &clut, uint64_t texa,
+                                    std::vector<uint32_t> memory = {});
 
 struct TextureStoreLimits {
     size_t decoded_bytes = size_t(256) << 20; // decoded textures kept (least recently used let go)

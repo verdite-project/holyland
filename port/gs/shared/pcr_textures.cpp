@@ -332,15 +332,17 @@ uint32_t DecodedTexture::level_height(uint32_t level) const {
     return std::max(1u, height_px >> level);
 }
 
-std::vector<uint32_t> colour_texels(const DecodedTexture &texture, uint32_t psm, const ClutColours &clut, uint64_t texa) {
+std::vector<uint32_t> colour_texels(const DecodedTexture &texture, uint32_t psm, const ClutColours &clut, uint64_t texa,
+                                    std::vector<uint32_t> memory) {
+    std::vector<uint32_t> out = std::move(memory);
     if (texture.kind == TexelKind::Index8) {
-        std::vector<uint32_t> out(texture.indices.size());
+        out.resize(texture.indices.size());
         for (size_t i = 0; i < out.size(); i++) {
             out[i] = clut.rgba[texture.indices[i]];
         }
         return out;
     }
-    std::vector<uint32_t> out = texture.rgba;
+    out = texture.rgba;
     bool ct24 = psm == 0x01 || psm == 0x31;
     bool ct16 = psm == 0x02 || psm == 0x0A || psm == 0x32 || psm == 0x3A;
     if (!ct24 && !ct16) {

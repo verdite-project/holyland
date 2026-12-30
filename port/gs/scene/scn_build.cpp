@@ -4491,6 +4491,8 @@ private:
         return port_sign_finer(f, rgba, scale) ? f : 0;
     }
 
+    std::vector<uint32_t> colours_before_; // (the last texture's colours, for their memory)
+
     // A texture as the GPU's sampler reads it: decoded once, the CLUT's colours and TEXA in it, kept by all it was made
     // from (the design's materials: an image kept by its key)
     SampledTexture *sampled_texture(const TextureAnswer &a, const DrawState &s) {
@@ -4515,7 +4517,7 @@ private:
             found->second.used = frame_;
             return &found->second;
         }
-        std::vector<uint32_t> colours = colour_texels(d, psm, clut, texa);
+        std::vector<uint32_t> colours = colour_texels(d, psm, clut, texa, std::move(colours_before_));
         // (the game's fonts, word pictures and buttons: four times as fine, their English letters and buttons drawn
         // again as asked; finer_pictures.h)
         uint32_t finer = 1;
@@ -4588,6 +4590,9 @@ private:
         }
         t.alpha_lo = least;
         t.alpha_hi = most;
+        if (finer == 1) { // (a finer picture's memory, sixteen times a texture's, is not kept)
+            colours_before_ = std::move(colours);
+        }
         return &t;
     }
 
