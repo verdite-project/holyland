@@ -1,6 +1,7 @@
 // The player menu's settings, as data (port/ui/settings_rows.hpp). Each row's get / set does what the settings
 // overlay's control did (port/overlay/overlay.cpp), so settings.json and the command line work as they did.
 #include "settings_rows.hpp"
+#include "text_entry.hpp"
 
 #include "disc_choice.hpp"
 
@@ -16,6 +17,7 @@
 #include <string_view>
 
 extern "C" {
+#include "port/achievements.h"
 #include "port/antialias.h"
 #include "port/automap.h"
 #include "port/cheats.h"
@@ -1717,6 +1719,50 @@ void set_discord(int on) {
 bool discord_available() {
     return port_discord_available() != 0;
 }
+// ---- RetroAchievements: signed out, the name then the password typed into their rows; signed in, Sign Out in the
+// password's place (as many rows either way: the cursor stays where it was)
+constexpr const char *kAchievementsName = "ra_name", *kAchievementsPassword = "ra_password";
+std::string &achievements_name() { // (typed, not signed in with yet)
+    static std::string name;
+    return name;
+}
+bool achievements_available() {
+    return port_achievements_available() != 0;
+}
+bool achievements_signed_out() {
+    return port_achievements_available() && port_achievements_user()[0] == 0;
+}
+bool achievements_signed_in() {
+    return port_achievements_available() && port_achievements_user()[0] != 0;
+}
+bool achievements_name_given() {
+    return !achievements_name().empty();
+}
+void type_achievements_password() {
+    text_entry().begin(kAchievementsPassword, "", TextEntry::Look::hidden, 256, [](const std::string &password) {
+        if (!password.empty()) {
+            port_achievements_sign_in(achievements_name().c_str(), password.c_str());
+        }
+    });
+}
+void type_achievements_name() {
+    text_entry().begin(kAchievementsName, achievements_name(), TextEntry::Look::plain, 64, [](const std::string &name) {
+        achievements_name() = name;
+    });
+}
+void describe_achievements_name(int, char *out, size_t size) {
+    const std::string text = text_entry().typing(kAchievementsName) ? text_entry().shown()
+                             : achievements_signed_in()                 ? port_achievements_user()
+                                                                        : achievements_name();
+    std::snprintf(out, size, "%s", text.c_str());
+}
+void describe_achievements_password(int, char *out, size_t size) {
+    std::snprintf(out, size, "%s", text_entry().typing(kAchievementsPassword) ? text_entry().shown().c_str() : "");
+}
+void achievements_sign_out() {
+    achievements_name() = port_achievements_user(); // (the name's row goes on showing it, the password's comes back)
+    port_achievements_sign_out();
+}
 int get_skip_logos() {
     return port_settings.skip_logos != 0;
 }
@@ -2030,6 +2076,16 @@ const SettingRow general_rows[] = {
     {"Discord Presence",
      "While Discord is running, your profile shows the map you are on, your level, HP, MP and the time played.",
      RowKind::toggle, on_off, {}, get_discord, set_discord, nullptr, nullptr, discord_available},
+    {"RetroAchievements", "", RowKind::heading, {}, {}, nullptr, nullptr, nullptr, nullptr,
+     achievements_available},
+    {"User Name", "Your name on retroachievements.org, to earn its achievements for King's Field IV (Casual mode).",
+     RowKind::action, {}, {}, nullptr, nullptr, type_achievements_name, describe_achievements_name,
+     achievements_available, achievements_signed_out, nullptr, port_achievements_status},
+    {"Password", "Enter signs in. The password is not kept.", RowKind::action, {}, {}, nullptr, nullptr,
+     type_achievements_password, describe_achievements_password, achievements_signed_out, achievements_name_given,
+     nullptr, port_achievements_status},
+    {"Sign Out", "", RowKind::action, {}, {}, nullptr, nullptr, achievements_sign_out,
+     nullptr, achievements_signed_in, nullptr, nullptr, port_achievements_status},
     {"Menu", "", RowKind::heading},
     {"Pause While Open", "The game holds still while this menu is open.", RowKind::toggle, on_off, {}, get_pause,
      set_pause},

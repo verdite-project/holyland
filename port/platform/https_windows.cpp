@@ -27,7 +27,7 @@ std::wstring widen(std::string_view text) {
     return out;
 }
 
-constexpr std::size_t kMaxAnswer = 1 << 20;
+constexpr std::size_t kMaxAnswer = 1 << 20, kMaxExchange = 8 << 20;
 
 struct InternetHandle {
     HINTERNET handle = nullptr;
@@ -37,12 +37,14 @@ struct InternetHandle {
     }
 };
 
-// A GET's request, sent and answered 200
-struct OpenGet {
+// A request sent and answered
+struct OpenRequest {
     InternetHandle session, connection, request;
+    DWORD status = 0;
 };
-std::string open_get(OpenGet &get, std::string_view url, std::string_view user_agent, int timeout_ms,
-                     const wchar_t *headers) {
+// A GET, or a POST of `form` when it is not empty
+std::string open_request(OpenRequest &get, std::string_view url, std::string_view user_agent, int timeout_ms,
+                         const wchar_t *headers, const std::string &form) {
     std::wstring wide_url = widen(url);
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof(parts);
@@ -62,48 +64,74 @@ std::string open_get(OpenGet &get, std::string_view url, std::string_view user_a
     if (get.connection.handle == nullptr)
         return "cannot reach the server (" + std::to_string(GetLastError()) + ")";
     // (redirects are followed: GitHub sends a release's files to its file host)
-    get.request.handle = WinHttpOpenRequest(get.connection.handle, L"GET", path, nullptr, WINHTTP_NO_REFERER,
+    get.request.handle = WinHttpOpenRequest(get.connection.handle, form.empty() ? L"GET" : L"POST", path, nullptr, WINHTTP_NO_REFERER,
                                             WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (get.request.handle == nullptr ||
-        !WinHttpSendRequest(get.request.handle, headers, headers != nullptr ? (DWORD)-1L : 0, WINHTTP_NO_REQUEST_DATA,
-                            0, 0, 0) ||
+        !WinHttpSendRequest(get.request.handle, headers, headers != nullptr ? (DWORD)-1L : 0, form.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char *>(form.data()), (DWORD)form.size(),
+                            (DWORD)form.size(), 0) ||
         !WinHttpReceiveResponse(get.request.handle, nullptr))
         return "no answer (" + std::to_string(GetLastError()) + ")";
-    DWORD status = 0, size = sizeof(status);
+    DWORD size = sizeof(get.status);
     if (!WinHttpQueryHeaders(get.request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                             WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX))
+                             WINHTTP_HEADER_NAME_BY_INDEX, &get.status, &size, WINHTTP_NO_HEADER_INDEX))
         return "no answer";
-    if (status != 200)
-        return "the server answered " + std::to_string(status);
     return {};
+}
+
+// A GET answered 200
+std::string open_get(OpenRequest &get, std::string_view url, std::string_view user_agent, int timeout_ms,
+                     const wchar_t *headers) {
+    std::string why = open_request(get, url, user_agent, timeout_ms, headers, {});
+    if (why.empty() && get.status != 200)
+        why = "the server answered " + std::to_string(get.status);
+    return why;
+}
+
+// The answer's body, at most `most` bytes; nullopt when it is longer or breaks off
+std::optional<std::string> read_body(const OpenRequest &get, std::size_t most,
+                                     const std::function<bool()> &stopped = {}) {
+    std::string answer;
+    for (;;) {
+        if (stopped && stopped())
+            return std::nullopt;
+        char buffer[8192];
+        DWORD got = 0;
+        if (!WinHttpReadData(get.request.handle, buffer, sizeof(buffer), &got))
+            return std::nullopt;
+        if (got == 0)
+            return answer;
+        if (answer.size() + got > most)
+            return std::nullopt;
+        answer.append(buffer, got);
+    }
 }
 
 } // namespace
 
 std::optional<std::string> https_get(std::string_view url, std::string_view user_agent, int timeout_ms,
                                  std::string_view accept) {
-    OpenGet get;
+    OpenRequest get;
     std::wstring accept_line = accept.empty() ? std::wstring() : L"Accept: " + widen(accept);
     if (!open_get(get, url, user_agent, timeout_ms, accept.empty() ? nullptr : accept_line.c_str()).empty())
         return std::nullopt;
-    std::string answer;
-    for (;;) {
-        char buffer[8192];
-        DWORD got = 0;
-        if (!WinHttpReadData(get.request.handle, buffer, sizeof(buffer), &got))
-            return std::nullopt;
-        if (got == 0)
-            break;
-        if (answer.size() + got > kMaxAnswer)
-            return std::nullopt;
-        answer.append(buffer, got);
-    }
-    return answer;
+    return read_body(get, kMaxAnswer);
+}
+
+HttpsAnswer https_exchange(const std::string &url, const std::string &form, const std::string &user_agent,
+                           int timeout_ms, const std::function<bool()> &stopped) {
+    OpenRequest open;
+    if (!open_request(open, url, user_agent, timeout_ms,
+                      form.empty() ? nullptr : L"Content-Type: application/x-www-form-urlencoded", form).empty())
+        return {};
+    std::optional<std::string> body = read_body(open, kMaxExchange, stopped);
+    if (!body)
+        return {};
+    return {(int)open.status, std::move(*body)};
 }
 
 std::string https_download(std::string_view url, const fs::path &to, std::uint64_t max_bytes,
                        std::string_view user_agent, const HttpsProgress &progress) {
-    OpenGet get;
+    OpenRequest get;
     std::string why = open_get(get, url, user_agent, 30000, nullptr);
     if (!why.empty())
         return why;

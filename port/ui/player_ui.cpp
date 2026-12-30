@@ -45,6 +45,7 @@
 #include "ui_assets.hpp"
 #include "ui_frame.hpp"
 #include "ui_render.hpp"
+#include "text_entry.hpp"
 #include "ui_ties.hpp"
 
 #include "../overlay/update_badge.h"
@@ -177,6 +178,7 @@ struct Menu {
     uint64_t pad_next_ms = 0;
     int stick_direction = -1; // the left stick's, as a MenuInput (or -1)
     bool l3 = false, r3 = false;
+    bool text_input = false; // the window was asked for the keyboard's letters (text_input_follows)
     bool was_listening = false; // a binding's slot waited for a key last picture
     Hint hint;
     LogoClicks logo_clicks;
@@ -227,11 +229,25 @@ void use_pad(SDL_JoystickID id) {
     menu.pad_family = ui::pad_family(SDL_GetGamepadTypeForID(id));
 }
 
+// The keyboard's letters asked for while a line is typed (on a Steam Deck its own keyboard comes up), and only then
+void text_input_follows() {
+    const bool wanted = ui::text_entry().active();
+    if (wanted == menu.text_input) {
+        return;
+    }
+    menu.text_input = wanted;
+    if (!(wanted ? SDL_StartTextInput(menu.window) : SDL_StopTextInput(menu.window))) {
+        std::fprintf(stderr, "[ui] text input: %s\n", SDL_GetError());
+    }
+}
+
 void set_open(bool open) {
     if (open == menu.open || !menu.ready || (open && port_mod_page_open() != nullptr)) {
         return; // (a mod's page is open: the menu waits for it to close)
     }
     menu.open = open;
+    ui::text_entry().cancel();
+    text_input_follows(); // (closed, the menu is not drawn, and the letters would go on being asked for)
     menu.hint = {}; // (the menu was found: the hint has done its job for this run)
     menu.hint.found = true;
     // (the game's input and the mouse follow: port_overlay_holds_input)
@@ -620,6 +636,11 @@ std::string prompts_rml() {
         prompt(out, "", menu.model.slot() >= BINDING_PAD_SLOT ? "Press a controller button" : "Press a key or mouse button");
         prompt(out, key_rml("Delete"), "Clear");
         prompt(out, key_rml("F1"), "Cancel");
+        return out;
+    }
+    if (ui::text_entry().active()) {
+        prompt(out, confirm, "Confirm");
+        prompt(out, back, "Cancel");
         return out;
     }
     int row = menu.model.row();
@@ -1026,6 +1047,56 @@ void right_click() {
     press(ui::MenuInput::back);
 }
 
+// An event while a line is typed into a row (text_entry.hpp): true when it was the line's. A click or the wheel ends
+// the line and then does what it does.
+bool text_entry_event(const SDL_Event &event) {
+    ui::TextEntry &entry = ui::text_entry();
+    if (!entry.active()) {
+        return false;
+    }
+    switch (event.type) {
+    case SDL_EVENT_TEXT_INPUT:
+        entry.type(event.text.text);
+        return true;
+    case SDL_EVENT_KEY_DOWN:
+        if (event.key.scancode == SDL_SCANCODE_F1) {
+            return false; // (the menu closes, and the line with it)
+        }
+        if (event.key.scancode == SDL_SCANCODE_ESCAPE) {
+            entry.cancel();
+        } else if (event.key.scancode == SDL_SCANCODE_RETURN || event.key.scancode == SDL_SCANCODE_KP_ENTER) {
+            if (!event.key.repeat) {
+                entry.accept();
+            }
+        } else if (event.key.scancode == SDL_SCANCODE_BACKSPACE) {
+            entry.erase();
+        } else if (event.key.key == SDLK_V && (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI))) {
+            if (char *pasted = SDL_GetClipboardText()) {
+                entry.type(pasted);
+                SDL_free(pasted);
+            }
+        }
+        return true;
+    case SDL_EVENT_KEY_UP:
+    case SDL_EVENT_TEXT_EDITING:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        return true;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        if (pad_input(event.gbutton.button) == int(ui::MenuInput::confirm)) {
+            entry.accept();
+        } else if (pad_input(event.gbutton.button) == int(ui::MenuInput::back)) {
+            entry.cancel();
+        }
+        return true;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_WHEEL:
+        entry.cancel();
+        return false;
+    default:
+        return false;
+    }
+}
+
 // A binding made or cleared while a slot waited (by port/sdk/controls.c, which took the key): saved
 void watch_listening() {
     bool listening = port_controls_listening(nullptr, nullptr) != 0;
@@ -1200,6 +1271,9 @@ extern "C" int port_player_ui_event(const void *sdl_event) {
         }
         SDL_Event copy = event;
         return port_mod_event(HL_EVENT_UI_INPUT, &copy) || is_input(event.type);
+    }
+    if (text_entry_event(event)) {
+        return 1;
     }
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_F1) {
         if (!event.key.repeat && !menu.in_setup) { // (the setup closes from its own pages only)
@@ -1483,6 +1557,7 @@ extern "C" void port_player_ui_draw(int width, int height) {
             pad_repeat();
             play_cue();
             watch_listening();
+            text_input_follows();
             write_page();
         }
     }

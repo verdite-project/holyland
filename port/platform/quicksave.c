@@ -44,6 +44,7 @@
 #include <sys/stat.h>
 #endif
 
+#include "port/achievements.h"
 #include "port/platform.h"
 #include "port/file_replace.h"
 #include "port/automap.h"
@@ -550,6 +551,7 @@ void port_quick_loaded(int ok) {
         set_message(OWN_WORD("cannot load %s: the game's check of its save image failed"), name);
         return;
     }
+    port_achievements_play_jumped();
     port_event("quick load of %s: the game restarts from its save image", name);
     set_message(OWN_WORD("loading %s: map %02X, level %d"), name, expected.map_tag, expected.level);
 }

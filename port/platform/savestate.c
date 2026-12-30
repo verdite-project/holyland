@@ -49,6 +49,7 @@
 #include <sys/stat.h>
 #endif
 
+#include "port/achievements.h"
 #include "port/disc_release.h"
 #include "port/audio.h"
 #include "port/file_replace.h"
@@ -965,6 +966,7 @@ static int load(int slot, const char *file) {
     while (save_at_next < save_at_count && save_at[save_at_next].vblank < port_vblank_count()) {
         save_at_next++;
     }
+    port_achievements_play_jumped();
     port_event("state loaded from %s", name);
     set_message("loaded %s, saved at vblank %llu (SPU2 frame %llu, %.0f ms)", name,
                 (unsigned long long)header.vblank, (unsigned long long)job.spu2_frame,

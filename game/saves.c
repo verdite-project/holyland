@@ -23,6 +23,7 @@
 #include "core/game.h"
 #include "player/player.h"
 #include "save/save_card.h"
+#include "port/achievements.h"
 #include "port/automap.h"
 #include "port/hands.h"
 #include "port/mod_api.h"
@@ -251,6 +252,7 @@ static s32 do_load(void) {
     }
     port_automap_save_file(task.save + 1, 0);
     port_hands_save_file(task.save + 1, 0);
+    port_achievements_play_jumped();
     port_mod_save_file(task.save + 1, 0); /* the mods' plugins: HL_EVENT_SAVE_LOADED */
     save_loaded = 1;
     game_status.bit9 = 1;
