@@ -15,9 +15,12 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "finer_pictures.h"
@@ -31,6 +34,7 @@
 #include "pcr_prim_layout.h"
 #include "pcr_textures.h"
 #include "scn_draw.h"
+#include "scn_fuse.h"
 #include "scn_scene.h"
 #include "scn_texture_budget.h"
 #include "scn_vram_diag.h"
@@ -325,7 +329,9 @@ public:
         counts_.native_batches++;
         const DrawState state = state_of(file, prim);
         size_t draws = scene_.draws.size(), materials = scene_.materials.size();
-        const bool repeated = !(sphere_of_first && fuse_on_) && draw_repeated(state, nb);
+        // (a first pass whose sphere pass comes next is a draw of its own, for the two to be one)
+        const bool apart = nb.sphere_follows && over_on_ && drawer_.fuses_over();
+        const bool repeated = !sphere_of_first && !apart && draw_repeated(state, nb);
         Batch b;
         b.state = state;
         b.native = true;
@@ -350,7 +356,7 @@ public:
                 last_native_ = {true, b.state, store_events_, b.texture, texture_pages(b.state)};
             }
         }
-        if (sphere_of_first && fuse_on_ && fuse_280(b)) {
+        if (sphere_of_first && fuse_280(b)) {
             return;
         }
         if (!repeated) {
@@ -362,13 +368,14 @@ public:
         if (nb.surface != nullptr) {
             mark_surface(nb);
         }
-        if ((fuse_on_ || group_on_) && n280 && !sphere_pass && drawer_.records_on()) {
+        if ((fuse_on_ || over_on_ || group_on_) && n280 && !sphere_pass && drawer_.records_on()) {
             // (a first pass drawn as a draw of its own in the open pass: its sphere pass, next, may be drawn in it)
             counts_.fuse_firsts++;
             if (pass_.open && scene_.draws.size() == draws + 1) {
                 const Draw &d = scene_.draws.back();
                 if (d.native && d.instance == nb.instance && d.first_triangle == nb.first_triangle) {
-                    fuse_ = {true, b.state, nb.instance, nb.triangle_count, nb.alpha_is_one, draws,
+                    follow_fused(b, materials);
+                    fuse_ = {{b.state, nb.alpha_is_one, blend_covers(b)}, true, nb.instance, nb.triangle_count, draws,
                              scene_.steps.size(), pass_.index, scene_.materials.size() == materials + 1};
                 }
             }
@@ -394,31 +401,143 @@ public:
                scene_.steps.size() == f.steps;
     }
 
-    // Why the pair cannot be one draw, or nullptr
-    static const char *not_fusable(const DrawState &a, bool alpha_one, const Batch &sb, const Material &first) {
-        const DrawState &s = sb.state;
+private:
+    // A draw the next may be drawn over, the same triangles: its registers, whether every corner's alpha is 0x80, and
+    // whether nothing behind it shows (blend_covers)
+    struct FirstPass {
+        DrawState state{};
+        bool alpha_one = false, covers = false;
+    };
+    struct Fuse;
+
+public:
+    bool lengthen_pair(const NativeBatch &rest) override {
+        if (!pair_.valid || !pass_.open || pass_.index != pair_.pass || scene_.draws.size() != pair_.draw + 1 ||
+            scene_.steps.size() != pair_.steps) {
+            return false;
+        }
+        Draw &d = scene_.draws.back();
+        const uint32_t triangles = d.triangle_count;
+        NativeBatch nb = rest;
+        nb.instance = d.instance;
+        if (rest.arena.get() != d.arena.get() || rest.triangles.get() != d.triangles.get() || !lengthen(d, nb)) {
+            return false;
+        }
+        counts_.pairs_lengthened += d.triangle_count != triangles ? 1 : 0;
+        return true;
+    }
+
+    // Why a skin (fuse_: Cs As + Cd (1 - As), or by FIX) and its sphere pass sb cannot be one draw over what is behind
+    // them (Material::fuse_over), or nullptr. Batch after batch, a skin then its shine, is what the GS drew; as one
+    // draw each triangle is the skin and its shine at once, in the same order, so that a whole body is one draw. (Apart,
+    // the state changed at every batch and Depth High settled each: an ice golem was 434 draws of 2 to 28 triangles.)
+    const char *not_fusable_over(const Fuse &skin, const Batch &sb, const Material &first) const {
+        const DrawState &a = skin.state, &s = sb.state;
+        if (const char *why = not_drawn_over(a, first)) {
+            return why;
+        }
+        if (bits(s.pabe, 0, 1) || !bits(s.colclamp, 0, 1)) {
+            return "PABE or COLCLAMP";
+        }
+        // (alpha_range's is for corners of 128: MODULATE takes the least down with theirs)
+        const uint32_t corner = sb.nb.corner_alpha;
+        if (corner == 0 || !passes_from(s.test, std::min(alpha_range(sb).lo * corner >> 7, corner))) {
+            return "the sphere's alpha test";
+        }
+        if (!bits(s.prim, 6, 1) || !blends_over_skin(s.alpha)) {
+            return "the sphere's blend";
+        }
+        if (bits(s.test, 16, 3) != 5 || bits(s.zbuf, 32, 1)) { // (ZTE, ZTST 2)
+            return "the Z test";
+        }
+        return not_alike(a, sb, first);
+    }
+
+    // Why a skin (its state, its material) cannot be drawn by the shader that draws it over what is behind it
+    // (Material::fuse_over), with a sphere pass or none, or nullptr
+    static const char *not_drawn_over(const DrawState &a, const Material &m) {
+        const uint32_t by = bits(a.alpha, 4, 2);
+        if (!bits(a.prim, 6, 1) || bits(a.alpha, 0, 2) != 0 || bits(a.alpha, 2, 2) != 1 ||
+            bits(a.alpha, 6, 2) != 1 || by == 1 || m.passes[0].mask != 0xFu) {
+            return "the first pass's blend";
+        }
+        if (bits(a.pabe, 0, 1) || !bits(a.colclamp, 0, 1)) {
+            return "PABE or COLCLAMP";
+        }
+        // its alpha test: where it fails its As is 0, which draws nothing, and a sphere pass writes the Z
+        if (bits(a.test, 0, 1) && bits(a.test, 1, 3) != 1 && !(by == 0 && fails_only_at_zero(a.test))) {
+            return "the first pass's alpha test";
+        }
+        if (bits(a.test, 16, 3) != 5 || bits(a.zbuf, 32, 1)) { // (ZTE, ZTST 2)
+            return "the Z test";
+        }
+        return m.pass_count != 1 || m.dest || m.surface || m.picture_layer ? "the first pass's material" : nullptr;
+    }
+
+    // Whether a draw that writes Z is settled (Material::settle): a decal, Z tested, of a 16-bit Z buffer
+    bool settles(bool ztest, const pcr::PrimPush &push) const {
+        return settle_ && (push.flags & F_DECAL) && ztest && push.zmax == 0xFFFFu;
+    }
+
+    // A skin that hides what is behind it, in a body drawn over what is behind it: Z tested and settled as those that
+    // show it are (is_decal), so that the body stays one run. (Drawn apart, a slave of the mine, 17 of whose parts
+    // are see-through between solid ones, was some 50 runs)
+    void draw_as_decal(Material &m) const {
+        if (exact_z_ && m.ztest) {
+            m.push.flags |= F_DECAL;
+            m.settle = m.passes[0].zwrite && settles(m.ztest, m.push);
+        }
+    }
+
+    // A skin b just drawn, the scene's last draw, right after one of a body drawn over what is behind it
+    // (Material::fuse_over): drawn by the same shader, without a sphere pass, so that the body stays one run where some
+    // of its parts have no shine. (Its material its own: others may share it, or be compared with it)
+    void follow_fused(const Batch &b, size_t materials_before) {
+        const size_t n = scene_.draws.size();
+        if (!over_on_ || !drawer_.fuses_over() || scene_.passes[pass_.index].draw_count < 2 ||
+            scene_.materials.size() != materials_before + 1 || !scene_.materials[scene_.draws[n - 2].material].fuse_over) {
+            return;
+        }
+        Material &m = scene_.materials.back();
+        if (scene_.draws[n - 1].material == materials_before && !not_drawn_over(b.state, m)) {
+            m.fuse_over = true;
+            draw_as_decal(m);
+            counts_.fuse_followed++;
+        }
+    }
+
+    // Why the pair cannot be one draw with the first pass's colour written as it is, or nullptr
+    static const char *not_fusable(const FirstPass &pass, const Batch &sb, const Material &first) {
+        const DrawState &a = pass.state, &s = sb.state;
         // the first's colour written as it is
-        if (bits(a.prim, 6, 1)) {
+        if (bits(a.prim, 6, 1) && !pass.covers) {
             bool source = bits(a.alpha, 0, 2) == 0 && bits(a.alpha, 2, 2) == 1 && bits(a.alpha, 6, 2) == 1 &&
-                          ((bits(a.alpha, 4, 2) == 0 && alpha_one) ||
+                          ((bits(a.alpha, 4, 2) == 0 && pass.alpha_one) ||
                            (bits(a.alpha, 4, 2) == 2 && bits(a.alpha, 32, 8) == 0x80));
             if (!source) {
                 return "the first pass blended";
             }
         }
-        // its alpha test passed everywhere: none, ALWAYS, or its alpha the vertices' 0x80 and passing
-        if (bits(a.test, 0, 1) && bits(a.test, 1, 3) != 1) {
-            bool known = (!bits(a.prim, 4, 1) || !bits(a.tex0, 34, 1)) && alpha_one;
-            if (!known || !alpha_test_passes_one(a.test)) {
-                return "the first pass's alpha test";
-            }
-        }
-        if (first.pass_count != 1 || first.dest || first.surface || first.picture_layer) {
-            return "the first pass's material";
+        // its alpha test passed everywhere: none, ALWAYS, its alpha the vertices' 0x80 and passing, or 0x80 or more at
+        // every pixel, its texture's with it (armour with an alpha it does not use), and all of those passing
+        const bool vertices_alpha = pass.alpha_one && (!bits(a.prim, 4, 1) || !bits(a.tex0, 34, 1));
+        const bool solid = pass.covers && bits(a.prim, 6, 1) && bits(a.alpha, 4, 2) == 0; // (its blend by As covers)
+        if (!passes_from(a.test, 0) && !(vertices_alpha && alpha_test_passes_one(a.test)) &&
+            !(solid && passes_from(a.test, 0x80))) {
+            return "the first pass's alpha test";
         }
         // the sphere's alpha test: none, or the pixel kept where it fails
         if (bits(s.test, 0, 1) && bits(s.test, 1, 3) != 1 && bits(s.test, 12, 2) != 0) {
             return "the sphere's alpha test";
+        }
+        return not_alike(a, sb, first);
+    }
+
+    // Why the two passes do not draw the same pixels of the same buffers by the records, or nullptr
+    static const char *not_alike(const DrawState &a, const Batch &sb, const Material &first) {
+        const DrawState &s = sb.state;
+        if (first.pass_count != 1 || first.dest || first.surface || first.picture_layer) {
+            return "the first pass's material";
         }
         if (bits(a.test, 14, 1) || bits(s.test, 14, 1)) {
             return "DATE";
@@ -445,11 +564,6 @@ public:
         }
         return nullptr;
     }
-
-private:
-    struct Fuse;
-
-public:
 
     // The scenery's draw nb was just made or added to, marked with what it may be drawn before (scn_order.h)
     void mark_surface(const NativeBatch &nb) {
@@ -479,39 +593,85 @@ public:
         if (scene_.draws.size() != first.draw + 2 || scene_.steps.size() != first.steps) {
             return;
         }
-        Draw &skin = scene_.draws[first.draw];
+        counts_.grouped += mark_apart(first.draw, first, sb) ? 1 : 0;
+    }
+
+    // Draw skin_at (pass) and the scene's last (sb's), the same triangles over it, marked to be drawn apart where their
+    // order makes no difference; false: it may, not marked
+    bool mark_apart(size_t skin_at, const FirstPass &pass, const Batch &sb) {
+        const DrawState &state = pass.state;
+        Draw &skin = scene_.draws[skin_at];
         Draw &shine = scene_.draws.back();
         const Material &sm = scene_.materials[skin.material];
-        const bool geequal = bits(first.state.test, 16, 3) == 5 && bits(sb.state.test, 16, 3) == 5; // (ZTE, ZTST 2)
-        const bool writes_z = bits(first.state.zbuf, 32, 1) == 0;
+        const bool geequal = bits(state.test, 16, 3) == 5 && bits(sb.state.test, 16, 3) == 5; // (ZTE, ZTST 2)
+        const bool writes_z = bits(state.zbuf, 32, 1) == 0;
         // (exact Z calls the blended shine a decal: that is only its test's top fine part, kept)
         const bool decal = (sm.push.flags & F_DECAL) != 0;
-        if (!geequal || !writes_z || decal || not_fusable(first.state, first.alpha_one, sb, sm)) {
-            return;
+        if (!geequal || !writes_z || decal || not_fusable(pass, sb, sm)) {
+            return false;
         }
         if (exact_z_) {
             // The shine is its skin's own triangles: where it passes, the depth it would settle to is there already.
             // So it writes none and needs no settling (a material of its own: others may share this one)
             Material quiet = scene_.materials[shine.material];
             quiet.settle = false;
-            for (Material::AlphaPass &pass : quiet.passes) {
-                pass.zwrite = false;
+            for (Material::AlphaPass &quiet_pass : quiet.passes) {
+                quiet_pass.zwrite = false;
             }
             shine.material = uint32_t(scene_.materials.size());
             scene_.materials.push_back(quiet);
         }
         skin.skin_pass = SkinPass::skin;
         shine.skin_pass = SkinPass::shine;
-        counts_.grouped++;
+        return true;
     }
 
-    // The sphere pass sb drawn in its first pass's draw (fuse_), if it can be (not_fusable); false: drawn apart
+    // The GIF's 3D: the menus' figure and items, which the game works out itself (menu_draw.c: PoolPart_Draw), each strip
+    // sent lit and untextured, then again with its texture added over it. As the skins and shines: all the strips, then
+    // all their textures (the Equipment menu's figure was 736 draw calls, a strip or its texture each).
+    // b: the GIF's batch just built, draws_before the scene's draws before it
+    void mark_gif_pair(const Batch &b, size_t draws_before) {
+        const GifUnder under = std::exchange(gif_under_, GifUnder());
+        if (!group_on_ || !pass_.open || scene_.draws.size() != draws_before + 1 || !scene_.draws.back().gif_3d) {
+            return;
+        }
+        const Draw &over = scene_.draws.back();
+        const bool next = under.valid && under.pass == pass_.index && under.steps == scene_.steps.size() &&
+                          under.draw + 1 == draws_before;
+        if (next && same_places(scene_.draws[under.draw], over) &&
+            mark_apart(under.draw, under, b)) {
+            counts_.gif_grouped++;
+            return;
+        }
+        gif_under_ = {{b.state, false, blend_covers(b)}, true, draws_before, scene_.steps.size(), pass_.index};
+    }
+
+    // Two of the GIF's draws of the same triangles: every corner's place and Z
+    bool same_places(const Draw &a, const Draw &b) const {
+        const auto corners = [this](const Draw &d) {
+            return std::span<const Vertex>(scene_.vertices).subspan(d.first_vertex, d.vertex_count);
+        };
+        return std::ranges::equal(corners(a), corners(b), [](const Vertex &x, const Vertex &y) {
+            return x.x == y.x && x.y == y.y && x.z == y.z && x.kicks[3] == y.kicks[3];
+        });
+    }
+
+    // The sphere pass sb drawn in its first pass's draw (fuse_), if it can be (not_fusable, not_fusable_over); false:
+    // drawn apart
     bool fuse_280(const Batch &sb) {
         Draw &d = scene_.draws[fuse_.draw];
-        const Material first = scene_.materials[d.material];
-        if (const char *why = not_fusable(fuse_.state, fuse_.alpha_one, sb, first)) {
+        Material first = scene_.materials[d.material];
+        // (one draw's skin is written without its blend: only where that is its colour as it is)
+        const FirstPass as_it_is = {fuse_.state, fuse_.alpha_one, false};
+        const bool covers = fuse_on_ && !not_fusable(as_it_is, sb, first);
+        const bool over = !covers && over_on_ && drawer_.fuses_over();
+        const char *why = covers ? nullptr : over ? not_fusable_over(fuse_, sb, first) : "not asked for";
+        if (why) {
             fuse_refused_[why]++;
             return false;
+        }
+        if (over) {
+            draw_as_decal(first);
         }
         // the sphere's record: its texture, texture function, fog, alpha test (pcr_common.h's pass mode 1, those that
         // pass) and blend (PCR_F_SHADER_BLEND: blended_over), its FBA
@@ -536,12 +696,16 @@ public:
         sm.state = first.state;
         // the first's material, unblended (its blend the source alone), its alpha test gone (passed everywhere), the
         // sphere's after it
+        // (over what is behind it, fuse_over: its blend and test as they are, the shader's)
         Material fm = first;
-        fm.blend = pcr::BlendChoice();
-        fm.blend.write_rgb = first.blend.write_rgb;
-        fm.push.flags &= ~(F_PREMUL | F_C_FIX | F_ALPHA_FACTOR | F_SHADER_BLEND);
-        fm.passes[0].mode = 0;
-        fm.state.blending = false;
+        fm.fuse_over = over;
+        if (!over) {
+            fm.blend = pcr::BlendChoice();
+            fm.blend.write_rgb = first.blend.write_rgb;
+            fm.push.flags &= ~(F_PREMUL | F_C_FIX | F_ALPHA_FACTOR | F_SHADER_BLEND);
+            fm.passes[0].mode = 0;
+            fm.state.blending = false;
+        }
         fm.state.passes = 2; // (the GPU's time by shader state: the fused draws apart)
         // (the material the first's draw made, used by it alone: let go)
         if (fuse_.material_made && d.material + 1 == scene_.materials.size()) {
@@ -562,6 +726,7 @@ public:
             last_fused_ = {true, d.material, si};
         }
         counts_.fused++;
+        pair_ = {true, fuse_.draw, fuse_.steps, fuse_.pass};
         return true;
     }
 
@@ -1950,6 +2115,7 @@ public:
         }
         Drawer::PictureDraw pd;
         pd.buffers = buffers;
+        pd.camera_move = picture.move;
         pd.stand_ins = &stand_ins_;
         // (the volumetric fog by the picture's camera, at its time)
         std::copy(std::begin(picture.mid), std::end(picture.mid), pd.camera.world_to_view.begin());
@@ -2043,24 +2209,27 @@ public:
             print_census();
         }
         if (group_on_ && !fuse_on_) {
-            fprintf(stderr, "[stats] scene renderer 0x280 grouped: %llu pairs\n", (unsigned long long)counts_.grouped);
+            fprintf(stderr, "[stats] scene renderer 0x280 grouped: %llu pairs; the GIF's 3D: %llu\n",
+                    (unsigned long long)counts_.grouped, (unsigned long long)counts_.gif_grouped);
         }
         if (order_on_) {
             fprintf(stderr,
                     "[stats] scene renderer scenery: %llu batches drawn solid first, %llu kept in place\n",
                     (unsigned long long)counts_.surfaces_ordered, (unsigned long long)counts_.surfaces_kept);
         }
-        if (fuse_on_) {
+        if (counts_.fuse_firsts) {
             std::string why;
             for (const auto &[k, n] : fuse_refused_) {
                 why += "; " + k + " " + std::to_string(n);
             }
             fprintf(stderr,
                     "[stats] scene renderer 0x280 fused: %llu of %llu first passes drawn with their sphere pass (%llu "
-                    "with the pair before's materials); drawn apart%s; drawn without their sphere pass for want of its "
-                    "record %llu\n",
+                    "with the pair before's materials; %llu made longer by the rest of their part), %llu that have none by "
+                    "the same shader; drawn apart%s; "
+                    "drawn without their sphere pass for want of its record %llu\n",
                     (unsigned long long)counts_.fused, (unsigned long long)counts_.fuse_firsts,
-                    (unsigned long long)counts_.fused_same, why.empty() ? ": none" : why.c_str(),
+                    (unsigned long long)counts_.fused_same, (unsigned long long)counts_.pairs_lengthened,
+                    (unsigned long long)counts_.fuse_followed, why.empty() ? ": none" : why.c_str(),
                     (unsigned long long)drawer_.counts().fused_unrecorded);
         }
         if (counts_.fog_draws) {
@@ -2140,9 +2309,11 @@ public:
                 per(d.indirect_draws), (unsigned long long)d.settled_runs, per(d.settled_runs));
         fprintf(stderr,
                 "[stats] scene renderer vertices placed once (0x000, 0x280): %llu jobs (%.1f a scene, %llu draws sharing "
-                "one before them), %llu vertices (%.1f a scene), %llu dispatches\n",
+                "one before them), %llu vertices (%.1f a scene), %llu dispatches; %.1f draws a scene out of the picture, "
+                "left out\n",
                 (unsigned long long)d.place_jobs, per(d.place_jobs), (unsigned long long)d.place_shared,
-                (unsigned long long)d.placed_vertices, per(d.placed_vertices), (unsigned long long)d.place_dispatches);
+                (unsigned long long)d.placed_vertices, per(d.placed_vertices), (unsigned long long)d.place_dispatches,
+                per(d.out_of_view));
         fprintf(stderr,
                 "[stats] scene renderer DATE: %llu shadow draws by the first-draw image (%llu darkened; the image cleared "
                 "%llu times, %u triangles a frame at most), %llu DATE draws by a copy (%llu of them native); "
@@ -2157,7 +2328,7 @@ public:
                 "[stats] scene renderer targets and textures: %llu targets made, %llu come back, %llu grown, %llu filled from uploads, "
                 "%llu uploads written into them (%llu writes from pixels staged before), %llu copies between them, %llu depth aliases cleared; textures %llu "
                 "decoded, %llu sampled (%llu fonts, word pictures and buttons made finer, %llu at the GPU's own level), %llu from targets "
-                "(%llu into a kept image), "
+                "(%llu into a kept image, %llu more as the image held them), "
                 "%llu missing, %llu reused; "
                 "%llu shader blends, %llu read-backs; "
                 "not drawn: %llu shapes, %llu blends, %llu textures on targets, %llu copies, %llu uploads into targets, "
@@ -2171,6 +2342,7 @@ public:
                 (unsigned long long)counts_.finer_pictures, (unsigned long long)counts_.textures_gpu_levels,
                 (unsigned long long)counts_.textures_from_targets,
                 (unsigned long long)counts_.target_copies_reused,
+                (unsigned long long)counts_.target_copies_as_they_are,
                 (unsigned long long)counts_.textures_missing,
                 (unsigned long long)counts_.textures_reused, (unsigned long long)counts_.shader_blends,
                 (unsigned long long)counts_.read_backs, (unsigned long long)counts_.unsupported_shapes,
@@ -2197,11 +2369,12 @@ public:
         TextureStoreCounts t = store_.counts();
         fprintf(stderr,
                 "[stats] scene renderer texture store: %llu uploads (%llu bytes; %llu known, %llu of them made again), "
-                "%llu resolves (%llu kept answers), %llu decodes (%llu copied as sent), %llu CLUT loads\n",
+                "%llu resolves (%llu kept answers), %llu decodes (%llu copied as sent, %llu from the blocks sent), %llu CLUT loads\n",
                 (unsigned long long)t.uploads, (unsigned long long)t.upload_bytes, (unsigned long long)t.uploads_known,
                 (unsigned long long)t.uploads_known_again, (unsigned long long)t.resolves,
                 (unsigned long long)t.resolves_kept, (unsigned long long)t.decodes,
-                (unsigned long long)t.decodes_copied, (unsigned long long)t.clut_loads);
+                (unsigned long long)t.decodes_copied, (unsigned long long)t.decodes_from_blocks,
+                (unsigned long long)t.clut_loads);
     }
 
 private:
@@ -2222,7 +2395,9 @@ private:
         end_shadow_run();
         pass_.open = false;
         fuse_.valid = false;
+        pair_.valid = false;
         last_fused_.valid = false;
+        gif_under_.valid = false;
         if (scene_.empty()) {
             return;
         }
@@ -2285,6 +2460,7 @@ private:
             scene_.clear();
         }
         clut_at_ = no_clut;
+        forget_copies([](const TargetCopy &) { return true; }); // (a scene is drawn again on its own: a picture between)
     }
 
     // (developers', KF4_SCN_SCENE_LOG=FILE) A line a scene closed: its wall time (port_wall_seconds, as the budget's log,
@@ -2329,9 +2505,10 @@ private:
         for (const Step &st : scene_.steps) {
             if (st.kind == Step::Kind::op) {
                 const Op &o = scene_.ops[st.index];
-                fprintf(stderr, "[scn dump]   op %-5s work %2d dst %p %ux%u extent %ux%u%s\n", ops[int(o.kind)],
+                fprintf(stderr, "[scn dump]   op %-5s work %2d dst %p %ux%u extent %ux%u src %p at %d,%d%s\n", ops[int(o.kind)],
                         int(o.work), (const void *)o.dst.get(), o.dst ? o.dst->get_width() : 0,
-                        o.dst ? o.dst->get_height() : 0, o.extent.width, o.extent.height, o.depth ? " depth" : "");
+                        o.dst ? o.dst->get_height() : 0, o.extent.width, o.extent.height, (const void *)o.src.get(),
+                        o.src_at.x, o.src_at.y, o.depth ? " depth" : "");
                 continue;
             }
             const Pass &ps = scene_.passes[st.index];
@@ -2361,6 +2538,7 @@ private:
             for (uint32_t i = 0; i < ps.draw_count; i++) {
                 const Draw &d = scene_.draws[ps.first_draw + i];
                 if (d.native) {
+                    dump_native(ps.first_draw + i);
                     continue;
                 }
                 if (d.clear) {
@@ -2399,6 +2577,20 @@ private:
                         m.push.flags, m.push.alpha, text);
             }
         }
+    }
+    void dump_native(uint32_t index) const {
+        const Draw &d = scene_.draws[index];
+        const Material &m = scene_.materials[d.material];
+        char text[200];
+        shader_state_text(shader_state_key(m.state), text, sizeof(text));
+        fprintf(stderr,
+                "[scn dump]     #%u native material %u instance %x triangles %u+%u vertices %u+%u%s%s%s mask %x%s "
+                "flags %x alpha %x: %s\n",
+                index, d.material, d.instance, d.first_triangle, d.triangle_count, d.native_first_vertex,
+                d.native_vertex_count, m.settle ? " settled" : "",
+                d.skin_pass == SkinPass::skin ? " skin" : d.skin_pass == SkinPass::shine ? " shine" : "",
+                m.passes[0].zwrite ? " z" : "", m.passes[0].mask, m.pass_count > 1 ? "+" : "", m.push.flags,
+                m.push.alpha, text);
     }
     const bool dump_draws_ = getenv("KF4_SCN_DUMP_DRAWS") && strcmp(getenv("KF4_SCN_DUMP_DRAWS"), "0") != 0;
     const uint64_t dump_at_ = getenv("KF4_SCN_DUMP_AT") ? strtoull(getenv("KF4_SCN_DUMP_AT"), nullptr, 0) : 0;
@@ -2499,6 +2691,9 @@ private:
         if (last_native_.valid && last_native_.texture.src == SRC_SURFACE && op.dst) {
             // (a target written outside the passes, or the copy's kept image written again: no longer known the same)
             last_native_.valid = false;
+        }
+        if (op.dst) {
+            forget_copies([&op](const TargetCopy &c) { return c.image.get() == op.dst.get() || c.from == op.dst.get(); });
         }
         scene_.steps.push_back({Step::Kind::op, uint32_t(scene_.ops.size())});
         scene_.ops.push_back(std::move(op));
@@ -2846,7 +3041,7 @@ private:
         for (Layer &l : taken) {
             Material m = l.m;
             if (l.self_read) {
-                BoundTexture t = target_texture(l.state.tex0, l.cols, l.rows);
+                BoundTexture t = target_texture(l.state.tex0, l.cols, l.rows, texels_inside(l));
                 if (!t.ok) {
                     continue;
                 }
@@ -2866,6 +3061,16 @@ private:
             add_draw(std::move(d));
             counts_.layers_drawn++;
         }
+    }
+
+    // The texels a layer that reads the frame at its own pixels may read, from the frame's first: none past its rectangle
+    // (reads_inside). Its texture is a power of two, 512 lines for the frame's 448: the 64 more are the other buffer's,
+    // and copied, they had the frame before drawn with its brightness first
+    VkExtent2D texels_inside(const Layer &l) const {
+        const uint32_t right = uint32_t(l.rect.offset.x) + l.rect.extent.width;
+        const uint32_t bottom = uint32_t(l.rect.offset.y) + l.rect.extent.height;
+        return {(right + scale_[0] - 1) / scale_[0] - uint32_t(l.place[0]),
+                (bottom + scale_[1] - 1) / scale_[1] - uint32_t(l.place[1])};
     }
 
     // A GIF batch that is a layer (Layer above): the frame read at its own pixels (reads_own_frame's, every texel it
@@ -4214,6 +4419,7 @@ private:
         first_image_.reset();
         first_generation_ = first_generations;
         last_native_ = {};
+        forget_copies([](const TargetCopy &) { return true; });
     }
 
     // ---- Textures (pcr_canvas.cpp's) ----
@@ -4412,6 +4618,8 @@ private:
         return port_sign_finer(f, rgba, scale) ? f : 0;
     }
 
+    std::vector<uint32_t> colours_before_; // (the last texture's colours, for their memory)
+
     // A texture as the GPU's sampler reads it: decoded once, the CLUT's colours and TEXA in it, kept by all it was made
     // from (the design's materials: an image kept by its key)
     SampledTexture *sampled_texture(const TextureAnswer &a, const DrawState &s) {
@@ -4436,7 +4644,7 @@ private:
             found->second.used = frame_;
             return &found->second;
         }
-        std::vector<uint32_t> colours = colour_texels(d, psm, clut, texa);
+        std::vector<uint32_t> colours = colour_texels(d, psm, clut, texa, std::move(colours_before_));
         // (the game's fonts, word pictures and buttons: four times as fine, their English letters and buttons drawn
         // again as asked; finer_pictures.h)
         uint32_t finer = 1;
@@ -4502,11 +4710,15 @@ private:
         t.finer_asked = asked;
         t.sign = sign;
         t.used = frame_;
-        t.alpha_lo = 255;
-        t.alpha_hi = 0;
+        uint8_t least = 255, most = 0;
         for (uint32_t c : colours) {
-            t.alpha_lo = std::min(t.alpha_lo, uint8_t(c >> 24));
-            t.alpha_hi = std::max(t.alpha_hi, uint8_t(c >> 24));
+            least = std::min(least, uint8_t(c >> 24));
+            most = std::max(most, uint8_t(c >> 24));
+        }
+        t.alpha_lo = least;
+        t.alpha_hi = most;
+        if (finer == 1) { // (a finer picture's memory, sixteen times a texture's, is not kept)
+            colours_before_ = std::move(colours);
         }
         return &t;
     }
@@ -4629,8 +4841,11 @@ private:
         b.sampling |= tex1_surface_sampler;
     }
 
-    // A texture where a target was drawn: the target's part copied (an op), as the canvas's surface_texture
-    BoundTexture target_texture(uint64_t tex0, uint32_t cols, uint32_t rows) {
+    static constexpr VkExtent2D ALL_TEXELS = {UINT32_MAX, UINT32_MAX};
+
+    // A texture where a target was drawn: the target's part copied (an op), as the canvas's surface_texture. Of its
+    // texels, those in `read` from its first: the others are not read, and hold anything
+    BoundTexture target_texture(uint64_t tex0, uint32_t cols, uint32_t rows, VkExtent2D read = ALL_TEXELS) {
         BoundTexture b;
         uint32_t tbp = bits(tex0, 0, 14), tbw = bits(tex0, 14, 6), psm = bits(tex0, 20, 6);
         Target *from = nullptr;
@@ -4645,8 +4860,8 @@ private:
             counts_.unsupported_texture_on_target++;
             return b;
         }
-        uint32_t w = std::min(cols, from->width() - std::min(ox, from->width()));
-        uint32_t h = std::min(rows, from->height - std::min(oy, from->height));
+        const uint32_t w = std::min({cols, read.width, from->width() - std::min(ox, from->width())});
+        const uint32_t h = std::min({rows, read.height, from->height - std::min(oy, from->height)});
         if (w == 0 || h == 0) {
             counts_.unsupported_texture_on_target++;
             return b;
@@ -4656,9 +4871,23 @@ private:
         // full barrier around each op, so a copy into it comes after every draw that read what it held before. It is
         // cleared only where what was copied into it before reaches past this copy (as pcr_copy_pool.h's).
         uint32_t pw = w * scale_[0], ph = h * scale_[1];
-        uint64_t key = uint64_t(cols * scale_[0]) | uint64_t(rows * scale_[1]) << 16 |
-                       uint64_t(from->image->get_format()) << 32;
-        TargetCopy &kept = target_copies_[key];
+        // (a small one an image for each place in the GS's memory: the lava's layers are read in turn. All the maps
+        // together have six such places, so none is let go)
+        const uint32_t place = cols * rows <= 256 * 256 ? tbp + 1 : 0;
+        TargetCopy &kept = target_copies_[{cols * scale_[0], rows * scale_[1], uint32_t(from->image->get_format()), place}];
+        const VkRect2D region = {{int32_t(ox * scale_[0]), int32_t(oy * scale_[1])}, {pw, ph}};
+        const auto bound = [&b, &kept, cols, rows] {
+            b.image = kept.image;
+            b.src = SRC_SURFACE;
+            b.cols = cols;
+            b.rows = rows;
+            b.ok = true;
+            return b;
+        };
+        if (kept.from == from->image.get() && same_rect(kept.region, region)) {
+            counts_.target_copies_as_they_are++;
+            return bound();
+        }
         bool clear_first = false;
         if (!kept.image) {
             ImageCreateInfo info =
@@ -4669,7 +4898,6 @@ private:
             info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
             kept.image = device_.create_image(info, nullptr);
             if (!kept.image) {
-                target_copies_.erase(key);
                 return b;
             }
             kept.image_bytes = vram_diag::approx_bytes(info.width, info.height, info.levels, 4);
@@ -4689,8 +4917,7 @@ private:
             clear.work = GpuWork::texture_copy;
             add_op(std::move(clear));
         }
-        const VkRect2D region = {{int32_t(ox * scale_[0]), int32_t(oy * scale_[1])}, {pw, ph}};
-        if (const Layer *kept = history_for(*from, region)) {
+        if (const Layer *layer = history_for(*from, region)) {
             // (a frame whose brightness is kept: the target's pixels, its clears held back drawn but not the layer,
             // and where the layer is, the history's)
             touch(from->image, false, region, false);
@@ -4702,16 +4929,16 @@ private:
             op.extent = {pw, ph, 1};
             op.work = GpuWork::texture_copy;
             push_op(std::move(op));
-            int32_t x0 = std::max(kept->rect.offset.x, region.offset.x);
-            int32_t y0 = std::max(kept->rect.offset.y, region.offset.y);
-            int32_t x1 = std::min(kept->rect.offset.x + int32_t(kept->rect.extent.width), region.offset.x + int32_t(pw));
-            int32_t y1 = std::min(kept->rect.offset.y + int32_t(kept->rect.extent.height), region.offset.y + int32_t(ph));
+            int32_t x0 = std::max(layer->rect.offset.x, region.offset.x);
+            int32_t y0 = std::max(layer->rect.offset.y, region.offset.y);
+            int32_t x1 = std::min(layer->rect.offset.x + int32_t(layer->rect.extent.width), region.offset.x + int32_t(pw));
+            int32_t y1 = std::min(layer->rect.offset.y + int32_t(layer->rect.extent.height), region.offset.y + int32_t(ph));
             Op from_history;
             from_history.kind = Op::Kind::copy;
             from_history.dst = copy;
             from_history.src = history_.image;
             from_history.dst_at = {x0 - region.offset.x, y0 - region.offset.y, 0};
-            from_history.src_at = {x0 - kept->rect.offset.x, y0 - kept->rect.offset.y, 0};
+            from_history.src_at = {x0 - layer->rect.offset.x, y0 - layer->rect.offset.y, 0};
             from_history.extent = {uint32_t(x1 - x0), uint32_t(y1 - y0), 1};
             from_history.work = GpuWork::texture_copy;
             push_op(std::move(from_history));
@@ -4719,22 +4946,40 @@ private:
         } else {
             op_copy(copy, {0, 0, 0}, from->image, {region.offset.x, region.offset.y, 0}, {pw, ph, 1}, false,
                     GpuWork::texture_copy);
+            kept.from = from->image.get();
+            kept.region = region;
+            kept.pages = pages_of({tbp, std::max(1u, tbw), psm, 0, 0, cols, rows});
         }
-        b.image = copy;
-        b.src = SRC_SURFACE;
-        b.cols = cols;
-        b.rows = rows;
-        b.ok = true;
         counts_.textures_from_targets++;
-        return b;
+        return bound();
     }
 
     struct TargetCopy {
         ImageHandle image;
         uint32_t w = 0, h = 0; // (pixels: what copies wrote into it since it was cleared)
         uint64_t image_bytes = 0;
+        // What it holds, until the scene ends or something is drawn or written there: the target it was copied from
+        // (nullptr: not known), the part, and the GS's pages of it. The next texture there is this one, with no copy:
+        // each ends the pass, and the cavern of lava's scene had seven, five of what the image held already
+        const Image *from = nullptr;
+        VkRect2D region = {};
+        std::bitset<512> pages;
     };
-    std::unordered_map<uint64_t, TargetCopy> target_copies_;
+    std::map<std::array<uint32_t, 4>, TargetCopy> target_copies_; // (by width, height, format, place)
+
+    static bool same_rect(const VkRect2D &a, const VkRect2D &b) {
+        return a.offset.x == b.offset.x && a.offset.y == b.offset.y && a.extent.width == b.extent.width &&
+               a.extent.height == b.extent.height;
+    }
+
+    // The copies of which written(copy) no longer known to hold what they were copied from
+    template <class Written> void forget_copies(Written &&written) {
+        for (auto &[place, copy] : target_copies_) {
+            if (copy.from != nullptr && written(copy)) {
+                copy.from = nullptr;
+            }
+        }
+    }
 
     void texture_added(vram_diag::Site site, uint64_t bytes) {
         vram_diag::created(site, bytes);
@@ -4931,7 +5176,9 @@ private:
         }
         batch_open_ = false;
         if (!batch_.vertices.empty()) {
+            const size_t draws = scene_.draws.size();
             build_draw(batch_);
+            mark_gif_pair(batch_, draws);
         }
         batch_ = Batch();
     }
@@ -5398,6 +5645,7 @@ private:
                               uint32_t(x1 - x0 + 1), uint32_t(y1 - y0 + 1)};
                 pages |= store_.drawn(z);
             }
+            forget_copies([&pages](const TargetCopy &c) { return (pages & c.pages).any(); });
             // (the last native batch's texture kept only while nothing is drawn over its pages)
             if (last_native_.valid && (pages & last_native_.pages).any()) {
                 last_native_.valid = false;
@@ -5540,6 +5788,7 @@ private:
         d.picture_instance = nb.picture_instance;
         d.kind = nb.kind;
         memcpy(d.id, nb.id, sizeof(d.id));
+        d.bounds = nb.bounds;
     }
 
     // The last draw made longer by a batch of its material whose triangles go on from its own in the same record (and
@@ -5774,7 +6023,7 @@ private:
                                  : VK_COMPARE_OP_GREATER;
         m.blend = blend;
         // (settled where the Z buffer is 16-bit: every 3D draw's; Drawer::settle_run's viewport is its)
-        m.settle = settle_ && (flags & F_DECAL) && m.ztest && z_written && push.zmax == 0xFFFFu;
+        m.settle = z_written && settles(m.ztest, push);
         // (the effects: many over one another, and in no plane with what they are tested against)
         m.corner_depth = corner_depth_on_ && exact_z_ && m.ztest && !z_written && !shadow && m.program == Program::nd700;
         {
@@ -5894,7 +6143,8 @@ private:
         // A native batch with the last draw's material, in its pass: that material again (the drawer sets nothing new
         // for it), and where its triangles go on from the last's in the same record, the last draw made longer (as the
         // canvas's batch of runs: pcr_canvas.cpp's native_batch). The shadows' numbers go on as their triangles do.
-        Draw *last = b.native ? joinable_draw(*colour, depth, shadow, d) : nullptr;
+        const bool joins = b.native && !(b.nb.sphere_follows && over_on_ && drawer_.fuses_over());
+        Draw *last = joins ? joinable_draw(*colour, depth, shadow, d) : nullptr;
         if (last && same_material(scene_.materials[last->material], m)) {
             d.material = last->material;
             const Material &mm = scene_.materials[d.material];
@@ -5982,7 +6232,8 @@ private:
         if (a.program != b.program || a.pass_count != b.pass_count || a.ztest != b.ztest || a.zcompare != b.zcompare ||
             a.texels.get() != b.texels.get() || a.surface.get() != b.surface.get() ||
             a.sampled.get() != b.sampled.get() || a.dest.get() != b.dest.get() || a.sampler != b.sampler ||
-            a.clut != b.clut || a.fuse != b.fuse || memcmp(&a.push, &b.push, sizeof(a.push)) != 0 ||
+            a.clut != b.clut || a.fuse != b.fuse || a.fuse_over != b.fuse_over || a.settle != b.settle ||
+            memcmp(&a.push, &b.push, sizeof(a.push)) != 0 ||
             memcmp(a.constants, b.constants, sizeof(a.constants)) != 0) {
             return false;
         }
@@ -6263,6 +6514,9 @@ private:
     // (slice 3d) program 0x280's two passes as one draw where they can be (fuse_280): off by default until the owner has
     // judged its pictures (scene-renderer-design.md, decision 2); needs the scene's records
     const bool fuse_on_ = getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") != 0;
+    // A skin that shows what is behind it drawn with its shine in it (not_fusable_over); developers' KF4_SCN_FUSE_OVER=0:
+    // each batch's two passes apart, as sent
+    const bool over_on_ = !getenv("KF4_SCN_FUSE_OVER") || strcmp(getenv("KF4_SCN_FUSE_OVER"), "0") != 0;
     // Program 0x280's skins drawn together, then its shines (scn_group.h); developers' KF4_SCN_GROUP_280=0: as sent
     const bool group_on_ = !getenv("KF4_SCN_GROUP_280") || strcmp(getenv("KF4_SCN_GROUP_280"), "0") != 0;
     // (exact Z) The effects tested by their corners' depth (Material::corner_depth); developers' KF4_SCN_CORNER_DEPTH=0: by
@@ -6273,17 +6527,26 @@ private:
     // KF4_SCN_ORDER=0: as sent
     bool order_on_ = !getenv("KF4_SCN_ORDER") || strcmp(getenv("KF4_SCN_ORDER"), "0") != 0;
     BlendedSurfaces blended_;
+    // The GIF's 3D draw last built, which the next may be drawn over (mark_gif_pair)
+    struct GifUnder : FirstPass {
+        bool valid = false;
+        size_t draw = 0, steps = 0, pass = 0;
+    } gif_under_;
     // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
     // whether that made a material), the scene's steps and the pass then
-    struct Fuse {
+    struct Fuse : FirstPass {
         bool valid = false;
-        DrawState state{};
         uint32_t instance = 0, count = 0;
-        bool alpha_one = false;
         size_t draw = 0, steps = 0;
         uint32_t pass = 0;
         bool material_made = false;
     } fuse_;
+    // (lengthen_pair) the last pair drawn as one: its draw, and the scene's steps and the pass then
+    struct Pair {
+        bool valid = false;
+        size_t draw = 0, steps = 0;
+        uint32_t pass = 0;
+    } pair_;
     struct LastFused {
         bool valid = false;
         uint32_t fused = 0, sphere = 0;
@@ -6307,7 +6570,7 @@ private:
         uint64_t scenes = 0, bound_pictures = 0, frames_kept = 0, frames_not_kept = 0, pictures_between = 0,
                  pictures_not_drawn = 0, scanouts_unchanged = 0, aheads = 0, ahead_refused = 0, ahead_unshown = 0, pictures_shown = 0, pictures_unshown = 0, pictures_without_layers = 0, stand_ins_made = 0, stand_in_copies = 0, primitives = 0, native_batches = 0, load_clears = 0;
         uint64_t native_repeated = 0; // (of native_joined and native_same_material: draw_repeated's)
-        uint64_t native_joined = 0, native_same_material = 0, target_copies_reused = 0;
+        uint64_t native_joined = 0, native_same_material = 0, target_copies_reused = 0, target_copies_as_they_are = 0;
         uint32_t shadow_triangles_most = 0; // (a frame's)
         uint64_t date_copies = 0, date_copies_native = 0, first_cleared = 0, alpha_resets = 0, alpha_read_frames = 0,
                  alpha_checked_frames = 0;
@@ -6319,7 +6582,10 @@ private:
         uint64_t textures_gpu_levels = 0; // (of textures_sampled: read at the GPU's own level, gpu_levels_for)
         uint64_t shader_blends = 0, read_backs = 0;
         uint64_t surfaces_ordered = 0, surfaces_kept = 0; // (the scenery's batches, and those kept in place: scn_order.h)
+        uint64_t pairs_lengthened = 0; // (lengthen_pair)
+        uint64_t fuse_followed = 0; // (follow_fused)
         uint64_t grouped = 0; // (0x280 pairs marked to be drawn apart: scn_group.h)
+        uint64_t gif_grouped = 0; // (... and the GIF's: mark_gif_pair)
         uint64_t fuse_firsts = 0, fused = 0, fused_same = 0; // (slice 3d: first passes, pairs drawn as one, of them the
                                                              // pair before's materials again)
         // (slice 2) clears held back, then drawn as load ops, in a pass or alone, or dead; layers kept, drawn into the

@@ -4,7 +4,8 @@
 // vertex colour times a texture (a white pixel for draws without one), blended premultiplied over the picture.
 // Each texture is a device image with its own descriptor set; a texture RmlUi lets go of is freed once every frame
 // in flight that could draw it has finished (FRAMES prepares later). Each frame slot has its own host-visible vertex
-// and index buffers, grown as needed, and its own staging buffers, freed when the slot comes round again.
+// and index buffers, grown as needed and written when the kept picture (kept_menu.hpp) is another, and its own staging
+// buffers, freed when the slot comes round again.
 #include "present_vk_ui.hpp"
 
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "../ui/shaders/ui_spirv.h"
+#include "kept_menu.hpp"
 
 namespace {
 
@@ -83,6 +85,7 @@ struct Texture {
 struct Slot {
     Buffer vertices;
     Buffer indices;
+    uint64_t holds = 0; // the kept picture (KeptMenu::number) they have; 0: none
     std::vector<Buffer> staging; // this slot's uploads, freed when it comes round again
 };
 
@@ -107,6 +110,7 @@ struct Drawer {
     std::unordered_map<ui::TextureId, Texture> textures;
     std::vector<Release> releases;
     uint64_t prepared = 0;
+    KeptMenu kept;
     Slot slots[MAX_SLOTS];
 };
 Drawer d;
@@ -450,10 +454,21 @@ void ui_vk_close() {
     d = Drawer();
 }
 
-void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ui::Frame &frame) {
-    if (!d.up || slot_index >= d.frames) {
+void ui_vk_keep(const ui::Frame *frame) {
+    if (d.up) {
+        d.kept.keep(frame);
+    }
+}
+
+bool ui_vk_kept() {
+    return d.up && d.kept.frame() != nullptr;
+}
+
+void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index) {
+    if (!ui_vk_kept() || slot_index >= d.frames) {
         return;
     }
+    const ui::Frame &frame = *d.kept.frame();
     Slot &slot = d.slots[slot_index];
     for (Buffer &b : slot.staging) { // (this slot's last frame has finished)
         free_buffer(b);
@@ -479,7 +494,7 @@ void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ui::Frame &fr
         const uint8_t white[4] = {255, 255, 255, 255};
         d.white_uploaded = upload(cmd, slot, d.white, 1, 1, white);
     }
-    for (const ui::TextureUpload &u : frame.uploads) {
+    for (const ui::TextureUpload &u : d.kept.take_uploads()) {
         Texture t;
         if (u.width <= 0 || u.height <= 0 || u.rgba.size() != size_t(u.width) * size_t(u.height) * 4 ||
             !make_texture(uint32_t(u.width), uint32_t(u.height), t)) {
@@ -492,10 +507,14 @@ void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ui::Frame &fr
         }
         d.textures[u.id] = t;
     }
-    for (ui::TextureId id : frame.releases) {
+    for (ui::TextureId id : d.kept.take_releases()) {
         d.releases.push_back({id, d.prepared + d.frames});
     }
 
+    if (slot.holds == d.kept.number()) {
+        return;
+    }
+    slot.holds = 0;
     VkDeviceSize vertex_bytes = frame.vertices.size() * sizeof(ui::Vertex);
     VkDeviceSize index_bytes = frame.indices.size() * sizeof(uint32_t);
     if (vertex_bytes == 0 || index_bytes == 0 ||
@@ -505,15 +524,16 @@ void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ui::Frame &fr
     }
     std::memcpy(slot.vertices.map, frame.vertices.data(), size_t(vertex_bytes));
     std::memcpy(slot.indices.map, frame.indices.data(), size_t(index_bytes));
+    slot.holds = d.kept.number();
 }
 
-void ui_vk_draw(VkCommandBuffer cmd, uint32_t slot_index, const ui::Frame &frame, uint32_t width, uint32_t height) {
-    if (!d.up || slot_index >= d.frames || width == 0 || height == 0 || frame.draws.empty()) {
+void ui_vk_draw(VkCommandBuffer cmd, uint32_t slot_index, uint32_t width, uint32_t height) {
+    if (!ui_vk_kept() || slot_index >= d.frames || width == 0 || height == 0) {
         return;
     }
+    const ui::Frame &frame = *d.kept.frame();
     Slot &slot = d.slots[slot_index];
-    if (slot.vertices.size < frame.vertices.size() * sizeof(ui::Vertex) ||
-        slot.indices.size < frame.indices.size() * sizeof(uint32_t) || !d.white_uploaded) {
+    if (slot.holds != d.kept.number() || !d.white_uploaded) {
         return; // (prepare could not make its buffers)
     }
     d.vk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.pipeline);

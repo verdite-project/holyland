@@ -234,7 +234,9 @@ private:
         uint64_t offset = file.reg[gs_reg::xyoffset_1 + ((front.prim_in_effect() >> 9) & 1)];
         k.info[1] = int32_t(offset & 0xFFFF);
         k.info[2] = int32_t((offset >> 32) & 0xFFFF);
-        uint32_t record = put_moved(records_, k, parts_.draw(d, cam, walk_));
+        const PartMove move = parts_.draw(d, cam, walk_);
+        uint32_t record = put_moved(records_, k, move);
+        const ViewBounds bounds = shadow ? ViewBounds() : ViewBounds(fetched_bounds(RD_VF_PACKED16), k, move);
         for (const auto &mesh : fetched_) {
             if (mesh->format != (shadow ? RD_VF_SILHOUETTE : RD_VF_PACKED16)) {
                 counts_.unsupported++;
@@ -271,6 +273,7 @@ private:
                 // (program 0x000 leaves the mesh's colours' alpha in RGBAQ as it is: vu1_000_maths.h's lit_colour, the
                 // lights' w 1)
                 nb.alpha_is_one = part.alpha_is_one;
+                nb.bounds = bounds;
                 name_picture(nb);
                 if ((d.kind == RD_KIND_MAP_RECORD || d.kind == RD_KIND_MAP_OBJECT) && !shadow) {
                     surface.shape = shapes_.of(*mesh, part);
@@ -687,7 +690,19 @@ private:
     // Where a mesh is in the arena: its first vertex's number, and its parts' first triangle's in the triangles' buffer
     struct Placed {
         uint32_t vertex, triangle;
+        MeshBounds bounds;
     };
+
+    // The boxes round the vertices of the meshes of a draw (fetched_)
+    MeshBounds fetched_bounds(uint32_t format) {
+        MeshBounds all;
+        for (const auto &mesh : fetched_) {
+            if (mesh->format == format) {
+                all.take(place(*mesh).bounds);
+            }
+        }
+        return all;
+    }
 
     // A draw of program 0x280 (the skinned models): its parts, each with its sphere-mapped shine over it where it has
     // one. What of them is in view is the GPU's to tell (pcr_nd280.vert).
@@ -703,11 +718,15 @@ private:
         }
         NativeBatch nb;
         nb.program = NativeProgram::vu1_280;
-        nb.instance = put_moved(records_280_, k, parts_.draw(d, cam, walk_));
+        const PartMove move = parts_.draw(d, cam, walk_);
+        nb.instance = put_moved(records_280_, k, move);
+        nb.bounds = ViewBounds(fetched_bounds(RD_VF_FLOAT_SKIN), k, move);
         nb.records = records_280_.buffer;
         // (the first pass: every corner's alpha the colour's scale and bias's, min(w * 0 + 128, 255), when they are 0
         // and 128; the sphere pass's alpha is vertex 1's of the same, the same 0x80)
         nb.alpha_is_one = k.scale[3] == 0.0f && k.bias[3] == 128.0f;
+        const bool one_alpha = k.scale[3] == 0.0f && k.bias[3] >= 1.0f && k.bias[3] <= 128.0f;
+        nb.corner_alpha = one_alpha ? uint8_t(k.bias[3]) : 0;
         for (const auto &mesh : fetched_) {
             if (mesh->format != RD_VF_FLOAT_SKIN) {
                 counts_.unsupported++;
@@ -737,11 +756,25 @@ private:
             return;
         }
         uint32_t first_triangle = part.first_triangle;
+        const uint32_t triangle_end = part.first_triangle + part.triangle_count;
         for (uint32_t i = 0; i < part.batch_count; i++) {
             const RdBatch &one = mesh.batches[part.first_batch + i];
             const uint32_t triangles = uint32_t(one.triangles.size() / 3);
             draw_run_280(one, one.first, one.count, first_triangle, triangles, at, of_draw, front, canvas);
             first_triangle += triangles;
+            if (triangles == 0 || first_triangle == triangle_end) {
+                continue;
+            }
+            // (the part's other batches write the registers these two passes left: nothing of them is skipped)
+            NativeBatch rest = of_draw;
+            rest.first_triangle = at.triangle + first_triangle;
+            rest.triangle_count = triangle_end - first_triangle;
+            rest.first_vertex = at.vertex + 2 * (one.first + one.count);
+            rest.vertex_count = part.first + part.count - (one.first + one.count);
+            if (canvas.lengthen_pair(rest)) {
+                counts_.triangles += 2 * rest.triangle_count;
+                return;
+            }
         }
     }
 
@@ -760,6 +793,7 @@ private:
             nb.triangle_count = triangle_count;
             nb.first_vertex = at.vertex + 2 * first;
             nb.vertex_count = count;
+            nb.sphere_follows = pass == 0 && b.sphere;
             nb.instance |= ((prim >> 9) & 1) << 28 | pass << 29 | ((prim >> 3) & 1) << 30;
             name_picture(nb);
             canvas.native_batch(front.registers(), prim, nb);
@@ -873,6 +907,17 @@ private:
     }
 
     // The mesh's place (put there the first time it is drawn into this arena, its parts' triangles with it)
+    static MeshBounds bounds_of(const RdMeshData &m) {
+        switch (m.format) {
+        case RD_VF_PACKED16:
+            return packed_mesh_bounds(m.vertices);
+        case RD_VF_FLOAT_SKIN:
+            return skinned_mesh_bounds(m.vertices);
+        default:
+            return {};
+        }
+    }
+
     Placed place(const RdMeshData &m) {
         auto it = placed_.find(m.id);
         if (it != placed_.end()) {
@@ -888,7 +933,7 @@ private:
             placed_.clear();
             counts_.arenas++;
         }
-        const Placed at = {arena_.used, triangles_.used};
+        const Placed at = {arena_.used, triangles_.used, bounds_of(m)};
         memcpy(arena_.map + size_t(at.vertex) * VERTEX_BYTES, m.vertices.data(), size_t(n) * VERTEX_BYTES);
         arena_.used += n;
         if (!m.parts.empty()) {

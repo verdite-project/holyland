@@ -80,10 +80,31 @@ void NativeDraw_MarkCamera(int projection, int mode) {
     camera_mode = mode;
 }
 
-/* the camera the world is drawn by now (GameLoop_SetCameraMatrices' last) */
+/* A camera that is not the world's (NativeDraw_BeginCamera's), while there is one */
+static RdCamera own_camera;
+static int own_camera_set;
+
+/* What is drawn until NativeDraw_EndCamera is by a camera of the caller's own, whose matrix it has queued for VU1
+   (GsDraw_QueueVu1Matrix): world_screen, which is screen times view (the King's Map: ui/map_viewer.c) */
+void NativeDraw_BeginCamera(const f32 *world_screen, const f32 *view, const f32 *screen) {
+    memset(&own_camera, 0, sizeof(own_camera));
+    memcpy(own_camera.world_screen, world_screen, sizeof(own_camera.world_screen));
+    memcpy(own_camera.view, view, sizeof(own_camera.view));
+    memcpy(own_camera.screen, screen, sizeof(own_camera.screen));
+    own_camera_set = 1;
+}
+
+void NativeDraw_EndCamera(void) {
+    own_camera_set = 0;
+}
+
+/* the camera things are drawn by now: the world's (GameLoop_SetCameraMatrices' last), or the caller's own */
 static u32 current_camera(void) {
     RdCamera c;
 
+    if (own_camera_set) {
+        return rd_camera(&own_camera);
+    }
     memset(&c, 0, sizeof(c));
     memcpy(c.world_screen, world_screen_matrix, sizeof(c.world_screen));
     memcpy(c.view, world_view_matrix, sizeof(c.view));

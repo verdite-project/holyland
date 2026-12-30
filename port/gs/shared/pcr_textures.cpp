@@ -65,6 +65,11 @@ using Cover = std::array<uint64_t, 8>;
 
 constexpr uint8_t kLowParts = 0x3F, kTopParts = 0xC0; // (the nibbles of the low 24 bits, of the top byte)
 
+// Every bit of a block
+bool all(const Cover &c) {
+    return std::all_of(c.begin(), c.end(), [](uint64_t word) { return word == ~uint64_t(0); });
+}
+
 bool any(const Cover &c) {
     return (c[0] | c[1] | c[2] | c[3] | c[4] | c[5] | c[6] | c[7]) != 0;
 }
@@ -144,6 +149,28 @@ template <class Visit> void each_block(const VramRect &r, Visit &&visit) {
     }
 }
 
+// For each pixel of a block, a row after another: its word of the block, and the nibbles of the word it owns. The same
+// for every block of a format
+struct PixelNibbles {
+    uint8_t word = 0, parts = 0;
+};
+using BlockNibbles = std::array<PixelNibbles, 512>; // (PSMT4's 32 x 16 the most)
+const BlockNibbles &nibbles_of(uint32_t psm) {
+    static const std::vector<BlockNibbles> of_format = [] {
+        std::vector<BlockNibbles> made(64);
+        for (uint32_t format = 0; format < made.size(); format++) {
+            const uint32_t across = gsn_psm_valid(format) ? block_width_px(format) : 0;
+            for (uint32_t i = 0; across != 0 && i < across * block_height_px(format); i++) {
+                int nibble = -1;
+                const uint32_t at = gsn_vram_offset(format, 0, 2, i % across, i / across, &nibble);
+                made[format][i] = {uint8_t(at / 4), pixel_parts(format, at, nibble)};
+            }
+        }
+        return made;
+    }();
+    return of_format[psm & 63];
+}
+
 // The nibbles of the block at (x, y) (each_block's) that the rectangle's pixels are
 Cover cover_in_block(const VramRect &r, uint32_t x, uint32_t y) {
     uint32_t bx = block_width_px(r.psm), by = block_height_px(r.psm);
@@ -152,12 +179,11 @@ Cover cover_in_block(const VramRect &r, uint32_t x, uint32_t y) {
         c.fill(uint64_t(word_parts(r.psm)) * 0x0101010101010101ull);
         return c;
     }
+    const BlockNibbles &nibbles = nibbles_of(r.psm);
     for (uint32_t py = std::max(y, r.y); py < std::min(y + by, r.y + r.height_px); py++) {
         for (uint32_t px = std::max(x, r.x); px < std::min(x + bx, r.x + r.width_px); px++) {
-            int nibble = -1;
-            uint32_t at = gsn_vram_offset(r.psm, r.bp, r.bw, px % kWrap, py % kWrap, &nibble) % 256;
-            uint32_t word = at / 4;
-            c[word / 8] |= uint64_t(pixel_parts(r.psm, at, nibble)) << (word % 8 * 8);
+            const PixelNibbles &pixel = nibbles[(py - y) * bx + (px - x)];
+            c[pixel.word / 8] |= uint64_t(pixel.parts) << (pixel.word % 8 * 8);
         }
     }
     return c;
@@ -327,15 +353,17 @@ uint32_t DecodedTexture::level_height(uint32_t level) const {
     return std::max(1u, height_px >> level);
 }
 
-std::vector<uint32_t> colour_texels(const DecodedTexture &texture, uint32_t psm, const ClutColours &clut, uint64_t texa) {
+std::vector<uint32_t> colour_texels(const DecodedTexture &texture, uint32_t psm, const ClutColours &clut, uint64_t texa,
+                                    std::vector<uint32_t> memory) {
+    std::vector<uint32_t> out = std::move(memory);
     if (texture.kind == TexelKind::Index8) {
-        std::vector<uint32_t> out(texture.indices.size());
+        out.resize(texture.indices.size());
         for (size_t i = 0; i < out.size(); i++) {
             out[i] = clut.rgba[texture.indices[i]];
         }
         return out;
     }
-    std::vector<uint32_t> out = texture.rgba;
+    out = texture.rgba;
     bool ct24 = psm == 0x01 || psm == 0x31;
     bool ct16 = psm == 0x02 || psm == 0x0A || psm == 0x32 || psm == 0x3A;
     if (!ct24 && !ct16) {
@@ -385,10 +413,35 @@ struct BlockTaken {
     uint16_t part = whole; // (which of BlocksTaken::parts)
 };
 struct BlocksTaken {
-    std::vector<BlockTaken> blocks; // (in the order they are written)
+    std::vector<uint16_t> pages;    // (those it fills, every nibble of every block)
+    std::vector<BlockTaken> blocks; // (the blocks of the other pages, in the order they are written)
     std::vector<Cover> parts;
     Cover whole{};
 };
+
+// The blocks that fill a page between them, each once, made that page
+void take_whole_pages(BlocksTaken &taken) {
+    if (!all(taken.whole)) {
+        return;
+    }
+    constexpr uint32_t ALL_BLOCKS = ~0u;
+    std::array<uint32_t, kPages> filled{}; // (a bit for each of a page's blocks)
+    std::bitset<kPages> by_blocks;         // (pages with a block in part, or twice: an upload wider than its buffer)
+    for (const BlockTaken &t : taken.blocks) {
+        const uint32_t page = t.block / kBlocksPerPage, block = 1u << (t.block % kBlocksPerPage);
+        if (t.part != BlockTaken::whole || (filled[page] & block)) {
+            by_blocks.set(page);
+        }
+        filled[page] |= block;
+    }
+    const auto is_whole = [&](uint32_t page) { return filled[page] == ALL_BLOCKS && !by_blocks[page]; };
+    std::erase_if(taken.blocks, [&](const BlockTaken &t) { return is_whole(t.block / kBlocksPerPage); });
+    for (uint32_t page = 0; page < kPages; page++) {
+        if (is_whole(page)) {
+            taken.pages.push_back(uint16_t(page));
+        }
+    }
+}
 
 BlocksTaken blocks_taken(const TransferRegs &regs, uint64_t pixels) {
     BlocksTaken out;
@@ -406,6 +459,7 @@ BlocksTaken blocks_taken(const TransferRegs &regs, uint64_t pixels) {
             return true;
         });
     }
+    take_whole_pages(out);
     return out;
 }
 
@@ -423,9 +477,87 @@ struct Chunk {
 
 // One of a block's uploads, with the nibbles still its own
 struct Owner {
-    uint64_t chunk;
-    uint64_t seq; // the store's count when it was written
-    Cover cover;
+    uint64_t chunk = 0;
+    uint64_t seq = 0; // the store's count when it was written
+    Cover cover{};
+};
+
+// Which uploads own each block of the GS's memory. Most of what the game sends fills whole pages (four blocks of five),
+// the same textures every frame: such a page is held as one entry, and as its 32 blocks' only once a part of it is
+// taken. An upload's entries count 32 for a page held whole, as its blocks' would.
+class BlockOwners {
+public:
+    // A block's owners, oldest first
+    std::span<const Owner> of(uint32_t block) const {
+        const Owner &whole = pages_[block / kBlocksPerPage];
+        return whole.chunk != no_chunk ? std::span<const Owner>(&whole, 1) : std::span<const Owner>(blocks_[block]);
+    }
+    // The owner of a page held whole (nullptr: its blocks have their own)
+    const Owner *of_page(uint32_t page) const {
+        return pages_[page].chunk != no_chunk ? &pages_[page] : nullptr;
+    }
+    // The owner's cover taken from those a block had, which keep the rest (lost(chunk, entries): the entries of theirs
+    // that hold none any more). The entries the owner has more.
+    template <class Lost> uint64_t take(uint32_t block, const Owner &owner, Lost &&lost) {
+        split(block / kBlocksPerPage);
+        std::vector<Owner> &owners = blocks_[block];
+        // (the newest owner taking the same nibbles again, as an upload found again does: the older owners hold none
+        // of them, so only its count moves)
+        if (!owners.empty() && owners.back().chunk == owner.chunk && owners.back().cover == owner.cover) {
+            owners.back().seq = owner.seq;
+            return 0;
+        }
+        size_t kept = 0;
+        for (Owner &o : owners) {
+            for (size_t k = 0; k < o.cover.size(); k++) {
+                o.cover[k] &= ~owner.cover[k];
+            }
+            if (any(o.cover)) {
+                owners[kept++] = o;
+            } else {
+                lost(o.chunk, uint64_t(1));
+            }
+        }
+        owners.resize(kept);
+        owners.push_back(owner);
+        return 1;
+    }
+    // A whole page taken (the owner's cover all of a block)
+    template <class Lost> uint64_t take_page(uint32_t page, const Owner &owner, Lost &&lost) {
+        Owner &whole = pages_[page];
+        if (whole.chunk == owner.chunk) {
+            whole.seq = owner.seq;
+            return 0;
+        }
+        if (whole.chunk != no_chunk) {
+            lost(whole.chunk, uint64_t(kBlocksPerPage));
+        } else {
+            for (uint32_t b = page * kBlocksPerPage; b < (page + 1) * kBlocksPerPage; b++) {
+                for (const Owner &o : blocks_[b]) {
+                    lost(o.chunk, uint64_t(1));
+                }
+                blocks_[b].clear();
+            }
+        }
+        whole = owner;
+        return kBlocksPerPage;
+    }
+
+private:
+    static constexpr uint64_t no_chunk = 0; // (State::next_chunk begins at 1)
+    // A page held whole held by its blocks from here
+    void split(uint32_t page) {
+        Owner &whole = pages_[page];
+        if (whole.chunk == no_chunk) {
+            return;
+        }
+        for (uint32_t b = page * kBlocksPerPage; b < (page + 1) * kBlocksPerPage; b++) {
+            blocks_[b].assign(1, whole);
+        }
+        whole.chunk = no_chunk;
+    }
+    std::vector<std::vector<Owner>> blocks_ = std::vector<std::vector<Owner>>(kBlocks); // (none in a page held whole)
+    std::vector<Owner> pages_ = std::vector<Owner>(kPages);
 };
 
 // Blocks of one page a walk read: the page, and a bit for each of its 32 blocks
@@ -472,6 +604,14 @@ struct KeptAnswer {
     std::vector<uint64_t> signatures; // (read's pages')
 };
 
+// The last answers to one question: the game sends one texture after another to the same place each frame, so what a
+// texture there is read from goes round a few answers
+struct KeptAnswers {
+    static constexpr size_t MOST = 4;
+    std::vector<KeptAnswer> last; // (MOST at most)
+    size_t next = 0;              // (the one replaced next, once there are MOST)
+};
+
 // The destination's fields of a transfer: what makes two uploads of the same bytes the same
 TransferRegs destination_of(const TransferRegs &regs) {
     return {regs.bitbltbuf & 0x3F3FFFFF00000000ull, regs.trxpos & 0x07FF07FF00000000ull,
@@ -489,7 +629,7 @@ struct TextureStore::State {
     TextureStoreCounts counts;
     uint64_t seq = 0, next_chunk = 1, last_chunk = 0;
     uint64_t last_owned = 0; // (the seq of the newest owner)
-    std::vector<std::vector<Owner>> block_owners = std::vector<std::vector<Owner>>(kBlocks);
+    BlockOwners block_owners;
     // the count when a page was last drawn into or copied over, in its low 24 bits and in its top byte
     std::array<uint64_t, kPages> drawn_low_at{}, drawn_top_at{};
     // Native batches repeatedly draw the same colour/depth rectangles. Keep their address mapping, and when
@@ -512,13 +652,13 @@ struct TextureStore::State {
     // a stretch's watch of its reads: the blocks written in it (the CLUT buffer last), and the reads noted so far
     // (mutable: a read notes itself from the const methods too)
     mutable bool watching = false;
-    mutable std::bitset<kBlocks + 1> written_in_stretch;
+    mutable std::array<uint32_t, kPages + 1> written_in_stretch{}; // (a bit a block; kPages: the CLUT buffer)
     mutable PagesRead read_now;
     // each page's signature as last made (512 the CLUT buffer), and the pages changed since (made again when asked)
     mutable std::array<uint64_t, kPages + 1> signatures{};
     mutable std::bitset<kPages + 1> signature_stale = std::bitset<kPages + 1>().set();
     // resolve's answers kept, by what was asked (the key without its chunks)
-    std::unordered_map<TextureKey, KeptAnswer, KeyHash> answers;
+    std::unordered_map<TextureKey, KeptAnswers, KeyHash> answers;
     std::unordered_map<uint64_t, Chunk> chunks;
     std::unordered_multimap<uint64_t, uint64_t> chunk_by_hash;
     std::unordered_map<uint64_t, uint64_t> chunk_by_regs; // the chunk last kept or found by a hash of its registers
@@ -573,7 +713,13 @@ struct TextureStore::State {
     uint64_t keep(const TransferRegs &regs, std::span<const uint8_t> bytes, uint64_t pixels);
     void own(uint64_t id);
     bool upload_chunk_again(uint64_t chunk);
-    void take_nibbles(uint32_t block, uint64_t id, uint64_t seq, const Cover &cover, std::vector<uint64_t> &now_unowned);
+    // The entries the owners before an upload lose to it. An upload mostly covers one other's (a place of the GS's
+    // memory the game sends its textures to in turn), so the last loser is not looked up again for each.
+    struct Losers {
+        uint64_t id = 0;
+        Chunk *chunk = nullptr; // (id's; chunks are let go only after an upload's blocks are all taken)
+        std::vector<uint64_t> now_unowned;
+    };
     bool drawn_over(uint32_t page, uint64_t seq, uint8_t parts) const;
     uint64_t signature_of(uint32_t page) const;
     uint64_t make_signature(uint32_t page) const;
@@ -586,7 +732,8 @@ struct TextureStore::State {
     void note_write(uint32_t block);
     void load_mirror(uint32_t first, std::span<const uint16_t> values);
     void unload_mirror(uint32_t first, uint32_t count);
-    void lose_entry(uint64_t id, std::vector<uint64_t> &now_unowned);
+    void lose_entries(uint64_t id, uint64_t entries, Losers &losers);
+    void note_page_replaced(uint32_t page);
     void mark_unowned(uint64_t id);
     void mark_owned(Chunk &c);
     void let_go_unowned();
@@ -597,6 +744,8 @@ struct TextureStore::State {
     void write_chunks(const std::vector<uint64_t> &ids);
     void write_chunks_for(const std::vector<uint64_t> &ids, std::span<const VramRect> read);
     bool copied_from_uploads(const TextureKey &key, DecodedTexture &t) const;
+    bool read_from_blocks_sent(const TextureKey &key, DecodedTexture &t) const;
+    std::optional<std::vector<uint8_t>> copied_as_sent(const VramRect &from, const VramRect &to, uint64_t chunk) const;
     std::shared_ptr<const DecodedTexture> decode(const TextureKey &key);
     void keep_decoded(const TextureKey &key, std::shared_ptr<const DecodedTexture> texture);
     ClutDecoded &clut_from(const std::vector<uint64_t> &ids, uint64_t tex0, uint64_t texclut);
@@ -648,52 +797,31 @@ uint64_t TextureStore::State::keep(const TransferRegs &regs, std::span<const uin
 void TextureStore::State::own(uint64_t id) {
     Chunk &c = chunks.at(id);
     c.seq = last_owned = ++seq;
-    std::vector<uint64_t> now_unowned;
+    Losers losers;
+    const auto lost = [&](uint64_t loser, uint64_t entries) { lose_entries(loser, entries, losers); };
+    // (the owners a block has before this upload decide what it answers after, so they are read first; a block with
+    // none is answered by this upload alone)
+    for (uint32_t page : c.taken.pages) {
+        note_page_replaced(page);
+        changed(page);
+        c.owner_entries += block_owners.take_page(page, {id, c.seq, c.taken.whole}, lost);
+    }
     for (const BlockTaken &t : c.taken.blocks) {
-        // (the owners a block has before this upload decide what it answers after, so they are read first; a block
-        // with none is answered by this upload alone)
-        if (!block_owners[t.block].empty()) {
+        if (!block_owners.of(t.block).empty()) {
             note_read(t.block);
         }
         note_write(t.block);
-        take_nibbles(t.block, id, c.seq, t.part == BlockTaken::whole ? c.taken.whole : c.taken.parts[t.part],
-                     now_unowned);
+        changed(t.block / kBlocksPerPage);
+        const Cover &cover = t.part == BlockTaken::whole ? c.taken.whole : c.taken.parts[t.part];
+        c.owner_entries += block_owners.take(t.block, {id, c.seq, cover}, lost);
     }
     if (c.owner_entries > 0) {
         mark_owned(c);
     }
-    for (uint64_t lost : now_unowned) {
+    for (uint64_t lost : losers.now_unowned) {
         mark_unowned(lost);
     }
     let_go_unowned();
-}
-
-// The chunk takes the cover's nibbles of a block: the owners before it lose them (and are let go if they own none),
-// and the chunk owns them, newest
-void TextureStore::State::take_nibbles(uint32_t block, uint64_t id, uint64_t seq, const Cover &cover,
-                                       std::vector<uint64_t> &now_unowned) {
-    changed(block / kBlocksPerPage);
-    std::vector<Owner> &owners = block_owners[block];
-    // (the newest owner taking the same nibbles again, as an upload found again does: the older owners hold none of
-    // them, so the walk below would only take its entry out and put it back newest; its count is all that moves)
-    if (!owners.empty() && owners.back().chunk == id && owners.back().cover == cover) {
-        owners.back().seq = seq;
-        return;
-    }
-    size_t kept = 0;
-    for (Owner &o : owners) {
-        for (size_t k = 0; k < cover.size(); k++) {
-            o.cover[k] &= ~cover[k];
-        }
-        if (any(o.cover)) {
-            owners[kept++] = o;
-        } else {
-            lose_entry(o.chunk, now_unowned);
-        }
-    }
-    owners.resize(kept);
-    owners.push_back({id, seq, cover});
-    chunks.at(id).owner_entries++;
 }
 
 // Whether a draw over a page (the parts of it: low 24 bits, top byte) came after an owner's seq
@@ -729,8 +857,14 @@ uint64_t TextureStore::State::make_signature(uint32_t page) const {
         }
         return mix(mix(h, clut_cbp[0]), clut_cbp[1]);
     }
+    const uint64_t ever_drawn = uint64_t(drawn_low_at[page] != 0) | uint64_t(drawn_top_at[page] != 0) << 1;
+    if (const Owner *whole = block_owners.of_page(page)) {
+        h = mix(mix(h, 0x9A6E0F11ull), whole->chunk); // (one upload's: its cover is all of each block)
+        h = mix(h, uint64_t(drawn_over(page, whole->seq, kLowParts)) | uint64_t(drawn_over(page, whole->seq, kTopParts)) << 1);
+        return mix(h, ever_drawn);
+    }
     for (uint32_t b = page * kBlocksPerPage; b < (page + 1) * kBlocksPerPage; b++) {
-        const std::vector<Owner> &owners = block_owners[b];
+        const std::span<const Owner> owners = block_owners.of(b);
         if (owners.empty()) {
             h = mix(h, 0x0E3791E5ull); // (an empty block)
             continue;
@@ -747,7 +881,7 @@ uint64_t TextureStore::State::make_signature(uint32_t page) const {
         }
         h = mix(mix(h, sum), owners.size());
     }
-    return mix(h, uint64_t(drawn_low_at[page] != 0) | uint64_t(drawn_top_at[page] != 0) << 1);
+    return mix(h, ever_drawn);
 }
 
 // The answer kept for this question, if every page its walk read answers as it did then (nullptr: walk)
@@ -756,13 +890,17 @@ const KeptAnswer *TextureStore::State::kept_answer(const TextureKey &asked) cons
     if (found == answers.end()) {
         return nullptr;
     }
-    const KeptAnswer &kept = found->second;
-    for (size_t i = 0; i < kept.read.size(); i++) {
-        if (signature_of(kept.read[i].page) != kept.signatures[i]) {
-            return nullptr;
+    const auto holds = [this](const KeptAnswer &kept) {
+        for (size_t i = 0; i < kept.read.size(); i++) {
+            if (signature_of(kept.read[i].page) != kept.signatures[i]) {
+                return false;
+            }
         }
-    }
-    return &kept;
+        return true;
+    };
+    const std::vector<KeptAnswer> &last = found->second.last;
+    const auto kept = std::find_if(last.begin(), last.end(), holds);
+    return kept != last.end() ? &*kept : nullptr;
 }
 
 // A walk's answer kept for its question (all let go first when the limit is met)
@@ -773,7 +911,13 @@ void TextureStore::State::keep_answer(const TextureKey &asked, const LevelsWalke
     if (answers.size() >= limits.answers_kept) {
         answers.clear();
     }
-    KeptAnswer &kept = answers[asked];
+    KeptAnswers &all = answers[asked];
+    if (all.last.size() < KeptAnswers::MOST) {
+        all.last.emplace_back();
+        all.next = all.last.size() - 1;
+    }
+    KeptAnswer &kept = all.last[all.next];
+    all.next = (all.next + 1) % KeptAnswers::MOST;
     kept.source = walked.owners.source;
     kept.missing = walked.owners.missing;
     kept.chunks = walked.owners.chunks;
@@ -787,10 +931,10 @@ void TextureStore::State::keep_answer(const TextureKey &asked, const LevelsWalke
 // A block read: while a stretch is watched, a block not written in it reads its page, with the page's signature now
 // (unless read already in it)
 void TextureStore::State::note_read(uint32_t block) const {
-    if (!watching || written_in_stretch[block]) {
+    const uint32_t page = block / kBlocksPerPage; // (kClutBlock's is kClutPage)
+    if (!watching || (written_in_stretch[page] >> (block % kBlocksPerPage) & 1u)) {
         return;
     }
-    uint32_t page = block == kClutBlock ? kClutPage : block / kBlocksPerPage;
     if (read_now.pages[page]) {
         return;
     }
@@ -810,7 +954,17 @@ void TextureStore::State::note_reads(const std::vector<PageBlocks> &read) const 
 }
 
 void TextureStore::State::note_write(uint32_t block) {
-    written_in_stretch.set(block);
+    written_in_stretch[block / kBlocksPerPage] |= 1u << (block % kBlocksPerPage);
+}
+
+// A page's blocks all about to be another upload's: those with an owner read, and all of them written
+void TextureStore::State::note_page_replaced(uint32_t page) {
+    for (uint32_t b = page * kBlocksPerPage; watching && b < (page + 1) * kBlocksPerPage; b++) {
+        if (!block_owners.of(b).empty()) {
+            note_read(b);
+        }
+    }
+    written_in_stretch[page] = ~0u;
 }
 
 // (the caller marks the CLUT page changed)
@@ -835,10 +989,14 @@ void TextureStore::State::unload_mirror(uint32_t first, uint32_t count) {
     }
 }
 
-void TextureStore::State::lose_entry(uint64_t id, std::vector<uint64_t> &now_unowned) {
-    Chunk &c = chunks.at(id);
-    if (--c.owner_entries == 0) {
-        now_unowned.push_back(id);
+void TextureStore::State::lose_entries(uint64_t id, uint64_t entries, Losers &losers) {
+    if (!losers.chunk || losers.id != id) {
+        losers.id = id;
+        losers.chunk = &chunks.at(id);
+    }
+    losers.chunk->owner_entries -= entries;
+    if (losers.chunk->owner_entries == 0) {
+        losers.now_unowned.push_back(id);
     }
 }
 
@@ -896,7 +1054,7 @@ Owners TextureStore::State::owners_walk(const VramRect &r, uint32_t level, OnBlo
         note_read(block);
         on_block(block);
         Cover covered{};
-        for (const Owner &o : block_owners[block]) {
+        for (const Owner &o : block_owners.of(block)) {
             Cover theirs = both(o.cover, need);
             if (!any(theirs)) {
                 continue;
@@ -1108,6 +1266,161 @@ bool TextureStore::State::copied_from_uploads(const TextureKey &key, DecodedText
     return true;
 }
 
+// How a 256-byte block of the GS's memory written as PSMCT32 is read as another format: for each texel of the block, a
+// row after another, the byte of the block's 8 x 8 pixels as they were sent (a row after another, 4 bytes each) that
+// holds it, and for 4 bits which half
+struct BlockReadAs {
+    static constexpr uint32_t SENT_SIDE = 8, MOST_TEXELS = 512;
+    uint32_t width = 0, height = 0; // (a block of the format, in texels)
+    uint8_t mask = 0;               // (a texel's bits, of its byte shifted)
+    std::array<uint8_t, MOST_TEXELS> byte{}, shift{};
+
+    explicit BlockReadAs(uint32_t psm)
+        : width(block_width_px(psm)), height(block_height_px(psm)), mask(gsn_psm_bits(psm) == 4 ? 0xF : 0xFF) {
+        std::array<uint8_t, 64> sent_at{}; // (the pixel at each word of the block)
+        for (uint32_t i = 0; i < 64; i++) {
+            sent_at[gsn_vram_offset(GSN_PSMCT32, 0, 1, i % SENT_SIDE, i / SENT_SIDE, nullptr) / 4] = uint8_t(i);
+        }
+        for (uint32_t i = 0; i < width * height; i++) {
+            int nibble = -1;
+            const uint32_t at = gsn_vram_offset(psm, 0, 2, i % width, i / width, &nibble);
+            byte[i] = uint8_t(sent_at[at / 4] * 4 + at % 4);
+            shift[i] = nibble > 0 ? 4 : 0;
+        }
+    }
+    // (nullptr: a format no texture sent so has)
+    static const BlockReadAs *of(uint32_t psm) {
+        static const BlockReadAs as_ct32(GSN_PSMCT32), as_t8(GSN_PSMT8), as_t4(GSN_PSMT4);
+        return psm == GSN_PSMCT32 ? &as_ct32 : psm == GSN_PSMT8 ? &as_t8 : psm == GSN_PSMT4 ? &as_t4 : nullptr;
+    }
+};
+
+// Where in a page of PSMCT32 (8 blocks across, 4 down) each of its 32 blocks is
+struct BlockPlace {
+    uint8_t across = 0, down = 0;
+};
+std::array<BlockPlace, kBlocksPerPage> ct32_block_places() {
+    std::array<BlockPlace, kBlocksPerPage> places{};
+    for (uint32_t i = 0; i < kBlocksPerPage; i++) {
+        const uint32_t across = i % 8, down = i / 8;
+        places[gsn_vram_offset(GSN_PSMCT32, 0, 1, across * 8, down * 8, nullptr) / 256] = {uint8_t(across), uint8_t(down)};
+    }
+    return places;
+}
+
+// The bytes of the pixel an upload of whole PSMCT32 blocks sent first of a block of the GS's memory (nullptr: not in
+// it). A block's place is gsn_vram_offset's the other way: its page, and its place in the page
+const uint8_t *sent_block(const VramRect &sent, const uint8_t *bytes, uint32_t block) {
+    static const std::array<BlockPlace, kBlocksPerPage> places = ct32_block_places();
+    if (block < sent.bp) {
+        return nullptr;
+    }
+    const uint32_t page = (block - sent.bp) / kBlocksPerPage;
+    const BlockPlace place = places[(block - sent.bp) % kBlocksPerPage];
+    const uint32_t x = page % sent.bw * 64 + place.across * 8u, y = page / sent.bw * 32 + place.down * 8u;
+    if (x < sent.x || y < sent.y || x >= sent.x + sent.width_px || y >= sent.y + sent.height_px) {
+        return nullptr;
+    }
+    return bytes + (size_t(y - sent.y) * sent.width_px + (x - sent.x)) * 4;
+}
+
+// Where a block's texels go in a texture's (all its levels'): the first's place, a row's length, and how many of the
+// block are the texture's
+struct TexelsTo {
+    size_t at = 0;
+    uint32_t stride = 0, across = 0, down = 0;
+};
+
+// A block's texels, from its pixels as sent (sent_block's; row_bytes: from a row of them to the next)
+void read_block(const BlockReadAs &as, const uint8_t *sent, size_t row_bytes, const TexelsTo &to, DecodedTexture &t) {
+    constexpr size_t SENT_ROW = BlockReadAs::SENT_SIDE * 4;
+    const uint8_t mask = as.mask;
+    std::array<uint8_t, 256> pixels;
+    for (size_t row = 0; row < BlockReadAs::SENT_SIDE; row++) {
+        memcpy(pixels.data() + row * SENT_ROW, sent + row * row_bytes, SENT_ROW);
+    }
+    for (size_t row = 0; row < to.down; row++) {
+        const size_t at = to.at + row * to.stride;
+        if (t.kind == TexelKind::Rgba8) { // (PSMCT32: as sent)
+            memcpy(t.rgba.data() + at, pixels.data() + row * SENT_ROW, size_t(to.across) * 4);
+            continue;
+        }
+        const uint8_t *const byte = as.byte.data() + row * as.width, *const shift = as.shift.data() + row * as.width;
+        uint8_t *const out = t.indices.data() + at;
+        for (uint32_t i = 0; i < to.across; i++) {
+            out[i] = uint8_t(pixels[byte[i]] >> shift[i]) & mask;
+        }
+    }
+}
+
+// A texture all of one upload sent as PSMCT32, as the game sends most: many textures at once, as the GS's memory is to
+// hold them, read by their own formats at their own places in it. What the GS would shuffle twice (an upload's pixels
+// into its blocks, a texture's out of them) is once here, by a table, with no VRAM between. False when the texture is
+// anything else: t is then to be written whole.
+bool TextureStore::State::read_from_blocks_sent(const TextureKey &key, DecodedTexture &t) const {
+    const BlockReadAs *as = BlockReadAs::of(key.psm);
+    if (!as || key.chunks.size() != 1) {
+        return false;
+    }
+    const Chunk &c = chunks.at(key.chunks[0]);
+    const VramRect sent = sent_to(c.regs);
+    const bool whole_blocks = (sent.x | sent.y | sent.width_px | sent.height_px) % BlockReadAs::SENT_SIDE == 0;
+    if (sent.psm != GSN_PSMCT32 || sent.bw == 0 || !whole_blocks || !lies_flat(sent) ||
+        c.pixels != uint64_t(sent.width_px) * sent.height_px) {
+        return false;
+    }
+    bool all_sent = true;
+    for (uint32_t l = 0; l < key.levels && all_sent; l++) {
+        const uint32_t cols = std::max(1u, key.read_cols >> l), rows = std::max(1u, key.read_rows >> l);
+        const uint32_t stride = t.level_width(l);
+        each_block(wrapped({key.level_tbp[l], key.level_tbw[l], key.psm, 0, 0, cols, rows}),
+                   [&](uint32_t block, uint32_t x, uint32_t y) {
+                       const uint8_t *from = sent_block(sent, c.bytes->data(), block);
+                       if (!from) {
+                           all_sent = false;
+                           return false;
+                       }
+                       const TexelsTo to = {t.level_start[l] + size_t(y) * stride + x, stride,
+                                            std::min(as->width, cols - x), std::min(as->height, rows - y)};
+                       read_block(*as, from, size_t(sent.width_px) * 4, to, t);
+                       return true;
+                   });
+    }
+    return all_sent;
+}
+
+// The pixels a copy writes, all of them one upload's: its bytes from as they were sent, a row at a time, with no VRAM
+// between (the game scrolls a texture so, its rows copied round a line further each frame). None where the upload's rows
+// are not from's (another buffer or format, a part not sent, rows not of whole bytes) or the copy may write over what
+// it reads.
+std::optional<std::vector<uint8_t>> TextureStore::State::copied_as_sent(const VramRect &from, const VramRect &to,
+                                                                        uint64_t chunk) const {
+    const Chunk &c = chunks.at(chunk);
+    const VramRect sent = sent_to(c.regs);
+    const bool all_sent = c.pixels == uint64_t(sent.width_px) * sent.height_px;
+    if (from.psm != to.psm || sent.psm != from.psm || sent.bp != from.bp || sent.bw != from.bw || !all_sent ||
+        !lies_flat(sent) || !lies_flat(from) || !lies_flat(to) || (pages_of(from) & pages_of(to)).any()) {
+        return std::nullopt;
+    }
+    if (from.x < sent.x || from.y < sent.y || from.x + from.width_px > sent.x + sent.width_px ||
+        from.y + from.height_px > sent.y + sent.height_px) {
+        return std::nullopt;
+    }
+    const size_t pixel_bits = size_t(gsn_psm_bits(from.psm));
+    const size_t row_bits = from.width_px * pixel_bits, sent_row_bits = sent.width_px * pixel_bits;
+    const size_t left_bits = (from.x - sent.x) * pixel_bits;
+    if (row_bits % 8 != 0 || sent_row_bits % 8 != 0 || left_bits % 8 != 0) {
+        return std::nullopt;
+    }
+    const size_t row_bytes = row_bits / 8, sent_row_bytes = sent_row_bits / 8;
+    std::vector<uint8_t> bytes(row_bytes * from.height_px);
+    for (uint32_t y = 0; y < from.height_px; y++) {
+        memcpy(bytes.data() + y * row_bytes, c.bytes->data() + (from.y - sent.y + y) * sent_row_bytes + left_bits / 8,
+               row_bytes);
+    }
+    return bytes;
+}
+
 // A texture's levels from its chunks: copied when they are its texels as they stand, else written into VRAM and read
 // back as its format
 std::shared_ptr<const DecodedTexture> TextureStore::State::decode(const TextureKey &key) {
@@ -1137,6 +1450,10 @@ std::shared_ptr<const DecodedTexture> TextureStore::State::decode(const TextureK
     counts.decodes++;
     if (copied_from_uploads(key, *t)) {
         counts.decodes_copied++;
+        return t;
+    }
+    if (read_from_blocks_sent(key, *t)) {
+        counts.decodes_from_blocks++;
         return t;
     }
     write_chunks_for(key.chunks, std::span<const VramRect>(levels.data(), key.levels));
@@ -1337,9 +1654,9 @@ void TextureStore::copied(const TransferRegs &regs) {
     }
     // A copy of what uploads hold is an upload of what it writes: the source's chunks written into the scratch
     // VRAM, the copy made there as the GS makes it, and the destination's pixels read back as its upload
-    Owners owners = s.owners_of(wrapped({field(regs.bitbltbuf, 0, 14), field(regs.bitbltbuf, 16, 6), spsm,
-                                         field(regs.trxpos, 0, 11), field(regs.trxpos, 16, 11), width, height}),
-                                0);
+    const VramRect source = {field(regs.bitbltbuf, 0, 14), field(regs.bitbltbuf, 16, 6), spsm,
+                             field(regs.trxpos, 0, 11), field(regs.trxpos, 16, 11), width, height};
+    Owners owners = s.owners_of(wrapped(source), 0);
     if (owners.source != TextureSource::FromUploads) {
         drawn(dest);
         return;
@@ -1361,15 +1678,21 @@ void TextureStore::copied(const TransferRegs &regs) {
             return;
         }
     }
-    s.write_chunks(owners.chunks);
-    gsn_vram_copy(s.scratch.data(), regs.bitbltbuf, regs.trxpos, regs.trxreg);
-    size_t bytes = (size_t(width) * height * uint32_t(gsn_psm_bits(dpsm)) + 7) / 8;
-    std::vector<uint8_t> pixels((bytes + 15) / 16 * 16);
-    uint64_t read_from = regs.bitbltbuf >> 32; // (the destination's DBP, DBW and DPSM, as a read's source)
-    uint64_t read_at = regs.trxpos >> 32;      // (DSAX and DSAY as SSAX and SSAY; read top down, left to right)
-    gsn_vram_read_image(s.scratch.data(), read_from, read_at & 0x07FF07FFull, regs.trxreg, pixels.data(),
-                        pixels.size() / 16);
-    pixels.resize(bytes);
+    std::vector<uint8_t> pixels;
+    if (auto as_sent = owners.chunks.size() == 1 ? s.copied_as_sent(source, dest, owners.chunks[0]) : std::nullopt) {
+        pixels = std::move(*as_sent);
+        s.counts.copies_as_sent++;
+    } else {
+        s.write_chunks(owners.chunks);
+        gsn_vram_copy(s.scratch.data(), regs.bitbltbuf, regs.trxpos, regs.trxreg);
+        const size_t bytes = (size_t(width) * height * uint32_t(gsn_psm_bits(dpsm)) + 7) / 8;
+        pixels.resize((bytes + 15) / 16 * 16);
+        const uint64_t read_from = regs.bitbltbuf >> 32; // (the destination's DBP, DBW and DPSM, as a read's source)
+        const uint64_t read_at = regs.trxpos >> 32; // (DSAX and DSAY as SSAX and SSAY; read top down, left to right)
+        gsn_vram_read_image(s.scratch.data(), read_from, read_at & 0x07FF07FFull, regs.trxreg, pixels.data(),
+                            pixels.size() / 16);
+        pixels.resize(bytes);
+    }
     s.counts.copies_as_uploads++;
     if (upload(regs, pixels)) {
         if (s.copies_made.size() >= 4096) {
@@ -1420,7 +1743,7 @@ bool TextureStore::read_back_uploads(const TransferRegs &regs, std::vector<uint8
         const Cover need = cover_in_block(r, x, y);
         const uint32_t page = block / kBlocksPerPage;
         s.note_read(block);
-        for (const Owner &o : s.block_owners[block]) {
+        for (const Owner &o : s.block_owners.of(block)) {
             const Cover theirs = both(o.cover, need);
             if (any(theirs) && !s.drawn_over(page, o.seq, word_parts_in(theirs)) &&
                 std::find(live.begin(), live.end(), o.chunk) == live.end()) {
@@ -1714,7 +2037,7 @@ void TextureStore::forget() {
     // (a watch goes on: every block is the empty store's now, so nothing read before it is what it reads)
     fresh->watching = old.watching;
     fresh->read_now = old.read_now;
-    fresh->written_in_stretch.set();
+    fresh->written_in_stretch.fill(~0u);
     state_ = std::move(fresh);
 }
 
@@ -1724,7 +2047,7 @@ uint64_t TextureStore::page_signature(uint32_t page) const {
 
 void TextureStore::watch_reads() {
     State &s = *state_;
-    s.written_in_stretch.reset();
+    s.written_in_stretch.fill(0);
     s.read_now = PagesRead{};
     s.watching = true;
 }

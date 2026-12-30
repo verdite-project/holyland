@@ -18,6 +18,7 @@
 #include "gsn.h"
 #include "pcr_gif.h"
 #include "pcr_textures.h"
+#include "../../render/view_bounds.hpp"
 
 struct PlacedSurface; // (blended_cover.hpp)
 
@@ -53,12 +54,19 @@ struct NativeBatch {
     // which the lights do not touch). False when not known. A blend by As that is then the source alone is drawn
     // without the blend (pcr_canvas.cpp's blend_is_source).
     bool alpha_is_one = false;
+    // (program 0x280) every corner's alpha, in both passes, where it is one value from 1 to 128 (a creature fading in or
+    // out has less than 128); 0: not known
+    uint8_t corner_alpha = 0;
+    // (program 0x280) a first pass whose sphere pass over the same triangles is the next batch
+    bool sphere_follows = false;
     // (developers' counters, KF4_PC_TIES and KF4_PC_OVERDRAW: pcr_canvas.cpp; the scene's DATE: scn_build.cpp) the draw it
     // is of: its RdDraw's kind (RD_KIND_*) and identity (port/include/port/render.h: the owner's EE address, the part, a
     // slot)
     uint32_t kind = 0, id[3] = {};
     // (a map's scenery and the objects in it) where its triangles are on the screen (blended_cover.hpp); good for the call
     const PlacedSurface *surface = nullptr;
+    // (programs 0x000 and 0x280) where its draw can be in a picture; the batches of one record have the same
+    ViewBounds bounds;
 };
 
 // A rectangle of the GS's memory as the display reads it: DISPFB's base (in blocks), width (in 64 pixels),
@@ -86,6 +94,13 @@ public:
     virtual ~NativeSink() = default;
     // A native batch, with the registers as its writes left them and PRIM's 11 bits in effect
     virtual void native_batch(const GsRegisterFile &file, uint32_t prim, const NativeBatch &batch) = 0;
+    // (program 0x280) The first pass and sphere pass just handed over, made longer by the rest of their part: batches
+    // of the same registers whose triangles and vertices go on from theirs. Only where the two are drawn as one, so
+    // that batch after batch keeps its order. false: they are not; nothing done
+    virtual bool lengthen_pair(const NativeBatch &rest) {
+        (void)rest;
+        return false;
+    }
     // The port's marks for the pictures between (frame_interp.c's meaning: pcr_canvas.h's frame_mark)
     virtual void frame_mark(uint64_t value) = 0;
 };

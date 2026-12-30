@@ -183,7 +183,7 @@ index 304150659bbc58d3906b3f06ea4d296c605830b6..7bf73550a34875ee71c43c3c49921af0
  
  #endif
 diff --git a/src/game/ui/map_viewer.c b/src/game/ui/map_viewer.c
-index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa0de27d07 100644
+index bf418608acb7435fefdee97b9c274838dc07670e..dc2223f7de464467b8cb59239814366ee09a0080 100644
 --- a/src/game/ui/map_viewer.c
 +++ b/src/game/ui/map_viewer.c
 @@ -12,6 +12,10 @@
@@ -236,7 +236,17 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
  void Vector_Scale(float *, float *, float);
  void Vector_Subtract(void *, void *, void *);
  void GsDraw_QueueVu1Matrix(void *);
-@@ -99,8 +95,10 @@ extern MapDrawState map_draw_state;
+@@ -75,6 +71,9 @@ void Vector_Normalize(void *, void *);
+ void Game_BlendScreenOffsetDown(void);
+ void Game_TintScreen(int, int, int);
+ void Model_DrawPosed(ModelInstance *);
++int NativeDraw_Posed(ModelInstance *, int, const void *); /* PC: --native-draw (game/native_draw/) */
++void NativeDraw_BeginCamera(const f32 *, const f32 *, const f32 *); /* PC: */
++void NativeDraw_EndCamera(void); /* PC: */
+ 
+ extern int game_status[];
+ extern MapSlot map_slots[];
+@@ -99,8 +98,10 @@ extern MapDrawState map_draw_state;
  extern MapLightBlock viewer_default_lights;
  extern char kings_map_overlay_rect[0x40];
  extern char kings_map_corner_rect[0x40];
@@ -249,7 +259,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
  
  /* the map viewer: the picture data read into the spare area, the viewer picked, and its animation */
  static char *viewer_data;                   /* 0x44705C the spare area the viewer's textures are read into */
-@@ -126,7 +124,7 @@ void MapViewer_OpenForItem(int viewer_number) {
+@@ -126,7 +127,7 @@ void MapViewer_OpenForItem(int viewer_number) {
  
      if (!(((u32)game_status[9] >> 8) & 1) && ((viewer_index = viewer_number - 1) < 5U)) {
          if (viewer_number == 5) {
@@ -258,7 +268,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
              if (MapViewer_IsKingsMapUsable(row[1]) == 0) {
                  Message_ShowNotice(0, 0, 0, 1, 0x2D, MSG_UNABLE_TO_USE_HERE);
                  return;
-@@ -177,8 +175,8 @@ static void MapViewer_RestorePacketBuffers(void) {
+@@ -177,8 +178,8 @@ static void MapViewer_RestorePacketBuffers(void) {
  }
  
  static inline char *align16(char *address) {
@@ -269,7 +279,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
      }
      return address;
  }
-@@ -205,7 +203,7 @@ static int MapViewer_Load(void) {
+@@ -205,7 +206,7 @@ static int MapViewer_Load(void) {
      Packet_LayOutBuffers(2);
      viewer_data = NULL;
      viewer_data_size = 0;
@@ -278,7 +288,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
      memset(viewer_data, 0, viewer_data_size);
      size = File_Read(file, viewer_data, -1);
      File_Close(file);
-@@ -321,11 +319,12 @@ void MapViewer_DrawPictureMap(void) {
+@@ -321,11 +322,12 @@ void MapViewer_DrawPictureMap(void) {
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(GS_REG_ALPHA_1, 0x44);
      Packet_AddGsRegister(GS_REG_TEST_1, 0x30000);
@@ -292,7 +302,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
      GsDraw_QueueTexturedSprite(&viewer_picture_rect);
      found = ((int (*)(int *, int *))entry->locate_player_fn)(&x, &y);
      if (found == 1) {
-@@ -345,14 +344,16 @@ void MapViewer_DrawPictureMap(void) {
+@@ -345,14 +347,16 @@ void MapViewer_DrawPictureMap(void) {
          pulse_frame = (pulse_frame + 1) % 60;
          cosine = cosf(player_state.rotation.y);
          sine = sinf(player_state.rotation.y);
@@ -317,7 +327,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
          packet_start = packet = Packet_Alloc(0x13);
          *packet++ = 0x10000011;
          *packet++ = 0;
-@@ -362,11 +363,11 @@ void MapViewer_DrawPictureMap(void) {
+@@ -362,11 +366,11 @@ void MapViewer_DrawPictureMap(void) {
          *packet++ = 0;
          *packet++ = 0;
          *packet++ = 0x6C0FC000;
@@ -332,7 +342,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
          packet += 2;
          *packet++ = 6;
          *packet++ = 0;
-@@ -436,6 +437,7 @@ void MapViewer_DrawPictureMap(void) {
+@@ -436,6 +440,7 @@ void MapViewer_DrawPictureMap(void) {
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(GS_REG_ZBUF_1, 0xA000118);
      Packet_EndGsRegisters();
@@ -340,7 +350,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
      Game_ApplyBrightness(game_options[10]);
  }
  
-@@ -594,7 +596,7 @@ int MapViewer_LocateOnEarthFolksMap(int *map_x, int *map_y) {
+@@ -594,7 +599,7 @@ int MapViewer_LocateOnEarthFolksMap(int *map_x, int *map_y) {
      int area;
      char *entry;
  
@@ -349,7 +359,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
      area = ((u8 *)entry)[1];
      if (area >= 0x11) {
          if (area < 0x14) {
-@@ -650,7 +652,9 @@ void MapViewer_RunKingsMap(void) {
+@@ -650,7 +655,9 @@ void MapViewer_RunKingsMap(void) {
          int held;
          int pressed;
  
@@ -360,7 +370,17 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
          do {
              VuVector4 move;
  
-@@ -774,16 +778,16 @@ static void MapViewer_DrawKingsMap(void) {
+@@ -742,7 +749,9 @@ void MapViewer_RunKingsMap(void) {
+             sceVu0MulMatrix(world_screen, view_screen, world_view);
+             GsDraw_QueueVu1Matrix(world_screen);
+             func_001095D0();
++            NativeDraw_BeginCamera((const f32 *)world_screen, (const f32 *)world_view, (const f32 *)view_screen); /* PC: --native-draw */
+             MapViewer_DrawKingsMap();
++            NativeDraw_EndCamera(); /* PC */
+             func_001095D8();
+             // match: it returns a value here, which keeps $2 busy
+             ((int (*)(void))Packet_WaitForSend)();
+@@ -774,16 +783,18 @@ static void MapViewer_DrawKingsMap(void) {
      Packet_AddGsRegister(GS_REG_TEST_2, 0x51001);
      Packet_AddGsRegister(GS_REG_ALPHA_2, ((s64)alpha << 32) | 0x68);
      Packet_EndGsRegisters();
@@ -368,7 +388,10 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
 +    pointer_model.light_block = (sptr)&viewer_default_lights;
      pointer_model.hit_count = 0;
      pointer_model.fog_block = &map_draw_state.current_fog_block;
-     Model_DrawPosed(&pointer_model);
+-    Model_DrawPosed(&pointer_model);
++    if (!port_native_draw(PORT_ND_MAP) || !NativeDraw_Posed(&pointer_model, 12, &pointer_model)) { /* PC: --native-draw (12: RD_KIND_MAP_VIEWER) */
++        Model_DrawPosed(&pointer_model);
++    }
      Packet_BeginGsRegisters();
      Packet_AddGsRegister(0x1A, 0);
      Packet_AddGsRegister(0x1B, 0x248);
@@ -380,7 +403,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
      Packet_EndGsRegisters();
      GsDraw_QueueFlush();
      for (map = 0; map < 2; map++) {
-@@ -812,16 +816,16 @@ static void MapViewer_DrawKingsMap(void) {
+@@ -812,16 +823,18 @@ static void MapViewer_DrawKingsMap(void) {
                              continue;
                          }
                          if (flags & 0x10) {
@@ -393,19 +416,21 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
 -                            record->model->fog_block = &map_draw_state.fog_blocks[map][record->fog_block_index];
 +                            EE_PTR(ModelInstance *, record->model)->light_block = (sptr)&map_draw_state.light_blocks[map][record->light_block_index];
 +                            EE_PTR(ModelInstance *, record->model)->fog_block = &map_draw_state.fog_blocks[map][record->fog_block_index];
++                        }
++                        EE_PTR(ModelInstance *, record->model)->hit_count = 0;
++                        EE_PTR(ModelInstance *, record->model)->light_block = (sptr)&viewer_default_lights;
++                        EE_PTR(ModelInstance *, record->model)->fog_block = &map_draw_state.current_fog_block;
++                        if (!port_native_draw(PORT_ND_MAP) || !NativeDraw_Posed(EE_PTR(ModelInstance *, record->model), 12, EE_PTR(ModelInstance *, record->model))) { /* PC: --native-draw (12: RD_KIND_MAP_VIEWER) */
++                            Model_DrawPosed(EE_PTR(ModelInstance *, record->model));
                          }
 -                        record->model->hit_count = 0;
 -                        record->model->light_block = (s32)&viewer_default_lights;
 -                        record->model->fog_block = &map_draw_state.current_fog_block;
 -                        Model_DrawPosed(record->model);
-+                        EE_PTR(ModelInstance *, record->model)->hit_count = 0;
-+                        EE_PTR(ModelInstance *, record->model)->light_block = (sptr)&viewer_default_lights;
-+                        EE_PTR(ModelInstance *, record->model)->fog_block = &map_draw_state.current_fog_block;
-+                        Model_DrawPosed(EE_PTR(ModelInstance *, record->model));
                      }
                      break;
              }
-@@ -855,6 +859,7 @@ static void MapViewer_DrawKingsMap(void) {
+@@ -855,6 +868,7 @@ static void MapViewer_DrawKingsMap(void) {
      Packet_EndGsRegisters();
      GsDraw_QueueFlush();
      GsDraw_QueueTexturedSprite(kings_map_overlay_rect);
@@ -413,7 +438,7 @@ index bf418608acb7435fefdee97b9c274838dc07670e..135f6bb91d0638cf3fcc7dfbb7f75aaa
      TextureTable_QueueOne((TextureTableHeader *)viewer_data, 2);
      GsDraw_QueueTexFlush();
      GsDraw_QueueFlush();
-@@ -874,6 +879,7 @@ static void MapViewer_DrawKingsMap(void) {
+@@ -874,6 +888,7 @@ static void MapViewer_DrawKingsMap(void) {
      Packet_EndGsRegisters();
      GsDraw_QueueFlush();
      GsDraw_QueueTexturedSprite(kings_map_corner_rect);

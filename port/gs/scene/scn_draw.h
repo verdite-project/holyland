@@ -60,6 +60,7 @@ struct SceneRecords {
 // Which vertices of a scene are placed, each once (Scene::placing and picture_placing; Drawer::place_vertices)
 struct ScenePlacing {
     std::vector<uint32_t> job_of; // (by draw, its job; no_record: none, drawn as the PC renderer's shader draws it)
+    std::vector<uint32_t> job_end; // (by job, a draw's first: the one past its last, a long run of vertices split)
     Vulkan::BufferHandle jobs;    // (scn_placed.h)
     uint32_t vertices = 0;        // (those the jobs place)
     struct Dispatch { // (a program's buffers each)
@@ -87,6 +88,7 @@ public:
         const std::unordered_map<const Vulkan::Image *, Vulkan::ImageHandle> *stand_ins = nullptr;
         FogCamera camera;
         float t = 1.0f;
+        const float *camera_move = nullptr; // (GsnInterpPicture::move)
     };
 
     // The scene's steps into cmd, in order: each op between full barriers, each pass a render pass. What follows in cmd
@@ -131,6 +133,10 @@ public:
     bool dynamic_blend() const {
         return dynamic_blend_;
     }
+    // Whether a skin that shows what is behind it can be drawn with its sphere pass in it (Material::fuse_over)
+    bool fuses_over() const {
+        return records_on_ && fused_over_280_[0] != nullptr;
+    }
     // the draws' fields from the scene's records (KF4_SCN_RECORDS, and the device's features): slice 3d's fusion needs them
     bool records_on() const {
         return records_on_;
@@ -169,6 +175,7 @@ public:
         uint64_t picture_scenes = 0; // (slice 4: the scenes recorded for pictures between)
         // (each vertex once) the jobs placed, the vertices in them, the draws that share a job with one before
         uint64_t place_jobs = 0, placed_vertices = 0, place_shared = 0, place_dispatches = 0;
+        uint64_t out_of_view = 0; // (draws left out of a picture they are not in)
         uint64_t settled_runs = 0; // (exact Z: the runs of decals settled, settle_run)
     };
     const Counts &counts() const {
@@ -247,11 +254,14 @@ private:
         bool open = false;
         RunKey key;
         uint32_t first_record = 0, first_command = 0, count = 0, slot = 0;
+        uint32_t left_out = 0; // (calls out of the picture since the last: commands that draw nothing if one follows)
         VkDrawIndirectCommand first{};
     };
     static bool same_state(const RunKey &a, const RunKey &b);
     static void canonical(RunKey &k);
-    static bool merge(RunKey &run, const RunKey &key);
+    bool merge(RunKey &run, const RunKey &key) const;
+    // Whether a run's program may leave out pixels its triangles cover
+    bool leaves_holes(const Vulkan::Program *program) const;
     static bool alpha_one(const Material &m, uint32_t pass);
     void prepare(const Scene &scene);
     std::shared_ptr<const SceneRecords> make_records(const Scene &scene);
@@ -263,6 +273,8 @@ private:
     // (nullopt: the call cannot join); a run opened by a call (none is open: its state and push constants already
     // set); a call into the open run, its state then `state`; the open run drawn
     bool run_takes(uint32_t record) const;
+    // A draw out of the picture, whose calls would have been next: the open run may go on after them
+    void leave_out(uint32_t first_record, uint32_t calls);
     std::optional<RunKey> joined(const RunKey &key, uint32_t record) const;
     void open_run(const RunKey &key, uint32_t record, const VkDrawIndirectCommand &command, uint32_t slot);
     void extend_run(const RunKey &state, const VkDrawIndirectCommand &command, Vulkan::CommandBuffer &c);
@@ -291,6 +303,9 @@ private:
     // that write Z mark the stencil's decal_won (RunKey::Stencil::mark_won), and the runs of them are settled
     // (settle_run, after the run is drawn)
     bool settles(const Pass &pass, const Material &m, uint32_t record) const;
+    // The Program whose draws from the records this pipeline program draws, count if it is none of theirs
+    size_t records_program(const Vulkan::Program *program) const;
+    static void blend_over(RunKey &key);
     void settle_run(const Pending &r, Vulkan::CommandBuffer &c);
     void own_depth_first(const Pending &r, Vulkan::CommandBuffer &c);
     // (own_depth_first's) the run's calls again with no colour and their own depth, by compare
@@ -315,10 +330,17 @@ private:
     uint32_t instance_of(const Draw &d) const;
     // (each vertex once, scn_placed.h) the scene's jobs (prepare) and their placing, recorded before its passes; a
     // native draw's firstInstance (its job's number, or its instance)
+    // Which of the scene's draws the picture being recorded has nothing of (out_of_view_, by draw)
+    void find_out_of_view(const Scene &scene);
     std::shared_ptr<const ScenePlacing> make_placing(const Scene &scene, const SceneRecords &records);
+    uint32_t end_of_wanted(uint32_t job, uint32_t end) const;
     void place_vertices(Vulkan::CommandBuffer &c);
     uint32_t first_instance(uint32_t index, const Draw &d) const;
     // KF4_SCN_PLACED=0: 0x000's and 0x280's draws as the PC renderer's shaders draw them, each corner its maths whole
+    std::vector<uint8_t> out_of_view_; // (find_out_of_view's)
+    std::vector<uint8_t> job_wanted_;  // (place_vertices's, by job: a draw in the picture has its vertices)
+    // (developers', KF4_SCN_ALL_DRAWN=1: every draw drawn, in the picture or not, as before)
+    const bool leave_out_on_ = !getenv("KF4_SCN_ALL_DRAWN") || atoi(getenv("KF4_SCN_ALL_DRAWN")) == 0;
     const bool placed_on_ = !getenv("KF4_SCN_PLACED") || atoi(getenv("KF4_SCN_PLACED")) != 0;
     std::array<Vulkan::Program *, 2> place_{};
     const PictureDraw *picture_ = nullptr;
@@ -366,6 +388,8 @@ private:
     Vulkan::ImageHandle fog_noise_;            // (pcr_prim.h's u_scn_noise: make_fog_noise)
     Vulkan::BufferHandle fog_uniform_;         // (its ScnFog, prepare_fog's: the scene's recorded last)
     Vulkan::Program *fused_280_ = nullptr;
+    // (Material::fuse_over's, by whether nothing is discarded: early; none without dual-source blending)
+    std::array<Vulkan::Program *, 2> fused_over_280_ = {};
     // (exact Z's settle: each records vertex shader with pcr_depth_reset.frag)
     std::array<Vulkan::Program *, size_t(Program::count)> depth_reset_rec_{};
     // (the own depth of the runs that discard, own_depth: each with pcr_prim.h's SCN_HOLES_ONLY)

@@ -68,6 +68,12 @@ SCENE_AGAIN = [
     # (slice 3d: program 0x280's first pass with its sphere pass in it, one draw: pcr_prim.h's SCN_FUSE_280)
     (os.path.join(PC_SHADERS, name), "scn_" + name.replace(".", "_") + "_fuse",
      ["-DPCR_RECORDS", "-DPCR_DRAWS_APART", "-DSCN_FUSE_280"]) for name in ["pcr_nd280.vert", "pcr_prim_early.frag"]] + [
+    # (the same of a draw whose vertices are placed once, and of a skin that shows what is behind it: SCN_FUSE_OVER)
+    (os.path.join(PC_SHADERS, "pcr_nd280.vert"), "scn_pcr_nd280_vert_fuse_placed",
+     ["-DPCR_RECORDS", "-DPCR_DRAWS_APART", "-DSCN_FUSE_280", "-DSCN_PLACED"]),
+] + [(os.path.join(PC_SHADERS, name), "scn_" + name.replace(".", "_") + "_fuse_over",
+         ["-DPCR_RECORDS", "-DPCR_DRAWS_APART", "-DSCN_FUSE_280", "-DSCN_FUSE_OVER"])
+        for name in ["pcr_prim.frag", "pcr_prim_early.frag"]] + [
     # (each vertex of 0x000's and 0x280's draws worked out once, scn_place_*.comp: port/render/shaders/scn_placed.h)
     (os.path.join(PC_SHADERS, name), "scn_" + name.replace(".", "_") + "_placed",
      ["-DPCR_RECORDS", "-DPCR_DRAWS_APART", "-DSCN_PLACED"]) for name in ["pcr_nd000.vert", "pcr_nd280.vert"]] + [

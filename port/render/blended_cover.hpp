@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -22,19 +23,18 @@ struct SurfaceShape {
 
 // ... and where it is: the part's space to the GS's screen (Vu1Record::vertex, a column every four)
 struct PlacedSurface {
-    const SurfaceShape *shape = nullptr; // (nullptr: not known, taken to be everywhere)
+    std::shared_ptr<const SurfaceShape> shape; // (nullptr: not known, taken to be everywhere)
     std::array<float, 16> to_screen{};
 };
 
 // The shapes of the parts asked for, kept. One thread's.
 class SurfaceShapes {
 public:
-    // Good until the next call.
-    const SurfaceShape *of(const RdMeshData &mesh, const RdPart &part);
+    std::shared_ptr<const SurfaceShape> of(const RdMeshData &mesh, const RdPart &part);
 
 private:
     static constexpr size_t KEPT_MOST = 4096; // (parts: several maps' worth; then all are let go of)
-    std::unordered_map<uint64_t, SurfaceShape> kept_;
+    std::unordered_map<uint64_t, std::shared_ptr<const SurfaceShape>> kept_;
 };
 
 // The nearest Z of the blended surfaces added, at a sample every STEP pixels of a 640x448 screen and a border round it
@@ -42,11 +42,11 @@ private:
 class BlendedCover {
 public:
     BlendedCover();
-    void add(const PlacedSurface &blended);
+    void add(PlacedSurface blended);
     // A solid surface sent now is, at some sample, behind a blended one added or at its Z
-    bool hides(const PlacedSurface &solid) const;
+    bool hides(const PlacedSurface &solid);
     bool empty() const {
-        return empty_;
+        return waiting_.empty() && !drawn_ && !everywhere_;
     }
     void clear();
 
@@ -62,10 +62,29 @@ private:
     };
     template <class Span> static bool each_span(const PlacedSurface &surface, Span &&span);
     template <class Span> static bool triangle_spans(const Corner &a, const Corner &b, const Corner &c, Span &&span);
-    bool may_hide(const PlacedSurface &solid) const;
+    // The box round a surface, placed (Vu1Record::vertex's x, y, z by w, and w)
+    using PlacedBox = std::array<std::array<float, 4>, 8>;
+    static PlacedBox placed_box(const PlacedSurface &surface);
+    static bool outside(const PlacedBox &box);
+    // ... and what it takes of the screen (in the GS's coordinates) and of the GS's Z: all of both where it comes
+    // nearer the eye than a triangle is cut
+    struct Extent {
+        float left, right, top, bottom, farthest, nearest;
+    };
+    static Extent extent_of(const PlacedBox &box);
+    static bool may_hide(const Extent &blended, const Extent &solid);
+    bool may_hide(const Extent &solid) const;
+    void draw(const PlacedSurface &blended);
+    void draw_those_over(const Extent &solid);
 
+    // Blended surfaces added and not drawn into nearest_ yet: most are over no solid surface sent after them
+    struct Waiting {
+        PlacedSurface surface;
+        Extent extent;
+    };
+    std::vector<Waiting> waiting_;
     std::vector<float> nearest_;      // (WIDTH x HEIGHT; NOTHING: none there)
     std::vector<float> tile_nearest_; // the most of each tile's
-    bool empty_ = true;
+    bool drawn_ = false; // (some of nearest_ is not NOTHING)
     bool everywhere_ = false; // one of no known place was added
 };

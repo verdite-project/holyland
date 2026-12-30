@@ -35,6 +35,7 @@
 #include "port/controls.h"
 #include "port/host.h"
 #include "port/overlay.h"
+#include "port/player_ui.h"
 #include "port/platform.h"
 #include "port/play_priority.h"
 #include "port/thread_name.h"
@@ -1184,6 +1185,7 @@ static int wait_two(void) {
 void port_video_present(void) {
 #ifdef KF4_HAVE_SDL
     int fresh, due, image = 0;
+    int out_w = 0, out_h = 0;
     uint64_t tag = 0;
 
     if (window == NULL && !sim) {
@@ -1191,9 +1193,8 @@ void port_video_present(void) {
     }
     if (window != NULL) {
         /* the size the picture is shown at, for --native-scale auto (port_gs_native_scale) */
-        int out_w, out_h, x, y, w, h;
+        int x, y, w, h;
 
-        out_w = out_h = 0;
         SDL_GetWindowSizeInPixels(window, &out_w, &out_h);
         port_widescreen_window_seen(out_w, out_h); /* (Fill's shape) */
         if (out_w > 0 && out_h > 0) {
@@ -1206,6 +1207,7 @@ void port_video_present(void) {
         /* (the pictures' thread shows this vblank's too, a little after: port_video_wait; over it the overlay's
            draw lists made here) */
 #ifdef KF4_HAVE_VULKAN_PRESENTER
+        port_player_ui_draw(out_w, out_h); /* (RmlUi's layout is this thread's alone: no picture waits for it) */
         PRESENT_LOCK();
         port_vk_overlay_keep();
         PRESENT_UNLOCK();
@@ -1319,12 +1321,13 @@ void port_video_show_blank(void) {
 #ifdef KF4_HAVE_SDL
 /* --frame-rate above 60: the pictures between two vblanks, each shown at its time. With the Vulkan
    presenter a thread of their own shows them, so that the game's own work between two vblanks (a few
-   milliseconds, often without a call into the kernel) does not hold them up. ImGui's frame is the game
-   thread's: it makes the overlay's draw lists once a vblank and the thread draws those over each picture
+   milliseconds, often without a call into the kernel) does not hold them up. ImGui's and RmlUi's frames are the game
+   thread's: it makes what they draw once a vblank and the thread draws that over each picture
    (port_vk_overlay_keep). Left to the game thread, the minimap or the extended stats on screen made the pictures
    come late and a quarter of them were left out as the view turned (2026-11-22, 1416 against 187 in 40 s at
-   120 Hz). The thread leaves them to the game's thread only while the player menu is shown or a test picture
-   is due (port_overlay_each_picture). With SDL_Renderer (which is the game thread's) they are the game thread's always:
+   120 Hz), and anything of RmlUi's (the profiler, a message) took 959 pictures a second to 544 (2026-12-30). The
+   thread leaves them to the game's thread only while the game is held (the player menu pausing it, the full map: no
+   pictures come) or a test picture is due (port_overlay_each_picture). With SDL_Renderer (which is the game thread's) they are the game thread's always:
    shown while it waits for the next vblank (port_video_wait) and whenever it is in the kernel meanwhile
    (port_video_poll). (Between 30 and 60 the same; at 60 and 30 every picture is a vblank's own, shown by port_video_present.) */
 static int between_thread_up; /* (atomic: the thread reads it, and runs before between_start sets it) */

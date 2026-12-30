@@ -244,6 +244,12 @@ bool same_reads(const pcr::PagesRead &a, const pcr::PagesRead &b) {
     return true;
 }
 
+// The rows of a page (8 KB) of a texture format
+uint32_t page_rows_of(uint32_t psm) {
+    const uint32_t bits = gsn_psm_bits(psm);
+    return is_word_format(psm) ? 32 : bits == 4 ? 128 : 64;
+}
+
 struct Run {
     Rng rng;
     pcr::TextureStore store;
@@ -312,8 +318,22 @@ struct Run {
         return random_bytes(n);
     }
 
+    // An upload of one to four whole pages, as most of the game's are: some in place of one already there, whole or in
+    // part, and then taken in part by the others
+    void whole_pages_upload() {
+        const uint32_t psm = kTextureFormats[rng.below(9)];
+        const uint32_t across = 1 + rng.below(2), down = 1 + rng.below(2);
+        const uint32_t w = across * (gsn_psm_bits(psm) <= 8 ? 128 : 64), h = down * page_rows_of(psm);
+        upload({bitbltbuf_of(rng.below(24) * 32, w / 64, psm), 0, uint64_t(w) | uint64_t(h) << 32},
+               random_bytes(size_t(w) * h * gsn_psm_bits(psm) / 8));
+    }
+
     // An upload anywhere near the others: random format, place, size; some wrap at 2048 or 4 MB
     void random_upload() {
+        if (rng.one_in(3)) {
+            whole_pages_upload();
+            return;
+        }
         uint32_t psm = kTextureFormats[rng.below(9)];
         uint32_t bp = rng.one_in(16) ? 16384 - 1 - rng.below(64) : rng.below(2048);
         uint32_t bw = 1 + rng.below(8);
@@ -339,7 +359,7 @@ struct Run {
             if ((p.psm == GSN_PSMT8 || p.psm == GSN_PSMT4) && (p.tbw[l] & 1)) {
                 p.tbw[l]++;
             }
-            p.tbp[l] = rng.below(2048);
+            p.tbp[l] = rng.one_in(2) ? rng.below(24) * 32 : rng.below(2048);
             pcr::TransferRegs regs{bitbltbuf_of(p.tbp[l], p.tbw[l], p.psm), 0, uint64_t(w) | uint64_t(h) << 32};
             upload(regs, random_bytes((size_t(w) * h * bits + 7) / 8));
         }
@@ -670,6 +690,29 @@ struct Run {
         }
     }
 
+    // Textures as the game sends most: many at once, laid out as the GS's memory is to hold them and sent as PSMCT32,
+    // each then read in its own format, from any block, at any buffer width, mipmapped or not, some past what was sent
+    void textures_in_one_upload() {
+        const uint32_t bw = 1 + rng.below(3), width = 64 * bw - 8 * (rng.one_in(4) ? rng.below(4) : 0);
+        const uint32_t x = rng.one_in(4) ? 64 * bw - width : 0, y = rng.one_in(4) ? 8 * rng.below(4) : 0;
+        const uint32_t height = 8 * (4 + rng.below(60)), bp = rng.one_in(3) ? rng.below(4096) : 32 * rng.below(128);
+        upload({bitbltbuf_of(bp, bw, GSN_PSMCT32), uint64_t(x) << 32 | uint64_t(y) << 48, uint64_t(width) | uint64_t(height) << 32},
+               random_bytes(size_t(width) * height * 4));
+        const uint32_t blocks = (y + height) / 32 * bw * 32;
+        for (int i = 0; i < 12; i++) {
+            const uint32_t psm = std::array<uint32_t, 3>{GSN_PSMT8, GSN_PSMT4, GSN_PSMCT32}[rng.below(3)];
+            const uint32_t tw = 3 + rng.below(5), th = 3 + rng.below(5), levels = rng.one_in(3) ? 1 + rng.below(3) : 0;
+            pcr::TextureRegs regs;
+            regs.clamp = 5;
+            regs.tex1 = uint64_t(levels) << 2 | uint64_t(levels ? 4 : 0) << 6;
+            regs.tex0 = tex0_of(bp + rng.below(blocks + 1), 1 + rng.below(4), psm, tw, th);
+            for (uint32_t l = 1; l <= levels; l++) {
+                regs.miptbp1 |= (uint64_t(bp + rng.below(blocks + 1)) | uint64_t(1 + rng.below(4)) << 14) << ((l - 1) * 20);
+            }
+            check(regs, 1 + rng.below(1u << tw), 1 + rng.below(1u << th));
+        }
+    }
+
     // A stretch's reads watched in both stores, from now or until now: the same pages with the same signatures
     void watch_round() {
         if (!watching) {
@@ -757,6 +800,9 @@ bool run_seed(uint64_t seed) {
     Run run(seed, limits);
     run.edges();
     run.wider_than_buffer();
+    for (int i = 0; i < 40; i++) {
+        run.textures_in_one_upload();
+    }
     for (int i = 0; i < 6000; i++) {
         run.step();
     }
@@ -765,7 +811,7 @@ bool run_seed(uint64_t seed) {
     pcr::TextureStoreCounts c = run.store.counts();
     printf("seed %llu: %llu uploads (%llu sent again, %llu from their chunk), %llu draws, %llu copies (%llu read back as uploads), %llu read-backs, %llu forgets; textures %llu from uploads, %llu drawn, "
            "%llu not uploaded (%llu mipmapped, %llu in another format); %llu texels compared; CLUTs %llu compared (%llu "
-           "CSM2, %llu of 16); store: %llu chunks kept, %llu decodes (%llu copied), %llu hits, %llu answered kept, %llu CLUT decodes, %llu refused; "
+           "CSM2, %llu of 16); store: %llu chunks kept, %llu decodes (%llu copied, %llu from the blocks sent), %llu hits, %llu answered kept, %llu CLUT decodes, %llu refused; "
            "%llu stretches compared\n",
            (unsigned long long)seed, (unsigned long long)t.uploads, (unsigned long long)t.sent_again, (unsigned long long)t.made_again,
            (unsigned long long)t.draws,
@@ -773,12 +819,14 @@ bool run_seed(uint64_t seed) {
            (unsigned long long)t.answers[1], (unsigned long long)t.answers[2], (unsigned long long)t.mipmapped,
            (unsigned long long)t.other_format, (unsigned long long)t.texels, (unsigned long long)t.clut_compared,
            (unsigned long long)t.clut_csm2, (unsigned long long)t.clut_16, (unsigned long long)c.chunks_kept,
-           (unsigned long long)c.decodes, (unsigned long long)c.decodes_copied, (unsigned long long)c.decode_hits, (unsigned long long)c.resolves_kept,
+           (unsigned long long)c.decodes, (unsigned long long)c.decodes_copied,
+           (unsigned long long)c.decodes_from_blocks, (unsigned long long)c.decode_hits, (unsigned long long)c.resolves_kept,
            (unsigned long long)c.clut_decodes, (unsigned long long)c.uploads_refused, (unsigned long long)t.stretches);
     Tally check = t;
     bool met_all = t.answers[0] > 100 && c.resolves_kept > 100 && t.stretches > 20 && t.answers[1] > 0 && t.answers[2] > 0 && t.mipmapped > 0 && t.other_format > 0 &&
                    t.clut_compared > 50 && t.sent_again > 0 && t.clut_csm2 > 0 && t.clut_16 > 0 && c.uploads_refused > 0 &&
-                   c.decodes_copied > 20 && c.decodes_copied < c.decodes;
+                   c.decodes_copied > 20 && c.decodes_from_blocks > 50 &&
+                   c.decodes_copied + c.decodes_from_blocks < c.decodes;
     if (!met_all) {
         fail(check, "a kind of answer was not met: the test tests too little");
     }
@@ -1140,6 +1188,92 @@ bool partly_written_page() {
     return expect_true(written_over.pages[page], "an upload over owned blocks did not read them first") && ok;
 }
 
+// A page one upload fills, then taken in part by another, then whole again by the first, and by the second's place
+// alone: who a texture of either half is read from each time
+bool whole_page_taken_in_part() {
+    Rng rng{31};
+    pcr::TextureStore store;
+    const uint32_t psm = GSN_PSMCT32, page = 40;
+    const pcr::TransferRegs whole = upload_regs(page * 32, 1, psm, 64, 32);
+    const pcr::TransferRegs bottom = upload_regs_at(page * 32, 1, psm, 0, 16, 64, 16);
+    const std::vector<uint8_t> whole_bytes = bytes_from(rng, 8192), bottom_bytes = bytes_from(rng, 4096);
+    const auto read_from = [&](uint32_t rows_log2) {
+        pcr::TextureRegs t;
+        t.tex0 = tex0_of(page * 32, 1, psm, 6, rows_log2);
+        return store.resolve(t, 64, 1u << rows_log2).key.chunks;
+    };
+    using Chunks = std::vector<uint64_t>;
+    store.upload(whole, whole_bytes);
+    const uint64_t first = store.last_chunk();
+    const uint64_t held_whole = store.page_signature(page);
+    bool ok = expect_true(read_from(5) == Chunks{first}, "a page filled is not read from its upload");
+    store.upload(bottom, bottom_bytes);
+    const uint64_t second = store.last_chunk();
+    ok = expect_true(read_from(4) == Chunks{first}, "a page taken in part: the rest is not the first upload's") && ok;
+    ok = expect_true(read_from(5) == Chunks{first, second}, "a page taken in part is not read from both") && ok;
+    ok = expect_true(store.page_signature(page) != held_whole, "a page taken in part answers as it did whole") && ok;
+    store.upload(whole, whole_bytes);
+    ok = expect_true(store.last_chunk() == first && read_from(5) == Chunks{first},
+                     "a page filled again is not read from its upload alone") && ok;
+    ok = expect_true(store.page_signature(page) == held_whole, "a page filled again does not answer as it did") && ok;
+    store.drawn(pcr::VramRect{page * 32, 1, psm, 0, 0, 64, 32});
+    pcr::TextureRegs t;
+    t.tex0 = tex0_of(page * 32, 1, psm, 6, 5);
+    return expect_true(store.resolve(t, 64, 32).source == TextureSource::DrawnSurface,
+                       "a page filled, then drawn over, is still its upload's") && ok;
+}
+
+// An upload wider than its buffer goes on into the pages after, over some of its own blocks: here page 1 gets 32 blocks,
+// four of them twice, and four none. Those four are still the upload's before.
+bool upload_wider_than_its_buffer() {
+    Rng rng{41};
+    ReferenceGs gs;
+    pcr::TextureStore store;
+    const auto send = [&](const pcr::TransferRegs &regs, size_t size) {
+        const std::vector<uint8_t> bytes = bytes_from(rng, size);
+        gs.upload(regs, bytes);
+        store.upload(regs, bytes);
+    };
+    send(upload_regs(0, 1, GSN_PSMCT32, 64, 96), 64 * 96 * 4); // (pages 0 to 2)
+    send({bitbltbuf_of(0, 1, GSN_PSMCT32), uint64_t(32) << 32 | uint64_t(8) << 48, uint64_t(96) | uint64_t(40) << 32},
+         96 * 40 * 4);
+    // (page 1 alone: read with the others, the upload before is written for theirs)
+    const pcr::TransferRegs read{bitbltbuf_of(32, 1, GSN_PSMCT32) >> 32, 0, uint64_t(64) | uint64_t(32) << 32};
+    std::vector<uint8_t> mine;
+    if (!expect_true(store.read_back(read, mine), "a page under a wide upload was not read back")) {
+        return false;
+    }
+    std::vector<uint8_t> want(mine.size());
+    gsn_vram_read_image(gs.vram.data(), read.bitbltbuf, read.trxpos, read.trxreg, want.data(), want.size() / 16);
+    return expect_true(mine == want, "a page an upload covers in part was held as all its own");
+}
+
+// An upload that owns nothing any more is let go where none are to be kept, whether its page was taken whole, a part at a
+// time or whole after a part; one that owns a part still is kept
+bool replaced_uploads_let_go() {
+    Rng rng{37};
+    pcr::TextureStoreLimits none_kept;
+    none_kept.unowned_chunk_bytes = 0;
+    pcr::TextureStore store(none_kept);
+    const uint32_t psm = GSN_PSMCT32, page = 40;
+    const pcr::TransferRegs whole = upload_regs(page * 32, 1, psm, 64, 32);
+    const pcr::TransferRegs top = upload_regs_at(page * 32, 1, psm, 0, 0, 64, 16);
+    const pcr::TransferRegs bottom = upload_regs_at(page * 32, 1, psm, 0, 16, 64, 16);
+    const auto send = [&](const pcr::TransferRegs &regs, size_t bytes) {
+        store.upload(regs, bytes_from(rng, bytes));
+        return store.last_chunk();
+    };
+    const auto kept = [&](uint64_t chunk) { return store.chunk_bytes(chunk) != nullptr; };
+    const uint64_t first = send(whole, 8192), second = send(whole, 8192);
+    bool ok = expect_true(!kept(first) && kept(second), "a page taken whole: its upload before is not let go");
+    const uint64_t half = send(top, 4096);
+    ok = expect_true(kept(second), "a page taken in part: its upload is let go") && ok;
+    send(bottom, 4096);
+    ok = expect_true(!kept(second), "a page taken a part at a time: its upload before is not let go") && ok;
+    send(whole, 8192);
+    return expect_true(!kept(half), "a page taken whole after its parts: their uploads are not let go") && ok;
+}
+
 // ---- Resolve's answers kept ---------------------------------------------------------------------
 // The same question again is answered kept while its pages answer the same, and walked once one changed: the answer
 // every time the walking store's
@@ -1210,6 +1344,19 @@ bool kept_answers() {
     ok = expect_true(ask(empty, "a page drawn into is not the walk's answer") == TextureSource::DrawnSurface,
                      "a page no upload owns, drawn into, is not DrawnSurface") && ok;
 
+    // two textures sent in turn to one place, as the game does each frame: each answer kept past the other's
+    const std::vector<uint8_t> second = bytes_from(rng, 8192);
+    const auto send_and_ask = [&](const std::vector<uint8_t> &sent) {
+        both([&](pcr::TextureStore &s) { s.upload(upload_regs(page * 32, 1, psm, 64, 32), sent); });
+        ask(regs, "two uploads in turn: not the walk's answer");
+    };
+    send_and_ask(bytes);
+    send_and_ask(second);
+    kept = store.counts().resolves_kept;
+    send_and_ask(bytes);
+    send_and_ask(second);
+    ok = expect_true(kept_since(kept) == 2, "two uploads in turn: their answers were not kept") && ok;
+
     // watched: a kept answer notes the blocks the walk read
     both([&](pcr::TextureStore &s) { s.watch_reads(); });
     kept = store.counts().resolves_kept;
@@ -1222,6 +1369,55 @@ bool kept_answers() {
     kept = store.counts().resolves_kept;
     ask(regs, "after forget, not the walk's answer");
     return expect_true(kept_since(kept) == 0, "an answer kept from before forget was used") && ok;
+}
+
+// ---- Copies made from their upload's bytes --------------------------------------------------------
+// A texture scrolled as the game does it, its rows copied round to another place by two copies: each made from the
+// upload's bytes, in every format, and the texture there the GS's. Copies those bytes do not answer go by VRAM: an odd
+// nibble's place, over what is read, another format.
+bool copies_as_sent() {
+    Rng rng{31};
+    bool ok = true;
+    constexpr uint32_t WIDTH = 64, HEIGHT = 64, FROM = 96 * 32, TO = 160 * 32, BW = 2;
+    for (uint32_t psm : kTextureFormats) {
+        ReferenceGs gs;
+        pcr::TextureStore store;
+        const std::vector<uint8_t> bytes = bytes_from(rng, size_t(WIDTH) * HEIGHT * gsn_psm_bits(psm) / 8);
+        const pcr::TransferRegs sent{bitbltbuf_of(FROM, BW, psm), 0, uint64_t(WIDTH) | uint64_t(HEIGHT) << 32};
+        gs.upload(sent, bytes);
+        store.upload(sent, bytes);
+        const auto copy = [&](uint32_t to_psm, uint32_t x, uint32_t y, uint32_t to_bp, uint32_t to_y, uint32_t w, uint32_t h) {
+            const pcr::TransferRegs regs{bitbltbuf_of(to_bp, BW, to_psm) | bitbltbuf_of(FROM, BW, psm) >> 32,
+                                         uint64_t(x) | uint64_t(y) << 16 | uint64_t(to_y) << 48,
+                                         uint64_t(w) | uint64_t(h) << 32};
+            const uint64_t before = store.counts().copies_as_sent;
+            gsn_vram_copy(gs.vram.data(), regs.bitbltbuf, regs.trxpos, regs.trxreg);
+            store.copied(regs);
+            return store.counts().copies_as_sent != before;
+        };
+        const auto as_the_gs = [&](uint32_t bp, uint32_t w, uint32_t h) {
+            const pcr::TransferRegs regs{bitbltbuf_of(bp, BW, psm) >> 32, 0, uint64_t(w) | uint64_t(h) << 32};
+            std::vector<uint8_t> mine;
+            if (!store.read_back(regs, mine)) {
+                return false;
+            }
+            std::vector<uint8_t> want(mine.size());
+            gsn_vram_read_image(gs.vram.data(), regs.bitbltbuf, regs.trxpos, regs.trxreg, want.data(), want.size() / 16);
+            return mine == want;
+        };
+        for (uint32_t line : {1u, 13u, 63u}) {
+            ok = expect_true(copy(psm, 0, 0, TO, HEIGHT - line, WIDTH, line), "a scroll's first rows went by VRAM") && ok;
+            ok = expect_true(copy(psm, 0, line, TO, 0, WIDTH, HEIGHT - line), "a scroll's other rows went by VRAM") && ok;
+            ok = expect_true(as_the_gs(TO, WIDTH, HEIGHT), "a scrolled texture is not the GS's") && ok;
+        }
+        ok = expect_true(copy(psm, 8, 5, TO, 0, 16, 7) && as_the_gs(TO, 16, 7), "a part of the rows is not the GS's") && ok;
+        if (gsn_psm_bits(psm) == 4) {
+            ok = expect_true(!copy(psm, 3, 0, TO, 0, 16, 7) && as_the_gs(TO, 16, 7), "an odd nibble's place") && ok;
+        }
+        ok = expect_true(!copy(psm, 0, 0, FROM, 8, WIDTH, HEIGHT - 8) && as_the_gs(FROM, WIDTH, HEIGHT),
+                         "a copy over what it reads") && ok;
+    }
+    return ok;
 }
 
 // ---- A read-back part drawn over (issue 245) ------------------------------------------------------
@@ -1332,7 +1528,11 @@ int main(int argc, char **argv) {
     ok = clut_signatures() && ok;
     ok = reupload_in_stretch() && ok;
     ok = partly_written_page() && ok;
+    ok = whole_page_taken_in_part() && ok;
+    ok = upload_wider_than_its_buffer() && ok;
+    ok = replaced_uploads_let_go() && ok;
     ok = kept_answers() && ok;
+    ok = copies_as_sent() && ok;
     ok = read_back_part_drawn() && ok;
     for (uint64_t seed : seeds) {
         ok = run_seed(seed) && ok;

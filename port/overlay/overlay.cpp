@@ -340,10 +340,11 @@ extern "C" int port_overlay_visible(void) {
 }
 
 extern "C" int port_overlay_each_picture(void) {
-    // The full map holds the game: no pictures come while it is open, so the pictures' thread would show nothing
-    // and the map, drawn again each vblank as it is hovered, zoomed and dragged, would stay as it opened (above 60
-    // pictures a second, since cc421100). The game's thread draws the window each vblank instead, as at 60.
-    return port_player_ui_visible() || (ready && (shot_pending() || port_automap_full_open()));
+    // While the game is held (the full map, the player menu pausing it, the wait for the pipelines) no pictures come, so
+    // the pictures' thread would show nothing and the map or the menu, drawn again each vblank as it is hovered and
+    // moved through, would stay as it opened. The game's thread draws the window each vblank instead, as at 60.
+    return port_overlay_paused() || port_gs_shaders_running() ||
+           (ready && (shot_pending() || port_automap_full_open()));
 }
 
 extern "C" void *port_overlay_draw_data(void) {

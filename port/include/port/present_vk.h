@@ -27,9 +27,9 @@ int port_vk_open(void *sdl_window);
 int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t height, int image, uint64_t tag, int overlay,
                     int no_wait);
 /* (the game's thread, under video.c's present lock, once a vblank while the pictures' thread shows every picture) The
-   overlay's draw lists made now and kept: the pictures' thread's presents (overlay 0) draw the kept ones over each
-   picture while the overlay is visible, so that the minimap or the extended stats on screen do not take the pictures
-   off their thread. Nothing visible: none kept. */
+   overlay's draw lists made now and kept, and the player menu's picture last made (port_player_ui_draw, before it): the
+   pictures' thread's presents (overlay 0) draw the kept ones over each picture, so that nothing drawn over the game
+   takes the pictures off their thread. Nothing visible: none kept. */
 void port_vk_overlay_keep(void);
 /* Waits for the screen's refresh (FIFO) or not (immediate, else mailbox), from the next picture */
 void port_vk_set_vsync(int on);

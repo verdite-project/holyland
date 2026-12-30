@@ -1,6 +1,6 @@
 // The player menu's triangles drawn with Vulkan (port/ui/ui_frame.hpp), in the Vulkan presenter's render pass over
 // the picture (port/platform/present_vk.cpp). Its own pipeline, textures, buffers and descriptor sets, on the
-// presenter's device; the game's thread, as the presenter.
+// presenter's device; whichever thread presents, under video.c's present lock.
 #pragma once
 
 #define VK_NO_PROTOTYPES
@@ -23,8 +23,13 @@ struct UiVkSetup {
 bool ui_vk_open(const UiVkSetup &setup);
 // After vkQueueWaitIdle: everything let go
 void ui_vk_close();
-// Outside the render pass, in frame slot's command buffer once its fence has passed: the frame's textures made and
-// uploaded, those it lets go of freed once no frame in flight uses them, its vertices and indices written
-void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot, const ui::Frame &frame);
-// Inside the render pass, on an extent of width x height pixels: the frame's draws
-void ui_vk_draw(VkCommandBuffer cmd, uint32_t slot, const ui::Frame &frame, uint32_t width, uint32_t height);
+// (the game's thread) The menu's picture drawn over every picture presented from now on, copied; nullptr: none
+void ui_vk_keep(const ui::Frame *frame);
+// Whether there is one: prepare and draw are then wanted for each picture
+bool ui_vk_kept();
+// Outside the render pass, in frame slot's command buffer once its fence has passed: the kept picture's new textures
+// made and uploaded, those let go of freed once no frame in flight uses them, its vertices and indices written if the
+// slot has not got them already
+void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot);
+// Inside the render pass, on an extent of width x height pixels: the kept picture's draws
+void ui_vk_draw(VkCommandBuffer cmd, uint32_t slot, uint32_t width, uint32_t height);

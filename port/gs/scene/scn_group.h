@@ -3,6 +3,8 @@
 // share an indirect draw. Where the builder finds a pair order-independent (the skin opaque and writing Z, both tested
 // GEQUAL), the draws of a run of such pairs are drawn all skins first, then all shines: each shine passes the Z test
 // only where its own skin is still frontmost, which is where it showed before. Triangles tied in Z may differ.
+// The menus' figure and items, which the game sends as the GIF's triangles, are such pairs too: each strip lit, then its
+// texture added over it (scn_build.cpp's mark_gif_pair).
 #pragma once
 
 #include <algorithm>

@@ -132,8 +132,11 @@ struct ClutColours {
 // A texture's colours as the GPU's sampler reads them (RGBA8, every level back to back at texture.level_start's
 // places): Index8 through clut, Rgba8 with TEXA applied as the GS applies it to psm (PSMCT24/Z24: A is TA0;
 // PSMCT16/16S/Z16/Z16S: TA1 where bit 15 was set, else TA0; with AEM, A 0 where the colour is black and the alpha
-// would have been TA0; PSMCT32/Z32: as they are). texa is the TEXA register.
-std::vector<uint32_t> colour_texels(const DecodedTexture &texture, uint32_t psm, const ClutColours &clut, uint64_t texa);
+// would have been TA0; PSMCT32/Z32: as they are). texa is the TEXA register. memory: a vector no longer wanted (a
+// texture's colours before), whose memory the answer uses again: a few megabytes new from the system for each texture
+// cost more than the colours.
+std::vector<uint32_t> colour_texels(const DecodedTexture &texture, uint32_t psm, const ClutColours &clut, uint64_t texa,
+                                    std::vector<uint32_t> memory = {});
 
 struct TextureStoreLimits {
     size_t decoded_bytes = size_t(256) << 20; // decoded textures kept (least recently used let go)
@@ -145,10 +148,12 @@ struct TextureStoreCounts {
     uint64_t uploads = 0, upload_bytes = 0, uploads_refused = 0;
     uint64_t chunks_new = 0, chunks_kept = 0, chunk_bytes_kept = 0;
     uint64_t decodes_copied = 0; // (of decodes: the uploads' pixels copied, not read through VRAM)
+    uint64_t decodes_from_blocks = 0; // (of decodes: read from the blocks of one upload, not through VRAM either)
     uint64_t resolves = 0, decodes = 0, decode_hits = 0, decoded_bytes_kept = 0;
     uint64_t resolves_kept = 0; // (of resolves: answered from a kept answer, without the walk)
     uint64_t clut_loads = 0, clut_decodes = 0, clut_hits = 0;
     uint64_t copies_as_uploads = 0; // local copies whose source was uploads': uploads of what they wrote
+    uint64_t copies_as_sent = 0;    // (of copies_as_uploads: made from their upload's bytes, without VRAM)
     uint64_t read_backs = 0, read_backs_refused = 0;
     uint64_t read_backs_uploads = 0; // read_back_uploads' answers (a read-back read_back refused, as far as uploads go)
     uint64_t uploads_again = 0; // (of uploads: made again from their chunk)

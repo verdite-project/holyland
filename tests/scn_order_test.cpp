@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -44,6 +45,11 @@ SurfaceShape square(float x, float y, float size, float z) {
     return shape_of({{x, y, z}, {x + size, y, z}, {x, y + size, z}, {x + size, y + size, z}}, {0, 1, 2, 1, 2, 3});
 }
 
+// (a surface of its own, as the shapes kept are)
+PlacedSurface at_place(const SurfaceShape &shape, const std::array<float, 16> &to_screen = TO_SCREEN) {
+    return {std::make_shared<const SurfaceShape>(shape), to_screen};
+}
+
 struct Fake {
     SurfaceSort surface;
     char name;
@@ -58,7 +64,7 @@ std::string ordered(const std::string &in) {
         const bool solid = c >= 'A' && c <= 'Z', small = c >= 'a' && c <= 'z';
         const SurfaceShape at = square(float(solid ? c - 'A' : small ? c - 'a' : 0) * 24.0f, 40, 20, solid ? 100 : 200);
         const SurfaceSort sort = solid ? SurfaceSort::solid : small ? SurfaceSort::blended : SurfaceSort::none;
-        draws.push_back({blended.sent(sort, {&at, TO_SCREEN}), c});
+        draws.push_back({blended.sent(sort, at_place(at)), c});
     }
     scn::solid_surfaces_first(std::span<Fake>(draws));
     std::string out;
@@ -89,8 +95,8 @@ void orders() {
 
 bool hidden(const SurfaceShape &blended, const SurfaceShape &solid, const std::array<float, 16> &to_screen = TO_SCREEN) {
     BlendedCover cover;
-    cover.add({&blended, to_screen});
-    return cover.hides({&solid, to_screen});
+    cover.add(at_place(blended, to_screen));
+    return cover.hides(at_place(solid, to_screen));
 }
 
 void covers() {
@@ -111,13 +117,22 @@ void covers() {
 
     BlendedCover cover;
     const SurfaceShape behind = square(120, 120, 20, 400);
-    check(cover.empty() && !cover.hides({&behind, TO_SCREEN}) && !cover.hides({}), "nothing added hides nothing");
+    check(cover.empty() && !cover.hides(at_place(behind)) && !cover.hides({}), "nothing added hides nothing");
     cover.add({});
-    check(cover.hides({&behind, TO_SCREEN}), "one of no known place is everywhere");
+    check(cover.hides(at_place(behind)), "one of no known place is everywhere");
     cover.clear();
-    check(cover.empty() && !cover.hides({&behind, TO_SCREEN}), "cleared");
-    cover.add({&veil, TO_SCREEN});
+    check(cover.empty() && !cover.hides(at_place(behind)), "cleared");
+    cover.add(at_place(veil));
     check(cover.hides({}), "nor is a solid of no known place moved");
+    // one behind the second alone of two, asked after one that is behind neither
+    cover.clear();
+    const SurfaceShape further = square(300, 100, 100, 500);
+    cover.add(at_place(veil));
+    cover.add(at_place(further));
+    check(!cover.hides(at_place(square(120, 120, 20, 600))), "before both");
+    check(cover.hides(at_place(square(320, 120, 20, 400))), "behind the second");
+    check(cover.hides(at_place(square(120, 120, 20, 400))), "then behind the first");
+    check(!cover.hides(at_place(square(210, 120, 80, 400))), "between them");
 }
 
 // Seen in perspective: x, y by w, w the depth, Z nearer larger
@@ -136,6 +151,23 @@ void eyes() {
     check(hidden(floor(50), floor(80), eye), "a floor that goes past the eye, one below it");
     check(!hidden(floor(80), floor(50), eye), "... and one above it");
     check(!hidden(wall(-100, 50), wall(-200, 50), eye), "behind the eye");
+    // surfaces past one side of the screen and its border (64 pixels) or part way over it: at depth 100 a pixel is 1/3
+    const auto beside = [](float x, float y, float depth) {
+        return shape_of({{x, y, depth}, {x + 40, y, depth}, {x, y + 40, depth}, {x + 40, y + 40, depth}}, {0, 1, 2, 1, 2, 3});
+    };
+    const SurfaceShape far_wall = wall(200, 2000);
+    const struct {
+        float x, y;
+        bool seen;
+    } places[] = {{-166, 0, true}, {-170, 0, false}, {126, 0, true}, {130, 0, false},
+                  {0, -134, true}, {0, -138, false}, {0, 94, true},  {0, 98, false}};
+    for (const auto &at : places) {
+        check(hidden(beside(at.x, at.y, 100), far_wall, eye) == at.seen, "a surface over a side of the screen, or past it");
+        check(hidden(wall(50, 2000), beside(at.x, at.y, 100), eye) == at.seen, "... and one behind a surface everywhere");
+    }
+    // from behind the eye, beside it, to far off before it
+    const SurfaceShape slope = shape_of({{-900, 50, -300}, {-800, 50, -300}, {0, 50, 900}, {100, 50, 900}}, {0, 1, 2, 1, 2, 3});
+    check(hidden(wall(2000, 9000), slope, eye) == false && hidden(slope, wall(2000, 9000), eye), "one that starts behind the eye");
 }
 
 // Random surfaces drawn as sent and as ordered, at each of the cover's samples: the same picture
@@ -159,7 +191,7 @@ void pictures() {
                 corners.push_back({x + float(upto(160)), y + float(upto(160)), z + float(upto(3) * 20)});
             }
             Sent s{SurfaceSort::none, upto(2) == 0, i, shape_of(std::move(corners), {0, 1, 2})};
-            s.surface = blended.sent(s.blended ? SurfaceSort::blended : SurfaceSort::solid, {&s.shape, TO_SCREEN});
+            s.surface = blended.sent(s.blended ? SurfaceSort::blended : SurfaceSort::solid, at_place(s.shape));
             draws.push_back(std::move(s));
         }
         const auto picture = [&] {
@@ -221,7 +253,7 @@ void shapes() {
     RdPart part{};
     part.batch_count = 2;
     SurfaceShapes kept;
-    const SurfaceShape *s = kept.of(mesh, part);
+    const std::shared_ptr<const SurfaceShape> s = kept.of(mesh, part);
     check(s != nullptr && s->corners.size() == 5 && s->triangles == std::vector<uint32_t>{2, 3, 4}, "the part's triangles");
     check(s != nullptr && s->low == std::array<float, 3>{0, 0, -4} && s->high == std::array<float, 3>{40, 0, 0}, "its box");
     check(kept.of(mesh, part) == s, "the same again (kept)");

@@ -37,6 +37,24 @@ layout(push_constant, std430) uniform PlacePush {
     uint first_job;
 } place_push;
 
+// The sphere-mapped pass's S, T and Q, ((Ms * normal).xy + 1 * 1) * 0.5 and 1; and its colour, white with vertex 1's
+// alpha (pcr_nd280.vert's)
+vec3 sphere_stq(uint slot, int s) {
+    vec4 acc = vu_transform3(d.sphere[s], qf(slot, 1u).xyz);
+    return vec3(vu_mul(vu_add(acc.x, 1.0), 0.5), vu_mul(vu_add(acc.y, 1.0), 0.5), 1.0);
+}
+uint sphere_rgba(uint slot) {
+    uint one = slot - 2u * uint(mesh.q[slot * 4u + 4u].x) + 2u;
+    float a1 = min(vu_add(vu_mul(qf(one, 3u).w, d.scale.w), d.bias.w), 255.0);
+    return scn_pack_rgba(uvec4(255u, 255u, 255u, uint(ftoi(a1)) & 0xFFu));
+}
+
+// (SCN_JOB_BOTH_PASSES) What the sphere pass has of its own at a vertex: the rest is the first pass's
+void place_sphere_pass(uint at, uint slot) {
+    placed[at].st = vec4(sphere_stq(slot, vertex_set(slot)), 0.0);
+    placed[at].rgba = sphere_rgba(slot);
+}
+
 // A vertex (its slot) of a pass (sphere: the sphere-mapped one)
 Placed place(uint slot, bool sphere) {
     Placed r;
@@ -71,12 +89,8 @@ Placed place(uint slot, bool sphere) {
         r.st = vec4(qf(slot, 2u).xyz, float((w16 >> 4) & 0xFFu));
         r.rgba = scn_pack_rgba(lit_colour(slot));
     } else {
-        // ((Ms * normal).xy + 1 * 1) * 0.5; Q 1; white, with vertex 1's alpha (pcr_nd280.vert's)
-        vec4 acc = vu_transform3(d.sphere[s], qf(slot, 1u).xyz);
-        r.st = vec4(vu_mul(vu_add(acc.x, 1.0), 0.5), vu_mul(vu_add(acc.y, 1.0), 0.5), 1.0, float((w16 >> 4) & 0xFFu));
-        uint one = slot - 2u * uint(X.x) + 2u;
-        float a1 = min(vu_add(vu_mul(qf(one, 3u).w, d.scale.w), d.bias.w), 255.0);
-        r.rgba = scn_pack_rgba(uvec4(255u, 255u, 255u, uint(ftoi(a1)) & 0xFFu));
+        r.st = vec4(sphere_stq(slot, s), float((w16 >> 4) & 0xFFu));
+        r.rgba = sphere_rgba(slot);
     }
     r.zown = scn_own_zfrac(pl.zf, r.zframe);
     r.pad1 = 0u;
@@ -87,6 +101,14 @@ void main() {
     uvec4 job = jobs[place_push.first_job + gl_WorkGroupID.x];
     d_at = job.x & 0x0FFFFFFFu;
     bool sphere = ((job.x >> 29) & 1u) != 0u;
+    if ((job.x & SCN_JOB_BOTH_PASSES) != 0u) {
+        for (uint i = gl_LocalInvocationID.x; i < job.w; i += 64u) {
+            uint slot = job.y + 2u * i;
+            placed[job.z + 2u * i] = place(slot, false);
+            place_sphere_pass(job.z + 2u * i + 1u, slot);
+        }
+        return;
+    }
     for (uint i = gl_LocalInvocationID.x; i < job.w; i += 64u) {
         placed[job.z + i] = place(job.y + 2u * i, sphere);
     }
