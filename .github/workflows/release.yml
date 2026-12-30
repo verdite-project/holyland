@@ -117,6 +117,8 @@ jobs:
         run: |
           /c/msys64/usr/bin/pacman -Sy --noconfirm mingw-w64-x86_64-glslang
           echo "GLSLANG=C:/msys64/mingw64/bin/glslangValidator.exe" >> "$GITHUB_ENV"
+      - name: unzip (GitHub's Windows images no longer have it)
+        run: command -v unzip || choco install unzip -y --no-progress
       - name: Inno Setup on PATH
         run: echo "C:/Program Files (x86)/Inno Setup 6" >> "$GITHUB_PATH"
       - name: Restore the downloads
@@ -197,6 +199,8 @@ jobs:
         with:
           name: windows
           path: dist
+      - name: unzip (GitHub's Windows images no longer have it)
+        run: command -v unzip || choco install unzip -y --no-progress
       - name: The last published release's installer
         env:
           GH_TOKEN: ${{ github.token }}
