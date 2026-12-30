@@ -25,6 +25,7 @@ extern "C" {
 #include "port/disc_release.h"
 #include "port/game_restart.h"
 #include "port/hands.h"
+#include "port/discord_presence.h"
 #include "port/hud_fade.h"
 #include "port/host.h"
 #include "port/live_settings.h"
@@ -1706,6 +1707,16 @@ void set_bow_reticle(int on) {
     port_settings.bow_reticle = on;
     changed();
 }
+int get_discord() {
+    return port_discord_on();
+}
+void set_discord(int on) {
+    port_discord_set(on);
+    changed();
+}
+bool discord_available() {
+    return port_discord_available() != 0;
+}
 int get_skip_logos() {
     return port_settings.skip_logos != 0;
 }
@@ -2015,6 +2026,10 @@ const SettingRow general_rows[] = {
     {"Title Screen", "", RowKind::heading},
     {"Skip Logos", "Starts at the title's menu, past the logos and PUSH START BUTTON.", RowKind::toggle, on_off, {},
      get_skip_logos, set_skip_logos},
+    {"Discord", "", RowKind::heading, {}, {}, nullptr, nullptr, nullptr, nullptr, discord_available},
+    {"Discord Presence",
+     "While Discord is running, your profile shows the map you are on, your level, HP, MP and the time played.",
+     RowKind::toggle, on_off, {}, get_discord, set_discord, nullptr, nullptr, discord_available},
     {"Menu", "", RowKind::heading},
     {"Pause While Open", "The game holds still while this menu is open.", RowKind::toggle, on_off, {}, get_pause,
      set_pause},
