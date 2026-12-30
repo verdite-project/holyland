@@ -149,6 +149,28 @@ template <class Visit> void each_block(const VramRect &r, Visit &&visit) {
     }
 }
 
+// For each pixel of a block, a row after another: its word of the block, and the nibbles of the word it owns. The same
+// for every block of a format
+struct PixelNibbles {
+    uint8_t word = 0, parts = 0;
+};
+using BlockNibbles = std::array<PixelNibbles, 512>; // (PSMT4's 32 x 16 the most)
+const BlockNibbles &nibbles_of(uint32_t psm) {
+    static const std::vector<BlockNibbles> of_format = [] {
+        std::vector<BlockNibbles> made(64);
+        for (uint32_t format = 0; format < made.size(); format++) {
+            const uint32_t across = gsn_psm_valid(format) ? block_width_px(format) : 0;
+            for (uint32_t i = 0; across != 0 && i < across * block_height_px(format); i++) {
+                int nibble = -1;
+                const uint32_t at = gsn_vram_offset(format, 0, 2, i % across, i / across, &nibble);
+                made[format][i] = {uint8_t(at / 4), pixel_parts(format, at, nibble)};
+            }
+        }
+        return made;
+    }();
+    return of_format[psm & 63];
+}
+
 // The nibbles of the block at (x, y) (each_block's) that the rectangle's pixels are
 Cover cover_in_block(const VramRect &r, uint32_t x, uint32_t y) {
     uint32_t bx = block_width_px(r.psm), by = block_height_px(r.psm);
@@ -157,12 +179,11 @@ Cover cover_in_block(const VramRect &r, uint32_t x, uint32_t y) {
         c.fill(uint64_t(word_parts(r.psm)) * 0x0101010101010101ull);
         return c;
     }
+    const BlockNibbles &nibbles = nibbles_of(r.psm);
     for (uint32_t py = std::max(y, r.y); py < std::min(y + by, r.y + r.height_px); py++) {
         for (uint32_t px = std::max(x, r.x); px < std::min(x + bx, r.x + r.width_px); px++) {
-            int nibble = -1;
-            uint32_t at = gsn_vram_offset(r.psm, r.bp, r.bw, px % kWrap, py % kWrap, &nibble) % 256;
-            uint32_t word = at / 4;
-            c[word / 8] |= uint64_t(pixel_parts(r.psm, at, nibble)) << (word % 8 * 8);
+            const PixelNibbles &pixel = nibbles[(py - y) * bx + (px - x)];
+            c[pixel.word / 8] |= uint64_t(pixel.parts) << (pixel.word % 8 * 8);
         }
     }
     return c;
