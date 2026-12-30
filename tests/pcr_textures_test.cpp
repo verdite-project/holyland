@@ -690,6 +690,29 @@ struct Run {
         }
     }
 
+    // Textures as the game sends most: many at once, laid out as the GS's memory is to hold them and sent as PSMCT32,
+    // each then read in its own format, from any block, at any buffer width, mipmapped or not, some past what was sent
+    void textures_in_one_upload() {
+        const uint32_t bw = 1 + rng.below(3), width = 64 * bw - 8 * (rng.one_in(4) ? rng.below(4) : 0);
+        const uint32_t x = rng.one_in(4) ? 64 * bw - width : 0, y = rng.one_in(4) ? 8 * rng.below(4) : 0;
+        const uint32_t height = 8 * (4 + rng.below(60)), bp = rng.one_in(3) ? rng.below(4096) : 32 * rng.below(128);
+        upload({bitbltbuf_of(bp, bw, GSN_PSMCT32), uint64_t(x) << 32 | uint64_t(y) << 48, uint64_t(width) | uint64_t(height) << 32},
+               random_bytes(size_t(width) * height * 4));
+        const uint32_t blocks = (y + height) / 32 * bw * 32;
+        for (int i = 0; i < 12; i++) {
+            const uint32_t psm = std::array<uint32_t, 3>{GSN_PSMT8, GSN_PSMT4, GSN_PSMCT32}[rng.below(3)];
+            const uint32_t tw = 3 + rng.below(5), th = 3 + rng.below(5), levels = rng.one_in(3) ? 1 + rng.below(3) : 0;
+            pcr::TextureRegs regs;
+            regs.clamp = 5;
+            regs.tex1 = uint64_t(levels) << 2 | uint64_t(levels ? 4 : 0) << 6;
+            regs.tex0 = tex0_of(bp + rng.below(blocks + 1), 1 + rng.below(4), psm, tw, th);
+            for (uint32_t l = 1; l <= levels; l++) {
+                regs.miptbp1 |= (uint64_t(bp + rng.below(blocks + 1)) | uint64_t(1 + rng.below(4)) << 14) << ((l - 1) * 20);
+            }
+            check(regs, 1 + rng.below(1u << tw), 1 + rng.below(1u << th));
+        }
+    }
+
     // A stretch's reads watched in both stores, from now or until now: the same pages with the same signatures
     void watch_round() {
         if (!watching) {
@@ -777,6 +800,9 @@ bool run_seed(uint64_t seed) {
     Run run(seed, limits);
     run.edges();
     run.wider_than_buffer();
+    for (int i = 0; i < 40; i++) {
+        run.textures_in_one_upload();
+    }
     for (int i = 0; i < 6000; i++) {
         run.step();
     }
@@ -785,7 +811,7 @@ bool run_seed(uint64_t seed) {
     pcr::TextureStoreCounts c = run.store.counts();
     printf("seed %llu: %llu uploads (%llu sent again, %llu from their chunk), %llu draws, %llu copies (%llu read back as uploads), %llu read-backs, %llu forgets; textures %llu from uploads, %llu drawn, "
            "%llu not uploaded (%llu mipmapped, %llu in another format); %llu texels compared; CLUTs %llu compared (%llu "
-           "CSM2, %llu of 16); store: %llu chunks kept, %llu decodes (%llu copied), %llu hits, %llu answered kept, %llu CLUT decodes, %llu refused; "
+           "CSM2, %llu of 16); store: %llu chunks kept, %llu decodes (%llu copied, %llu from the blocks sent), %llu hits, %llu answered kept, %llu CLUT decodes, %llu refused; "
            "%llu stretches compared\n",
            (unsigned long long)seed, (unsigned long long)t.uploads, (unsigned long long)t.sent_again, (unsigned long long)t.made_again,
            (unsigned long long)t.draws,
@@ -793,12 +819,14 @@ bool run_seed(uint64_t seed) {
            (unsigned long long)t.answers[1], (unsigned long long)t.answers[2], (unsigned long long)t.mipmapped,
            (unsigned long long)t.other_format, (unsigned long long)t.texels, (unsigned long long)t.clut_compared,
            (unsigned long long)t.clut_csm2, (unsigned long long)t.clut_16, (unsigned long long)c.chunks_kept,
-           (unsigned long long)c.decodes, (unsigned long long)c.decodes_copied, (unsigned long long)c.decode_hits, (unsigned long long)c.resolves_kept,
+           (unsigned long long)c.decodes, (unsigned long long)c.decodes_copied,
+           (unsigned long long)c.decodes_from_blocks, (unsigned long long)c.decode_hits, (unsigned long long)c.resolves_kept,
            (unsigned long long)c.clut_decodes, (unsigned long long)c.uploads_refused, (unsigned long long)t.stretches);
     Tally check = t;
     bool met_all = t.answers[0] > 100 && c.resolves_kept > 100 && t.stretches > 20 && t.answers[1] > 0 && t.answers[2] > 0 && t.mipmapped > 0 && t.other_format > 0 &&
                    t.clut_compared > 50 && t.sent_again > 0 && t.clut_csm2 > 0 && t.clut_16 > 0 && c.uploads_refused > 0 &&
-                   c.decodes_copied > 20 && c.decodes_copied < c.decodes;
+                   c.decodes_copied > 20 && c.decodes_from_blocks > 50 &&
+                   c.decodes_copied + c.decodes_from_blocks < c.decodes;
     if (!met_all) {
         fail(check, "a kind of answer was not met: the test tests too little");
     }

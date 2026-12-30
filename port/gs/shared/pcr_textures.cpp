@@ -721,6 +721,7 @@ struct TextureStore::State {
     void write_chunks(const std::vector<uint64_t> &ids);
     void write_chunks_for(const std::vector<uint64_t> &ids, std::span<const VramRect> read);
     bool copied_from_uploads(const TextureKey &key, DecodedTexture &t) const;
+    bool read_from_blocks_sent(const TextureKey &key, DecodedTexture &t) const;
     std::optional<std::vector<uint8_t>> copied_as_sent(const VramRect &from, const VramRect &to, uint64_t chunk) const;
     std::shared_ptr<const DecodedTexture> decode(const TextureKey &key);
     void keep_decoded(const TextureKey &key, std::shared_ptr<const DecodedTexture> texture);
@@ -1242,6 +1243,129 @@ bool TextureStore::State::copied_from_uploads(const TextureKey &key, DecodedText
     return true;
 }
 
+// How a 256-byte block of the GS's memory written as PSMCT32 is read as another format: for each texel of the block, a
+// row after another, the byte of the block's 8 x 8 pixels as they were sent (a row after another, 4 bytes each) that
+// holds it, and for 4 bits which half
+struct BlockReadAs {
+    static constexpr uint32_t SENT_SIDE = 8, MOST_TEXELS = 512;
+    uint32_t width = 0, height = 0; // (a block of the format, in texels)
+    uint8_t mask = 0;               // (a texel's bits, of its byte shifted)
+    std::array<uint8_t, MOST_TEXELS> byte{}, shift{};
+
+    explicit BlockReadAs(uint32_t psm)
+        : width(block_width_px(psm)), height(block_height_px(psm)), mask(gsn_psm_bits(psm) == 4 ? 0xF : 0xFF) {
+        std::array<uint8_t, 64> sent_at{}; // (the pixel at each word of the block)
+        for (uint32_t i = 0; i < 64; i++) {
+            sent_at[gsn_vram_offset(GSN_PSMCT32, 0, 1, i % SENT_SIDE, i / SENT_SIDE, nullptr) / 4] = uint8_t(i);
+        }
+        for (uint32_t i = 0; i < width * height; i++) {
+            int nibble = -1;
+            const uint32_t at = gsn_vram_offset(psm, 0, 2, i % width, i / width, &nibble);
+            byte[i] = uint8_t(sent_at[at / 4] * 4 + at % 4);
+            shift[i] = nibble > 0 ? 4 : 0;
+        }
+    }
+    // (nullptr: a format no texture sent so has)
+    static const BlockReadAs *of(uint32_t psm) {
+        static const BlockReadAs as_ct32(GSN_PSMCT32), as_t8(GSN_PSMT8), as_t4(GSN_PSMT4);
+        return psm == GSN_PSMCT32 ? &as_ct32 : psm == GSN_PSMT8 ? &as_t8 : psm == GSN_PSMT4 ? &as_t4 : nullptr;
+    }
+};
+
+// Where in a page of PSMCT32 (8 blocks across, 4 down) each of its 32 blocks is
+struct BlockPlace {
+    uint8_t across = 0, down = 0;
+};
+std::array<BlockPlace, kBlocksPerPage> ct32_block_places() {
+    std::array<BlockPlace, kBlocksPerPage> places{};
+    for (uint32_t i = 0; i < kBlocksPerPage; i++) {
+        const uint32_t across = i % 8, down = i / 8;
+        places[gsn_vram_offset(GSN_PSMCT32, 0, 1, across * 8, down * 8, nullptr) / 256] = {uint8_t(across), uint8_t(down)};
+    }
+    return places;
+}
+
+// The bytes of the pixel an upload of whole PSMCT32 blocks sent first of a block of the GS's memory (nullptr: not in
+// it). A block's place is gsn_vram_offset's the other way: its page, and its place in the page
+const uint8_t *sent_block(const VramRect &sent, const uint8_t *bytes, uint32_t block) {
+    static const std::array<BlockPlace, kBlocksPerPage> places = ct32_block_places();
+    if (block < sent.bp) {
+        return nullptr;
+    }
+    const uint32_t page = (block - sent.bp) / kBlocksPerPage;
+    const BlockPlace place = places[(block - sent.bp) % kBlocksPerPage];
+    const uint32_t x = page % sent.bw * 64 + place.across * 8u, y = page / sent.bw * 32 + place.down * 8u;
+    if (x < sent.x || y < sent.y || x >= sent.x + sent.width_px || y >= sent.y + sent.height_px) {
+        return nullptr;
+    }
+    return bytes + (size_t(y - sent.y) * sent.width_px + (x - sent.x)) * 4;
+}
+
+// Where a block's texels go in a texture's (all its levels'): the first's place, a row's length, and how many of the
+// block are the texture's
+struct TexelsTo {
+    size_t at = 0;
+    uint32_t stride = 0, across = 0, down = 0;
+};
+
+// A block's texels, from its pixels as sent (sent_block's; row_bytes: from a row of them to the next)
+void read_block(const BlockReadAs &as, const uint8_t *sent, size_t row_bytes, const TexelsTo &to, DecodedTexture &t) {
+    constexpr size_t SENT_ROW = BlockReadAs::SENT_SIDE * 4;
+    const uint8_t mask = as.mask;
+    std::array<uint8_t, 256> pixels;
+    for (size_t row = 0; row < BlockReadAs::SENT_SIDE; row++) {
+        memcpy(pixels.data() + row * SENT_ROW, sent + row * row_bytes, SENT_ROW);
+    }
+    for (size_t row = 0; row < to.down; row++) {
+        const size_t at = to.at + row * to.stride;
+        if (t.kind == TexelKind::Rgba8) { // (PSMCT32: as sent)
+            memcpy(t.rgba.data() + at, pixels.data() + row * SENT_ROW, size_t(to.across) * 4);
+            continue;
+        }
+        const uint8_t *const byte = as.byte.data() + row * as.width, *const shift = as.shift.data() + row * as.width;
+        uint8_t *const out = t.indices.data() + at;
+        for (uint32_t i = 0; i < to.across; i++) {
+            out[i] = uint8_t(pixels[byte[i]] >> shift[i]) & mask;
+        }
+    }
+}
+
+// A texture all of one upload sent as PSMCT32, as the game sends most: many textures at once, as the GS's memory is to
+// hold them, read by their own formats at their own places in it. What the GS would shuffle twice (an upload's pixels
+// into its blocks, a texture's out of them) is once here, by a table, with no VRAM between. False when the texture is
+// anything else: t is then to be written whole.
+bool TextureStore::State::read_from_blocks_sent(const TextureKey &key, DecodedTexture &t) const {
+    const BlockReadAs *as = BlockReadAs::of(key.psm);
+    if (!as || key.chunks.size() != 1) {
+        return false;
+    }
+    const Chunk &c = chunks.at(key.chunks[0]);
+    const VramRect sent = sent_to(c.regs);
+    const bool whole_blocks = (sent.x | sent.y | sent.width_px | sent.height_px) % BlockReadAs::SENT_SIDE == 0;
+    if (sent.psm != GSN_PSMCT32 || sent.bw == 0 || !whole_blocks || !lies_flat(sent) ||
+        c.pixels != uint64_t(sent.width_px) * sent.height_px) {
+        return false;
+    }
+    bool all_sent = true;
+    for (uint32_t l = 0; l < key.levels && all_sent; l++) {
+        const uint32_t cols = std::max(1u, key.read_cols >> l), rows = std::max(1u, key.read_rows >> l);
+        const uint32_t stride = t.level_width(l);
+        each_block(wrapped({key.level_tbp[l], key.level_tbw[l], key.psm, 0, 0, cols, rows}),
+                   [&](uint32_t block, uint32_t x, uint32_t y) {
+                       const uint8_t *from = sent_block(sent, c.bytes->data(), block);
+                       if (!from) {
+                           all_sent = false;
+                           return false;
+                       }
+                       const TexelsTo to = {t.level_start[l] + size_t(y) * stride + x, stride,
+                                            std::min(as->width, cols - x), std::min(as->height, rows - y)};
+                       read_block(*as, from, size_t(sent.width_px) * 4, to, t);
+                       return true;
+                   });
+    }
+    return all_sent;
+}
+
 // The pixels a copy writes, all of them one upload's: its bytes from as they were sent, a row at a time, with no VRAM
 // between (the game scrolls a texture so, its rows copied round a line further each frame). None where the upload's rows
 // are not from's (another buffer or format, a part not sent, rows not of whole bytes) or the copy may write over what
@@ -1303,6 +1427,10 @@ std::shared_ptr<const DecodedTexture> TextureStore::State::decode(const TextureK
     counts.decodes++;
     if (copied_from_uploads(key, *t)) {
         counts.decodes_copied++;
+        return t;
+    }
+    if (read_from_blocks_sent(key, *t)) {
+        counts.decodes_from_blocks++;
         return t;
     }
     write_chunks_for(key.chunks, std::span<const VramRect>(levels.data(), key.levels));

@@ -2356,11 +2356,12 @@ public:
         TextureStoreCounts t = store_.counts();
         fprintf(stderr,
                 "[stats] scene renderer texture store: %llu uploads (%llu bytes; %llu known, %llu of them made again), "
-                "%llu resolves (%llu kept answers), %llu decodes (%llu copied as sent), %llu CLUT loads\n",
+                "%llu resolves (%llu kept answers), %llu decodes (%llu copied as sent, %llu from the blocks sent), %llu CLUT loads\n",
                 (unsigned long long)t.uploads, (unsigned long long)t.upload_bytes, (unsigned long long)t.uploads_known,
                 (unsigned long long)t.uploads_known_again, (unsigned long long)t.resolves,
                 (unsigned long long)t.resolves_kept, (unsigned long long)t.decodes,
-                (unsigned long long)t.decodes_copied, (unsigned long long)t.clut_loads);
+                (unsigned long long)t.decodes_copied, (unsigned long long)t.decodes_from_blocks,
+                (unsigned long long)t.clut_loads);
     }
 
 private:
@@ -4580,12 +4581,13 @@ private:
         t.finer_asked = asked;
         t.sign = sign;
         t.used = frame_;
-        t.alpha_lo = 255;
-        t.alpha_hi = 0;
+        uint8_t least = 255, most = 0;
         for (uint32_t c : colours) {
-            t.alpha_lo = std::min(t.alpha_lo, uint8_t(c >> 24));
-            t.alpha_hi = std::max(t.alpha_hi, uint8_t(c >> 24));
+            least = std::min(least, uint8_t(c >> 24));
+            most = std::max(most, uint8_t(c >> 24));
         }
+        t.alpha_lo = least;
+        t.alpha_hi = most;
         return &t;
     }
 

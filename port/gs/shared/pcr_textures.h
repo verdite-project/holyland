@@ -145,6 +145,7 @@ struct TextureStoreCounts {
     uint64_t uploads = 0, upload_bytes = 0, uploads_refused = 0;
     uint64_t chunks_new = 0, chunks_kept = 0, chunk_bytes_kept = 0;
     uint64_t decodes_copied = 0; // (of decodes: the uploads' pixels copied, not read through VRAM)
+    uint64_t decodes_from_blocks = 0; // (of decodes: read from the blocks of one upload, not through VRAM either)
     uint64_t resolves = 0, decodes = 0, decode_hits = 0, decoded_bytes_kept = 0;
     uint64_t resolves_kept = 0; // (of resolves: answered from a kept answer, without the walk)
     uint64_t clut_loads = 0, clut_decodes = 0, clut_hits = 0;
