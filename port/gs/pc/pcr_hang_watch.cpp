@@ -19,19 +19,22 @@ double hang_clock_s() {
 }
 
 std::string hang_report(const HangNotes &notes, const char *where, double waited_s, double now_s) {
-    std::string out;
     char line[320];
-    std::snprintf(line, sizeof(line),
-                  "The GPU has not answered for %.0f s (waiting in %s). The renderer's last submits, newest last:\n",
-                  waited_s, where ? where : "?");
-    out += line;
+    std::snprintf(line, sizeof(line), "The GPU has not answered for %.0f s (waiting in %s). ", waited_s,
+                  where ? where : "?");
+    return line + submits_text(notes, now_s) +
+           "The kernel's side: journalctl -k | grep -A3 'ring gfx'; within five minutes, as root,\n"
+           "cat /sys/class/devcoredump/devcd*/data (Linux, amdgpu).\n";
+}
+
+std::string submits_text(const HangNotes &notes, double now_s) {
+    std::string out = "The renderer's last submits, newest last:\n";
+    char line[320];
     for (const SubmitNote &n : notes.notes()) {
         std::snprintf(line, sizeof(line), "  #%llu  %8.3f s before  %-12s %s\n", (unsigned long long)n.serial,
                       now_s - n.at_s, n.who, n.what);
         out += line;
     }
-    out += "The kernel's side: journalctl -k | grep -A3 'ring gfx'; within five minutes, as root,\n"
-           "cat /sys/class/devcoredump/devcd*/data (Linux, amdgpu).\n";
     return out;
 }
 

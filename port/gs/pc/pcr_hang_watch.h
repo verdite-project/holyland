@@ -19,7 +19,8 @@ namespace pcr {
 constexpr int HANG_SECONDS = 15; // (the renderer's)
 constexpr int HANG_EXIT_CODE = PORT_EXIT_GPU_LOST;
 
-// The report's text: the wait, and the notes, newest last, each with how long before `now_s` it was made
+// The notes as text, newest last, each with how long before `now_s` it was made; and the report: the wait, then those
+std::string submits_text(const HangNotes &notes, double now_s);
 std::string hang_report(const HangNotes &notes, const char *where, double waited_s, double now_s);
 
 class HangWatch {

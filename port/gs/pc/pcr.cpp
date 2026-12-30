@@ -39,6 +39,7 @@
 #include "pcr_budget.h"
 #include "pcr_canvas.h"
 #include "pcr_gpu_time.h"
+#include "pcr_device_fault.h"
 #include "pcr_hang_watch.h"
 #include "pcr_native.h"
 #include "pcr_census.h"
@@ -3014,6 +3015,12 @@ public:
                 drawing_name(), props.deviceName, props.vendorID, props.deviceID, v12.driverName[0] ? v12.driverName : "?",
                 v12.driverInfo, props.driverVersion, VK_API_VERSION_MAJOR(props.apiVersion),
                 VK_API_VERSION_MINOR(props.apiVersion));
+        // (whether a shader's read past a buffer or image is held to it, or can fault and lose the device:
+        // cmake/granite_robust_buffers.cmake, issue #333)
+        const Vulkan::DeviceFeatures &enabled = device_->get_device_features();
+        fprintf(stderr, "[pcr] reads past a buffer: %s; past an image: %s\n",
+                enabled.enabled_features.robustBufferAccess ? "held to it" : "not checked",
+                enabled.vk13_features.robustImageAccess ? "held to it" : "not checked");
         return true;
     }
 
@@ -3285,6 +3292,14 @@ public:
         out.api_version = context_->get_enabled_device_features().instance_api_core_version;
         out.get_instance_proc_addr = reinterpret_cast<void *>(Context::get_instance_proc_addr());
         return out.queue != VK_NULL_HANDLE;
+    }
+
+    void log_device_lost() const {
+        const bool can_say = device_->get_device_features().fault_features_ext.deviceFault;
+        const std::string why = pcr::device_fault_text(
+            device_->get_device(), can_say ? device_->get_device_table().vkGetDeviceFaultInfoEXT : nullptr);
+        const std::string submits = pcr::submits_text(hang_notes_, pcr::hang_clock_s());
+        fprintf(stderr, "[pcr] %s[pcr] %s", why.c_str(), submits.c_str());
     }
 
     void queue_lock() {
@@ -4498,6 +4513,12 @@ extern "C" void pcr_set_presenter(void (*pixels)(const PortGsFrame *frame, uint6
 
 extern "C" int pcr_present_device(GsnPresentDevice *out) {
     return renderer() && renderer()->present_device(*out) ? 1 : 0;
+}
+
+extern "C" void pcr_log_device_lost(void) {
+    if (renderer()) {
+        renderer()->log_device_lost();
+    }
 }
 
 extern "C" void pcr_queue_lock(void) {
