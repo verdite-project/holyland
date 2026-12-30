@@ -24,3 +24,4 @@ struct Draw {
 #define ND_C_MOVING 1
 #define ND_C_MODEL 4
 #define ND_C_EYE 8
+#define ND_C_AS_KICKED 128 // (the arm and the held item) a triangle VU1 left out is not drawn, whole or otherwise

@@ -399,6 +399,9 @@ Vu1Record280 vu1_record_280(const RdDraw &d, const RdCamera &cam) {
     memcpy(k.bias, d.colour[1], 16);
     memcpy(k.point_col, d.point_col, 64);
     memcpy(k.screen, cam.screen, 64);
+    // The arm and the held item lie about the eye itself, posed to be seen as VU1 clips them: a two-handed weapon's left
+    // hand has triangles VU1 always left out, which drawn whole were a spike from the glove to the middle of the screen
+    k.info[1] = d.kind == RD_KIND_ARM ? VU1_AS_KICKED : 0;
     return k;
 }
 

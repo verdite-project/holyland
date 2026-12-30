@@ -279,6 +279,21 @@ static void mat_mul4(float a[4][4], const float b[4][4], const float c[4][4]) {
     memcpy(a, r, sizeof(r));
 }
 
+// What VU1 leaves out of the arm and the held item is not drawn (VU1_AS_KICKED: drawn whole, a two-handed weapon's left
+// hand was a spike to the middle of the screen); of other models it is drawn whole
+static void check_as_kicked() {
+    for (int32_t kind : {int32_t(RD_KIND_ARM), int32_t(RD_KIND_ENTITY), int32_t(RD_KIND_MAP_OBJECT)}) {
+        RdDraw d{};
+        RdCamera cam{};
+        d.kind = decltype(d.kind)(kind);
+        checks++;
+        if (((vu1_record_280(d, cam).info[1] & VU1_AS_KICKED) != 0) != (kind == RD_KIND_ARM)) {
+            failures++;
+            printf("FAIL: VU1_AS_KICKED of a draw of kind %d\n", int(kind));
+        }
+    }
+}
+
 // vu1_mirror_plane: cameras built as GameLoop_SetCameraMatrices builds the mirror's (screen x view x the mirror about
 // y = h, y down), the eye above the water or under it; a point's dot with the plane by world_screen is more than 0 on
 // the eye's side of the water, less on the other, and about its distance from the water. A camera of mode 0: no plane.
@@ -436,6 +451,7 @@ int main() {
     }
     check_fast_against_exact();
     check_mirror_plane();
+    check_as_kicked();
     printf("%d of %d checks failed\n", failures, checks);
     return failures ? 1 : 0;
 }

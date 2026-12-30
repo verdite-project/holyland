@@ -11,7 +11,8 @@
 
 // the pass's triangles: x, y, z the arena's slots of its corners (two a vertex), w its kick's and
 // (bits 28-29) how many of the two kicks before it are its batch's. A triangle VU1 left out (its clip judgement of
-// those) is drawn whole (whole_triangle.h), in the frame as in a picture between
+// those) is drawn whole (whole_triangle.h), in the frame as in a picture between; the arm's and the held item's
+// (ND_C_AS_KICKED) are not drawn
 layout(set = 0, binding = 8, std430) readonly buffer Tris {
     uvec4 tris[];
 };
@@ -115,6 +116,7 @@ void main() {
     ivec4 off = draws[record].offset;
     ivec2 offset = ((instance >> 28) & 1u) != 0u ? off.zw : off.xy;
     bool moving = (draws[record].info.y & ND_C_MOVING) != 0;
+    bool as_kicked = (draws[record].info.y & ND_C_AS_KICKED) != 0;
     Placed c = at_slot(slot);
     // (the colour: the kick's for a flat triangle's first pass, as pcr_nd280.vert's lit_colour(gouraud ? slot : kick))
     uvec4 rgba = scn_unpack_rgba(!sphere && !gouraud ? at_slot(kick).rgba : c.rgba);
@@ -138,7 +140,7 @@ void main() {
     if (whole) {
         Whole cw = which == 0u ? w0 : which == 1u ? w1 : w2;
         v_rect = uvec2(PCR_NO_RECT);
-        if (whole_outside(w0, w1, w2)) {
+        if ((left_out && as_kicked) || whole_outside(w0, w1, w2)) {
             whole_not_drawn();
             v_color = vec4(0.0);
             v_stq = vec3(0.0);
@@ -211,6 +213,7 @@ void main() {
     uint befores = (tri.w >> 28) & 3u;
     // the instance: the record (bits 0-27), the context whose XYOFFSET (28), the pass (29), IIP (30)
     d = draws[instance & 0x0FFFFFFFu];
+    bool as_kicked = (d.info.y & ND_C_AS_KICKED) != 0;
     bool left_out = false; // (VU1's ADC: the kick's clip and the two kicks' before it)
     for (uint i = 0u; i <= befores && !left_out; i++) {
         left_out = vu_clipped(kick - 2u * i);
@@ -252,7 +255,7 @@ void main() {
     if (whole) {
         Whole c = which == 0u ? w0 : which == 1u ? w1 : w2;
         v_rect = uvec2(PCR_NO_RECT);
-        if (whole_outside(w0, w1, w2)) {
+        if ((left_out && as_kicked) || whole_outside(w0, w1, w2)) {
             whole_not_drawn();
             v_color = vec4(0.0);
             v_stq = vec3(0.0);
