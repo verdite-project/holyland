@@ -1655,10 +1655,7 @@ static void walked(void) {
     if (n >= 0) {
         PortAutomapLayer *l = cell_layers(i, j);
 
-        if (!(l[n].flags & PORT_AUTOMAP_WALKED)) {
-            l[n].flags |= PORT_AUTOMAP_WALKED;
-            plan.version++;
-        }
+        l[n].flags |= PORT_AUTOMAP_WALKED; /* (not drawn: the plan's version stays) */
     }
 }
 

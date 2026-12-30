@@ -88,7 +88,7 @@ typedef struct {
        (cell * PORT_AUTOMAP_SOLIDS + k; NO_Y: no more) */
     const int16_t *solid_top, *solid_bottom;
     const uint8_t *seen;                     /* width * height: a bit per layer seen */
-    unsigned version;   /* changes whenever any of it does */
+    unsigned version;   /* changes whenever any of it that is drawn does (not PORT_AUTOMAP_WALKED) */
 } PortAutomapPlan;
 
 /* NULL until a map is built (the mod off, or not in play yet) */

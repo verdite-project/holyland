@@ -570,6 +570,31 @@ CellRange cells_in(const PortAutomapPlan *p, const View &v, ImVec2 c0, ImVec2 c1
     return clamped(p, {i0, j0, i1, j1});
 }
 
+// What draw_cells asks of each cell and those beside it, a byte a cell, for the cells drawn and one more all round (0 past
+// the plan's sides). Most cells are as those beside them, and nothing is drawn between two that are.
+class CellTraits {
+public:
+    enum : uint8_t { DRAWN = 1, IN_SLICE = 2, OPEN = 4, FOG = 8 };
+    CellTraits(const PortAutomapPlan *p, const CellRange &cells)
+        : i0_(cells.i0 - 1), j0_(cells.j0 - 1), across_(cells.i1 - cells.i0 + 3),
+          of_((size_t)across_ * (size_t)(cells.j1 - cells.j0 + 3)) {
+        const CellRange known = clamped(p, {cells.i0 - 1, cells.j0 - 1, cells.i1 + 1, cells.j1 + 1});
+        for (int j = known.j0; j <= known.j1; j++)
+            for (int i = known.i0; i <= known.i1; i++) {
+                const size_t cell = (size_t)j * p->width + i;
+                const bool drawn = cache.colours[cell] != 0;
+                of_[at(i, j)] = (uint8_t)((drawn ? DRAWN : 0) | (drawn && cache.level[cell] ? IN_SLICE : 0) |
+                                          (cache.open[cell] ? OPEN : 0) | (cache.fog[cell] ? FOG : 0));
+            }
+    }
+    uint8_t operator()(int i, int j) const { return of_[at(i, j)]; }
+
+private:
+    size_t at(int i, int j) const { return (size_t)(j - j0_) * across_ + (size_t)(i - i0_); }
+    int i0_, j0_, across_;
+    std::vector<uint8_t> of_;
+};
+
 // shadow: how far (in pixels) the slice's edges darken the other levels beside them
 void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, const CellRange &cells, float alpha, float shadow) {
     const auto [i0, j0, i1, j1] = cells;
@@ -598,9 +623,10 @@ void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, const C
                     dl->AddLine(a, b, fade(palette.hatch, alpha * (cache.level[row + i] ? 1.0f : 0.45f)), std::fmax(1.0f, px * 0.25f));
                 }
     }
-    auto inside = [&](int i, int j) { return i >= 0 && j >= 0 && i < p->width && j < p->height; };
-    auto drawn = [&](int i, int j) { return inside(i, j) && cache.colours[(size_t)j * p->width + i] != 0; };
-    auto in_slice = [&](int i, int j) { return drawn(i, j) && cache.level[(size_t)j * p->width + i]; };
+    if (i1 < i0 || j1 < j0)
+        return;
+    const CellTraits traits(p, cells);
+    using T = CellTraits;
     // a step between the levels: not where a slope merely leaves the slice's band
     auto step = [&](int ai, int aj, int bi, int bj) {
         int ya = cache.shown_y[(size_t)aj * p->width + ai], yb = cache.shown_y[(size_t)bj * p->width + bi];
@@ -613,11 +639,11 @@ void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, const C
         ImU32 dark = col(0, 0, 0, 0.85f * alpha), clear = col(0, 0, 0, 0.0f);
         for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++) {
-                if (!in_slice(i, j))
+                if (!(traits(i, j) & T::IN_SLICE))
                     continue;
                 for (int k = 0; k < 4; k++) {
                     int ii = i + di[k], jj = j + dj[k];
-                    if (!drawn(ii, jj) || in_slice(ii, jj) || !step(i, j, ii, jj))
+                    if ((traits(ii, jj) & (T::DRAWN | T::IN_SLICE)) != T::DRAWN || !step(i, j, ii, jj))
                         continue;
                     ImVec2 q0 = cell_corner(v, p, i, j), q1 = cell_corner(v, p, i + 1, j + 1);
                     ImVec2 lo(std::fmin(q0.x, q1.x), std::fmin(q0.y, q1.y)), hi(std::fmax(q0.x, q1.x), std::fmax(q0.y, q1.y));
@@ -638,12 +664,16 @@ void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, const C
     // another level's: a line, as runs. Not against the fog (a floor there not seen yet): the floor just
     // stops there, open-ended, so it does not read as a wall where there is more to explore
     float lw = std::fmax(1.0f, px * 0.3f);
-    auto open = [&](int i, int j) { return inside(i, j) && cache.open[(size_t)j * p->width + i]; };
-    auto nothing = [&](int i, int j) { return !drawn(i, j) && !(inside(i, j) && cache.fog[(size_t)j * p->width + i]); };
+    // (a, b: two cells side by side, and their traits)
+    auto floor_ends = [](uint8_t a, uint8_t b) { return (a & T::OPEN) && !(b & (T::DRAWN | T::FOG)); };
+    auto slice_ends = [](uint8_t a, uint8_t b) {
+        return (a & T::OPEN) && (a & T::IN_SLICE) && (b & (T::DRAWN | T::IN_SLICE)) == T::DRAWN;
+    };
     auto edge_between = [&](int ai, int aj, int bi, int bj) {
-        return (open(ai, aj) && nothing(bi, bj)) || (open(bi, bj) && nothing(ai, aj)) ||
-               (open(ai, aj) && in_slice(ai, aj) && drawn(bi, bj) && !in_slice(bi, bj) && step(ai, aj, bi, bj)) ||
-               (open(bi, bj) && in_slice(bi, bj) && drawn(ai, aj) && !in_slice(ai, aj) && step(ai, aj, bi, bj));
+        const uint8_t a = traits(ai, aj), b = traits(bi, bj);
+        if (a == b && !floor_ends(a, b))
+            return false;
+        return floor_ends(a, b) || floor_ends(b, a) || ((slice_ends(a, b) || slice_ends(b, a)) && step(ai, aj, bi, bj));
     };
     ImU32 wall = fade(palette.wall, alpha);
     for (int j = j0; j <= j1 + 1; j++) {
