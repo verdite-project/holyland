@@ -2038,8 +2038,8 @@ const SettingRow general_rows[] = {
 const SettingRow report_rows[] = {
     {"Make a Report",
      "Saves a report file (.zip) and opens GitHub's issue form in your browser. Drag the file into the form.\n"
-     "It holds the game's log, your PC's details, your settings, a picture of the game and your saves, with your "
-     "user and computer names taken out. The game sends nothing itself.",
+     "It holds the game's log, your PC's details, your settings, a picture of the game, its last seconds of sound "
+     "and your saves, with your user and computer names taken out. The game sends nothing itself.",
      RowKind::action, {}, {}, nullptr, nullptr, port_report_start, nullptr, nullptr, nullptr, nullptr,
      port_report_message},
 };

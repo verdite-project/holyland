@@ -184,7 +184,11 @@ void port_debug_write_state(FILE *file) {
         fprintf(file, "%s\n    ", n == first ? "" : ",");
         json_string(file, events[n % EVENTS]);
     }
-    fprintf(file, "\n  ],\n");
+    fprintf(file, "\n  ],\n  \"voices\": ");
+    port_audio_lock();
+    port_modhsyn_dump_voices(file);
+    port_audio_unlock();
+    fprintf(file, ",\n");
     kf4_game_dump(file);
     fprintf(file, "}\n");
     port_host_float_end(mode);
@@ -242,16 +246,17 @@ static void put32(uint8_t *p, uint32_t v) {
     p[3] = (uint8_t)(v >> 24);
 }
 
-void port_debug_write_audio_tail(void) {
-    char path[1200];
+uint32_t port_debug_write_sound(const char *path, uint32_t most_ms) {
+    uint32_t most = most_ms >= TAIL_FRAMES / 48u ? TAIL_FRAMES : most_ms * 48u;
     uint8_t header[44];
     int16_t *copy;
     uint32_t frames, first;
     FILE *file;
+    int written;
 
     port_audio_lock();
-    frames = tail_made < TAIL_FRAMES ? (uint32_t)tail_made : TAIL_FRAMES;
-    first = tail_made < TAIL_FRAMES ? 0 : tail_at;
+    frames = tail_made < most ? (uint32_t)tail_made : most;
+    first = (tail_at + TAIL_FRAMES - frames) % TAIL_FRAMES;
     copy = frames ? malloc((size_t)frames * 4) : NULL;
     if (copy != NULL) {
         uint32_t n = TAIL_FRAMES - first < frames ? TAIL_FRAMES - first : frames;
@@ -261,25 +266,33 @@ void port_debug_write_audio_tail(void) {
     }
     port_audio_unlock();
     if (copy == NULL) {
-        port_debug_set_message("no sound made yet");
-        return;
+        return 0;
     }
-    port_debug_capture_path("audio", port_vblank_count(), "wav", path, sizeof(path));
     memcpy(header, "RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\0\0\0\0\0\0\0\0\x04\0\x10\0data\0\0\0\0", 44);
     put32(header + 4, 36u + frames * 4u);
     put32(header + 24, 48000u);
     put32(header + 28, 48000u * 4u);
     put32(header + 40, frames * 4u);
     file = fopen(path, "wb");
-    if (file == NULL || fwrite(header, 1, 44, file) != 44 || fwrite(copy, 4, frames, file) != frames) {
-        port_debug_set_message("cannot write %s", path);
-    } else {
-        port_debug_set_message("the last %.1f s of sound written: %s", frames / 48000.0, path);
-    }
-    if (file != NULL) {
-        fclose(file);
+    written = file != NULL && fwrite(header, 1, 44, file) == 44 && fwrite(copy, 4, frames, file) == frames;
+    if (file != NULL && fclose(file) != 0) {
+        written = 0;
     }
     free(copy);
+    return written ? frames / 48u : 0;
+}
+
+void port_debug_write_audio_tail(void) {
+    char path[1200];
+    uint32_t ms;
+
+    port_debug_capture_path("audio", port_vblank_count(), "wav", path, sizeof(path));
+    ms = port_debug_write_sound(path, 20000);
+    if (ms == 0) {
+        port_debug_set_message("no sound written: none made yet, or %s cannot be", path);
+    } else {
+        port_debug_set_message("the last %.1f s of sound written: %s", ms / 1000.0, path);
+    }
 }
 
 /* ---- F8: the flash recorder ---------------------------------------------------------------------

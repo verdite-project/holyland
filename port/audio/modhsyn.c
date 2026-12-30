@@ -21,9 +21,11 @@
    tick's reads of reserved voices are kept). */
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "csl.h"
+#include "port/debug.h"
 #include "port/platform.h"
 #include "port/savestate.h"
 #include "sd.h"
@@ -2469,6 +2471,49 @@ int sceHSyn_MSGetVoiceStateByID(CslCtx *ctx, unsigned int port, unsigned char id
 }
 
 /* Save states: the voices and the module's globals (the ports' state is in the driver's) */
+/* "free", "waiting" (to key on), "playing" or "reserved": the list of its core that holds the voice */
+static const char *voice_list(const Voice *v) {
+    if (reserveMask[v->core] >> v->voice & 1) {
+        return "reserved";
+    }
+    if (v->owner == 0xFF) {
+        return "free";
+    }
+    return v->flags & VF_PENDING ? "waiting" : "playing";
+}
+
+void port_modhsyn_dump_voices(FILE *file) {
+    int count = 0, c, n;
+
+    fprintf(file, "[");
+    for (c = 0; c < 2; c++) {
+        uint32_t endx = sd_get_switch((uint16_t)(SW_ENDX | c));
+
+        for (n = 0; n < 24; n++) {
+            const Voice *v = &voices[c][n];
+            uint16_t id = voice_id(v);
+            uint16_t envelope = sd_get_param((uint16_t)(id | VP_ENVX));
+
+            if (envelope == 0) {
+                continue;
+            }
+            fprintf(file, "%s\n    {\"voice\": \"%d:%02d\", \"envelope\": %u, \"volume\": [%d, %d], \"pitch\": %u, "
+                          "\"adsr\": [\"%04X\", \"%04X\"], \"start\": \"%06X\", \"loop\": \"%06X\", \"at\": \"%06X\", "
+                          "\"ended\": %u, \"driver\": \"%s\", \"owner\": %d, \"key\": %u, \"id\": %u, "
+                          "\"held\": %d, \"one_shot\": %d}",
+                    count++ ? "," : "", c, n, envelope, (int16_t)sd_get_param((uint16_t)(id | SPU2_SD_VPARAM_VOLXL)),
+                    (int16_t)sd_get_param((uint16_t)(id | SPU2_SD_VPARAM_VOLXR)),
+                    sd_get_param((uint16_t)(id | SPU2_SD_VPARAM_PITCH)), sd_get_param((uint16_t)(id | VP_ADSR1)),
+                    sd_get_param((uint16_t)(id | VP_ADSR2)), (unsigned)sd_get_addr((uint16_t)(id | VA_SSA)),
+                    (unsigned)sd_get_addr((uint16_t)(id | SPU2_SD_VADDR_LSAX)),
+                    (unsigned)sd_get_addr((uint16_t)(id | SPU2_SD_VADDR_NAX)), (unsigned)(endx >> n & 1), voice_list(v),
+                    v->owner == 0xFF ? -1 : v->owner, v->key, (unsigned)v->id, (v->flags & (VF_HELD | VF_DAMPER)) != 0,
+                    (v->flags & VF_ONESHOT) != 0);
+        }
+    }
+    fprintf(file, "\n  ]");
+}
+
 void port_modhsyn_state(PortStateIo *io) {
     PORT_STATE(io, voices);
     PORT_STATE(io, freeList);

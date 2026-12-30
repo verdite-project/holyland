@@ -45,6 +45,7 @@ constexpr std::size_t kLogHeadLines = 300;          // a log's start: the build,
 constexpr std::size_t kLogTailBytes = 3u << 20;     // and its end: what happened last
 constexpr std::size_t kPreviousLogTailBytes = 1u << 20;
 constexpr std::size_t kBuildLogTailBytes = 256u << 10;
+constexpr unsigned kSoundMs = 5000; // (about 1 MB)
 constexpr auto kPictureWait = std::chrono::seconds(3);
 // (a quick save the game has not taken in 60 vblanks is dropped: port/platform/quicksave.c's REQUEST_VBLANKS)
 constexpr auto kQuickSaveWait = std::chrono::milliseconds(2500);
@@ -61,6 +62,7 @@ constexpr const char *kReadme =
     "environment.txt   the command line and the variables that change the game, SDL or the GPU's driver\n"
     "logs/             this run's log, the run before it, the launcher's build log\n"
     "screenshot.png    the last picture shown\n"
+    "sound.wav         the last seconds of the sound, before the volume\n"
     "saves/            the save points' saves, the quick saves, and quick-now.kf4quick taken for the report\n\n"
     "Load quick-now.kf4quick with --quick-load FILE. The home folder, the user's and the computer's names and e-mail\n"
     "addresses are taken out of the texts.\n";
@@ -71,6 +73,7 @@ struct Taken {
     fs::path reports, parts;
     bool picture_asked = false;
     bool quick_save_asked = false;
+    bool sound_written = false;
     std::string notes; // game.txt's lines about what could not be taken
     std::string system, run, environment, where;
     std::vector<report::Redaction> words;
@@ -150,6 +153,7 @@ Taken take() {
     port_quick_request_save_file((t.parts / "quick-now.kf4quick").string().c_str());
     t.quick_save_asked = true;
     take_game_state(t);
+    t.sound_written = port_debug_write_sound((t.parts / "sound.wav").string().c_str(), kSoundMs) != 0;
     if (auto state_json = report::read_text(t.parts / "game_state.json"))
         t.where = where_in_game(*state_json);
     t.system = report::system_facts();
@@ -232,6 +236,8 @@ report::ReportBundle gather(const Taken &t) {
         bundle.add_file("screenshot.png", t.parts / "0000.png");
     else if (t.picture_asked)
         notes += "No screenshot: the picture was not written in time\n";
+    if (t.sound_written)
+        bundle.add_file("sound.wav", t.parts / "sound.wav");
     if (t.quick_save_asked)
         wait_for([&] { return quick_save_written(t.parts); }, kQuickSaveWait);
     add_saves(bundle, t, notes);
