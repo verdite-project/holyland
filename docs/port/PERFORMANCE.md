@@ -181,10 +181,10 @@ another's. `kf4-pc`'s instructions in play, 6 s at 120 a second, millions (`perf
 
 | | `main` | now |
 |---|---|---|
-| map 0 | 4,638 | 2,746 |
-| map 9 | 5,984 | 3,552 |
-| map 26 | 7,672 | 2,970 |
-| map 36 | 31,126 | 4,678 |
+| map 0 | 4,638 | 2,644 |
+| map 9 | 5,984 | 3,492 |
+| map 26 | 7,672 | 2,934 |
+| map 36 | 31,126 | 4,430 |
 
 Time falls less than instructions (memory, the driver). A real window, 1280x800 at 2x, Depth High, 90 a second, ms a picture
 turning on the spot, mean and 90th percentile (the picture a game frame comes with costs the most):
@@ -212,6 +212,13 @@ turning on the spot, mean and 90th percentile (the picture a game frame comes wi
 - **The texture store** looked up an upload's owners block by block: a whole page is held as one (`BlockOwners`), and a
   question's last four answers are kept, since the game sends textures to one place in turn.
 - **The order's cover** (`BlendedCover`) draws a blended surface only once a solid one may be behind it.
+- **Coming into a place** is one long picture, its textures all decoded at once, and a creature seen the first time a
+  shorter one. The game sends most of its textures many at a time, as the GS's memory is to hold them; each was written
+  into that memory and read out of it, a pixel at a time. They are read from the bytes sent, by a table a block
+  (`read_from_blocks_sent`), and their colours made in one buffer, not a new one each. `kf4-pc`'s longest picture coming
+  into map 27: 19.1 -> 14.5 ms.
+- **Which of a block's nibbles a rectangle covers** is from a table too (`nibbles_of`): the scrolled textures cut through
+  blocks at every frame, 5% of `kf4-pc`'s work at map 36.
 
 **Looked at, nothing to fix:** every effect of `effect_table` (the worst, 199 draws, alternates brightening and darkening
 layers, whose order shows), the spells, creatures fading, the shops, the smith, the crystals, the opening, the automap,
