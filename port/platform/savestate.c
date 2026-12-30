@@ -55,6 +55,7 @@
 #include "port/automap.h"
 #include "port/lz4_block.h"
 #include "port/host.h"
+#include "port/hud_fade.h"
 #include "port/platform.h"
 #include "port/sanitize.h"
 #include "port/savestate.h"
@@ -959,6 +960,7 @@ static int load(int slot, const char *file) {
     port_dmac_call(load_on_controller, &job);
     free(job.buffer.data);
     port_gs_interp_cut_reset(); /* no picture between the place left and the state's */
+    port_hud_fade_restart();    /* (it is timed by the vblank count, which is now the state's) */
     /* the save points before the state's vblank have passed */
     while (save_at_next < save_at_count && save_at[save_at_next].vblank < port_vblank_count()) {
         save_at_next++;

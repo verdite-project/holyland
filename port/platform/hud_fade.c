@@ -71,6 +71,14 @@ void port_hud_fade_wake(void) {
     atomic_store(&woken_vblank, now != 0 ? now : 1);
 }
 
+void port_hud_fade_restart(void) {
+    unsigned long long now = port_vblank_count();
+
+    atomic_store(&rising_from, 1.0f);
+    atomic_store(&rising_vblank, now);
+    atomic_store(&woken_vblank, now != 0 ? now : 1);
+}
+
 void port_hud_fade_set(PortHudFade fade) {
     if (fade < 0 || fade >= PORT_HUD_FADE_COUNT) {
         return;
