@@ -1716,6 +1716,9 @@ static const ZoneId present_overlay_zone = port_zone_id("present: the overlay dr
 static const ZoneId present_queue_zone = port_zone_id("present: submit and vkQueuePresentKHR", ZONE_WAIT);
 
 extern "C" void port_vk_overlay_keep(void) {
+#ifdef KF4_HAVE_PLAYER_UI
+    ui_vk_keep(player_ui_frame());
+#endif
     if (!pr.up || !pr.imgui || !port_overlay_visible() || pr.extent.width == 0) {
         kept_overlay.forget();
         return;
@@ -1854,16 +1857,15 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
 
     // the overlay's draw lists over the picture's place
     ImDrawData *draw = nullptr;
-    const ui::Frame *menu = nullptr;
     bool shot = false;
-    if (!overlay && pr.imgui && port_overlay_visible()) {
+    if (!overlay && pr.imgui) {
         draw = kept_overlay.data(); // (the pictures' thread: the game thread's draw lists of its last vblank)
     }
     if (overlay) {
         ZoneScope overlay_zone(present_overlay_zone);
 #ifdef KF4_HAVE_PLAYER_UI
         port_player_ui_draw(int(pr.extent.width), int(pr.extent.height));
-        menu = player_ui_frame();
+        ui_vk_keep(player_ui_frame());
 #endif
         port_overlay_draw(x, y, w, h);
         // ImGui's frames are now this thread's own: the kept copy is left behind by them, and the textures it names
@@ -1889,6 +1891,11 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         }
         shot = pr.readback_size >= size;
     }
+#ifdef KF4_HAVE_PLAYER_UI
+    const bool menu = ui_vk_kept(); // (made just above, or by the game's thread at its last vblank)
+#else
+    const bool menu = false;
+#endif
 
     VkCommandBuffer cmd = f.cmd;
     VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -1902,8 +1909,8 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     vk.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &memory, 0,
                             nullptr, 0, nullptr);
 #ifdef KF4_HAVE_PLAYER_UI
-    if (menu != nullptr) {
-        ui_vk_prepare(cmd, pr.frame, *menu); // (its textures' uploads: outside the render pass)
+    if (menu) {
+        ui_vk_prepare(cmd, pr.frame); // (its textures' uploads: outside the render pass)
     }
 #endif
     if (pixels != nullptr) {
@@ -2095,7 +2102,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         add_square(&squares, x + w, y, ew - (x + w), h, 0xFF000000u);       // right
     }
     port_video_counter_draw(add_square, &squares, x, y, w, h);
-    if (draw != nullptr || menu != nullptr || squares.count > 0) {
+    if (draw != nullptr || menu || squares.count > 0) {
         if (!pass_open) {
             begin_pass();
         }
@@ -2115,8 +2122,8 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
             }
         }
 #ifdef KF4_HAVE_PLAYER_UI
-        if (menu != nullptr) {
-            ui_vk_draw(cmd, pr.frame, *menu, pr.extent.width, pr.extent.height);
+        if (menu) {
+            ui_vk_draw(cmd, pr.frame, pr.extent.width, pr.extent.height);
         }
 #endif
     }

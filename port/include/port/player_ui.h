@@ -44,7 +44,7 @@ void port_player_ui_close(void);
 /* (any thread: a problem report's progress) a line shown over the game while the menu is closed, for ms; a newer one
    takes its place */
 void port_player_ui_notice(const char *text, unsigned ms);
-/* (the game's thread) the same, its text read again from text() each picture it shows: a message that changes as
+/* (the game's thread) the same, its text read again from text() each time it is drawn: a message that changes as
    its request is taken (port_state_message, port_quick_message) */
 void port_player_ui_notice_follow(const char *(*text)(void), unsigned ms);
 /* 1 while the setup shows: the game is held still under it, whatever "Pause while open" says */
@@ -55,7 +55,7 @@ void port_player_ui_cannot_draw(void);
 /* (port/overlay/overlay.cpp's test pictures: profiler@V) the profiler (Shift+P, port/ui/profiler_overlay.hpp) shown
    or hidden */
 void port_player_ui_profiler_show(int shown);
-/* (the presenter, before it draws) lays the menu out for a window of width x height pixels and records its
+/* (the game's thread: once a vblank, or before each picture it shows itself: port_overlay_each_picture) lays the menu out for a window of width x height pixels and records its
    triangles: player_ui_frame */
 void port_player_ui_draw(int width, int height);
 #else

@@ -127,6 +127,23 @@ the game falls behind (56-58 vblanks a second): about 240 is the ceiling today. 
 | 0.210 | 3 | 2D untextured, Z always write: probably clears drawn as rectangles (not looked at yet) |
 | 0.300 | | native 700 (two states) |
 
+## Built 2026-12-30: RmlUi over the game does not slow the pictures
+
+Anything RmlUi drew (a message, the hint, the profiler, a mod's page, the F1 menu with "Pause while open" off) moved every
+picture above 60 a second from the pictures' thread to the game's thread, which laid the whole menu out again for each.
+Now the game's thread lays it out once a vblank and the pictures' thread draws that over each picture
+(`port/platform/kept_menu.hpp`), as ImGui's since 2026-11-22. The game's thread still draws the window while the game is
+held, as no pictures come then. Unlocked in a 2560x1440 window, map 000, the player's settings, one run each:
+
+| on screen | before | after |
+|---|---|---|
+| nothing | 959 a second | 959 |
+| the F1 menu, the game running | 510 | 956 |
+| the profiler (Shift+P), which has a cost of its own | 544 | 882 |
+
+The picture rate at 959 may be held by something other than the drawing. `KF4_DEBUG_AT=profiler@VBLANK` shows the
+profiler for a measured run.
+
 ## Built 2026-12-29: a see-through creature drawn as one body (branch `perf/creature-effects`)
 
 A Steam Deck player: the forge area falls from 90 to 30 pictures a second while its ice golems live. Four of them awake

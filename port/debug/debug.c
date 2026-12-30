@@ -85,7 +85,8 @@ const char *port_debug_capture_path(const char *stem, uint64_t vblank, const cha
 
 /* KF4_DEBUG_AT=state@VBLANK,audio@VBLANK,gs@VBLANK,flash@VBLANK,report@VBLANK,...: press F10, F12, F9 or F8, or
    choose the player menu's Report an Issue (port/include/port/problem_report.h), at those vblanks, for checking the
-   tools without anyone at the keyboard (in vblank order). Run on the game's thread at the
+   tools without anyone at the keyboard (in vblank order); profiler@VBLANK shows the frame profiler (Shift+P), over
+   the game as it plays. Run on the game's thread at the
    vblank, from the GS capture's per-vblank note (port/platform/gs.c): a --headless run draws for it. */
 #define DEBUG_AT 16
 static struct {
@@ -111,6 +112,8 @@ void port_debug_at_vblank(uint64_t vblank) {
             port_debug_write_audio_tail();
         } else if (what == 'r') {
             port_report_start();
+        } else if (what == 'p') {
+            port_player_ui_profiler_show(1);
         } else {
             port_debug_request_gs_capture();
         }
@@ -124,8 +127,8 @@ void port_debug_init(const char *gs_capture_at) {
     while (p != NULL && *p && debug_at_count < DEBUG_AT) {
         const char *at = strchr(p, '@');
 
-        if (at == NULL || (*p != 's' && *p != 'a' && *p != 'g' && *p != 'f' && *p != 'r')) {
-            fprintf(stderr, "KF4_DEBUG_AT wants state@VBLANK, audio@VBLANK, gs@VBLANK, flash@VBLANK or report@VBLANK "
+        if (at == NULL || (*p != 's' && *p != 'a' && *p != 'g' && *p != 'f' && *p != 'r' && *p != 'p')) {
+            fprintf(stderr, "KF4_DEBUG_AT wants state@VBLANK, audio@VBLANK, gs@VBLANK, flash@VBLANK, report@VBLANK or profiler@VBLANK "
                             "joined by commas\n");
             exit(2);
         }

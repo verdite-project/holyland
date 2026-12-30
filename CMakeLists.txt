@@ -1605,6 +1605,17 @@ if(TARGET imgui)
     endif()
 endif()
 
+# The player menu's picture kept for the pictures' thread (port/platform/kept_menu.hpp)
+add_executable(kept_menu_test tests/kept_menu_test.cpp)
+target_include_directories(kept_menu_test PRIVATE port/platform)
+set_target_properties(kept_menu_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(kept_menu_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME kept_menu COMMAND kept_menu_test)
+endif()
+
 # The GIF front end (port/gs/shared/pcr_gif.cpp; the PC and scene renderers'): GIF packets into events, no VRAM, no drawing
 add_library(kf4_pc_gif STATIC port/gs/shared/pcr_gif.cpp port/gs/shared/known_uploads.cpp)
 target_include_directories(kf4_pc_gif PUBLIC port/gs/pc port/gs/shared PRIVATE port/include)
