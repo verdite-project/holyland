@@ -163,11 +163,50 @@ apart from before. Nearer the GS emulator's at the golem on Depth High. Known to
 the GS draws all of its skin before any of its shine, and here the hidden triangle's shine shows through the skin (a
 golem on Depth Low: about 1,400 pixels in 21 pictures at 2x, up to 33 of 255).
 
-**Tried, no gain:** the parts that hide what is behind them in the same run (0.27 ms against 0.29); every solid piece
-of scenery before every blended one, wrong pictures and all (the most `scn_order.h` could still give: 0 to 0.1 ms).
+**Later the same day:** the parts that hide what is behind them go in the same run too (map 9's slaves 181 -> 87
+submissions). Pictures change at the edges' pixels, mostly nearer the GS emulator's; chr 45's silhouette has a few more
+single pixels off (119 -> 154 of a picture), and Depth Low likewise (596 -> 605).
+
+**Tried, no gain:** every solid piece of scenery before every blended one, wrong pictures and all (the most
+`scn_order.h` could still give: 3 to 6% of the GPU's time, 5 to 8% of `kf4-pc`'s); its cover's test ruled out a triangle
+at a time by the coarse tiles (under 1%: the moss lies on the ground it is tested against).
 **Not reproduced:** the Passage of Light (030): a fight with its Sentinels is 0.5 to 0.6 ms of GPU, before and after.
 
 `KF4_SCN_FUSE_OVER=0`: the passes apart, as sent.
+
+### The same kind of thing elsewhere (same branch)
+
+Looked for at every map, creature, effect, spell and menu by draw calls a scene, then by profiles, one map's against
+another's. `kf4-pc`'s instructions in play, 6 s at 120 a second, millions (`perf`, within 1% from run to run):
+
+| | `main` | now |
+|---|---|---|
+| map 0 | 4,638 | 2,746 |
+| map 9 | 5,984 | 3,552 |
+| map 26 | 7,672 | 2,970 |
+| map 36 | 31,126 | 4,678 |
+
+- **Models out of the picture** were recorded and drawn: the GPU threw their triangles away. Each batch has a box now
+  (`port/render/view_bounds.hpp`), tested for each picture. `KF4_SCN_ALL_DRAWN=1`: all drawn. Scenery out of the picture is
+  not walked for what covers it either.
+- **The Equipment page's figure** was a draw a strip: 762 draw calls -> 34. Armour with an alpha it does not use is
+  paired with its shine: 203 -> 61 at the most in a swing.
+- **The King's Map** (the world from above) went by VU1's packets, a strip at a time: 330 draw calls -> 68
+  (`NativeDraw_BeginCamera`). Its edge pixels differ (6 to 23 a picture).
+- **The lava's layers** copied the same surface again and again: nine copies and clears a scene -> six.
+- **Under water** the tint read the frame as a texture of 512 lines, the frame having 448: the 64 more are the other
+  buffer's, whose brightness was then drawn and copied for them. GPU 0.79 -> 0.735 ms a picture.
+- **A scrolled texture** (11 of the 67 maps: 0, 4, 8, 9, 29, 36, 37, 38, 95, 96, 97) is moved a line a frame by two copies
+  in the PS2's memory, and each was made there, a pixel at a time, and read back: a third of `kf4-pc`'s work at map 36.
+  They are rows of the upload's bytes (`copied_as_sent`).
+- **The texture store** looked up an upload's owners block by block: a whole page is held as one (`BlockOwners`), and a
+  question's last four answers are kept, since the game sends textures to one place in turn.
+- **The order's cover** (`BlendedCover`) draws a blended surface only once a solid one may be behind it.
+
+**Looked at, nothing to fix:** every effect of `effect_table` (the worst, 199 draws, alternates brightening and darkening
+layers, whose order shows), the spells, creatures fading, the shops, the smith, the crystals, the opening, the automap,
+the anti-aliasing and the screen shaders. The game's own thread, without the sound: about 0.2 billion instructions a
+second, no part of it out of proportion.
 
 ## Built 2026-12-24: what was still done the PS2's way (branch `perf/native-not-ps2`)
 
