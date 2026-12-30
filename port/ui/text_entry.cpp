@@ -1,6 +1,7 @@
 #include "text_entry.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace ui {
