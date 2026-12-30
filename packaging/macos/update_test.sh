@@ -31,6 +31,7 @@ version_of() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$
 
 echo "==> $(basename "$OLD_ZIP") installed in $APPS"
 ditto -x -k "$OLD_ZIP" "$APPS"
+rm -f "$APPS/recomplauncher.json" # (a player moves only the app)
 APP="$(ls -d "$APPS"/*.app)"
 OLD_VERSION="$(version_of "$APP")"
 

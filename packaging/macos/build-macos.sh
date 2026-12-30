@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The macOS release (Apple Silicon; docs/port/LAUNCHER.md, "Releases", docs/port/MACOS.md):
-# dist/<NAME>-<version>-macos-arm64.zip (names from packaging/package.env), holding <NAME>.app:
+# dist/<NAME>-<version>-macos-arm64.zip (names from packaging/package.env), holding recomplauncher.json (how
+# RecompLauncher sets the game up and starts it) and <NAME>.app:
 #
 #   Contents/MacOS/<APP_ID>            the launcher (built here with the release's own CMake and Ninja, Apple's clang)
 #   Contents/Frameworks/libSDL3.0.dylib the launcher's SDL3
@@ -84,6 +85,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 EOF
 
 "$ROOT/packaging/manifest.sh" "$CONTENT"
+cp "$ROOT/recomplauncher.json" "$STAGE/" # (beside the app, not in it: where RecompLauncher looks)
 # one past date on every file (as the Windows zip's, build-windows.sh): nothing the build reads is newer than what it
 # writes, whatever the time zone the zip is opened in
 find "$STAGE" -exec touch -h -t 202001010000.00 {} +
@@ -95,5 +97,5 @@ codesign --verify --deep --strict "$APP"
 echo "==> the zip"
 ZIP="$OUT/$NAME-$VERSION-macos-arm64.zip"
 rm -f "$ZIP"
-ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+ditto -c -k --sequesterRsrc "$STAGE" "$ZIP" # (what is in the folder: the app and recomplauncher.json)
 echo "zip: $ZIP ($(du -h "$ZIP" | cut -f1))"
