@@ -151,8 +151,8 @@ RX 9070 XT, 1280x800 at 2x, Depth High, 90 a second in gamescope, ms a picture:
 
 | | GPU before | GPU after | `kf4-pc` before | after |
 |---|---|---|---|---|
-| 017, ice golems awake | 4.7 | 0.4 | 7.5 | 1.3 |
-| 024, a lava lizard's breath | 2.3 | 0.6 | 3.7 | 1.3 |
+| 017, ice golems awake | 4.7 | 0.4 | 7.2 | 1.0 |
+| 024, a lava lizard's breath | 2.3 | 0.6 | 3.7 | 1.0 |
 | 036, chr 59 | 4.3 | 0.65 | | |
 | 021, chr 43 | 2.1 | 0.85 | | |
 
