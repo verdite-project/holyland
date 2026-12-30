@@ -186,6 +186,16 @@ another's. `kf4-pc`'s instructions in play, 6 s at 120 a second, millions (`perf
 | map 26 | 7,672 | 2,970 |
 | map 36 | 31,126 | 4,678 |
 
+Time falls less than instructions (memory, the driver). A real window, 1280x800 at 2x, Depth High, 90 a second, ms a picture
+turning on the spot, mean and 90th percentile (the picture a game frame comes with costs the most):
+
+| | GPU, `main` | now | `kf4-pc`, `main` | now |
+|---|---|---|---|---|
+| map 0 | 0.82, 1.09 | 0.80, 1.10 | 1.89, 3.91 | 1.58, 3.24 |
+| map 9 | 0.71, 0.93 | 0.51, 0.69 | 2.11, 4.11 | 1.45, 3.25 |
+| map 26 | 0.73, 0.96 | 0.67, 0.88 | 1.50, 2.93 | 1.31, 2.45 |
+| map 36 | 4.33, 6.39 | 0.51, 0.75 | 7.10, 8.66 | 1.61, 3.40 |
+
 - **Models out of the picture** were recorded and drawn: the GPU threw their triangles away. Each batch has a box now
   (`port/render/view_bounds.hpp`), tested for each picture. `KF4_SCN_ALL_DRAWN=1`: all drawn. Scenery out of the picture is
   not walked for what covers it either.
