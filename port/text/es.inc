@@ -294,6 +294,8 @@
 {"Make the arrow on maps opened from Items narrower so your facing direction is easier to see.", "Estrecha la flecha de los mapas que abres desde Objetos para que sea más fácil ver hacia dónde miras."},
 {"HUD", "HUD"},
 {"The health and magic bars, quick slots, minimap and ailment timers fade after a few seconds without attacking, casting or using an item, and come back when you do, or when you are hurt or healed.\nDim: to a quarter. Hide: completely.", "Las barras de salud y magia, los atajos rápidos, el minimapa y los temporizadores de males se desvanecen tras unos segundos sin atacar, lanzar hechizos ni usar objetos, y vuelven cuando lo haces o cuando te hieren o te curas.\nAtenuar: hasta un cuarto. Ocultar: del todo."},
+{"Bow Reticle", "Retícula del arco"},
+{"While you draw a bow, marks where the arrow will land. It brightens when the bow is drawn far enough to shoot.", "Mientras tensas un arco, marca dónde caerá la flecha. Se ilumina cuando el arco está lo bastante tenso para disparar."},
 {"Map", "Mapa"},
 {"Automap", "Automapa"},
 {"A map of where you have been, kept with each save. Opened by its key (M unless changed); the game waits while it is open.", "Un mapa de los lugares visitados, guardado con cada partida. Se abre con su tecla (M si no se cambia); el juego espera mientras está abierto."},

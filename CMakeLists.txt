@@ -789,6 +789,7 @@ target_sources(kf4_port PRIVATE port/platform/hands.c port/platform/hands_rules.
 # the HUD's fade when idle (port/include/port/hud_fade.h): the setting and timing, and what wakes it
 target_sources(kf4_port PRIVATE port/platform/hud_fade.c)
 target_sources(game_data PRIVATE game/hud_fade.c)
+target_sources(game_data PRIVATE game/bow_reticle.c game/arrow_path.c) # where the bow's arrow will land (game/bow_reticle.h)
 # the game's main is called by the host's (port/platform/main_host.c)
 set_source_files_properties(${KF4_SRC}/src/game/main.c PROPERTIES
     COMPILE_DEFINITIONS "main=kf4_game_main")
@@ -1297,6 +1298,17 @@ if(NOT WIN32)
 endif()
 if(KF4_TESTS)
     add_test(NAME hud_fade COMMAND hud_fade_test)
+endif()
+
+# the flight of the bow's reticle (game/arrow_path.c)
+add_executable(arrow_path_test tests/arrow_path_test.c game/arrow_path.c)
+target_include_directories(arrow_path_test PRIVATE game)
+if(NOT WIN32)
+    target_compile_options(arrow_path_test PRIVATE -Wall -Wextra -Wshadow)
+    target_link_libraries(arrow_path_test PRIVATE m)
+endif()
+if(KF4_TESTS)
+    add_test(NAME arrow_path COMMAND arrow_path_test)
 endif()
 
 # a quick save's PC block packed and back, and the older blocks (port/platform/quick_info.c)

@@ -1,5 +1,5 @@
 diff --git a/src/game/effect/effect.c b/src/game/effect/effect.c
-index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aaf38c0b2c 100644
+index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33104a9219 100644
 --- a/src/game/effect/effect.c
 +++ b/src/game/effect/effect.c
 @@ -7,13 +7,12 @@
@@ -49,7 +49,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
  extern PlayerState player_state;
  extern Vector4 origin_point;
  extern int current_map_slot;
-@@ -60,8 +61,8 @@ static int effect_count = 0;        /* 0x4468D0 live effects */
+@@ -60,11 +61,11 @@ static int effect_count = 0;        /* 0x4468D0 live effects */
  
  static u32 *effect_texture_packet;  /* 0x4470F8 DMA packet holding the effect textures read back from the GS */
  static char *effect_model_file;     /* 0x4470FC sfx/sfx.dat */
@@ -59,7 +59,11 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..088206d9e3e9acd41179e78f577e80aa
 +static EEWord *effect_model_table; /* 0x447104 (char *) the model of each EffectDef.model_index, inside effect_model_file */
  
  /* 0x502260 param/sfx.prm; entries is the view whose bit-field tests stay array reads */
- static union {
+-static union {
++union { /* PC: not static: the bow reticle reads it (game/bow_reticle.c) */
+     EffectDef defs[EFFECT_DEF_COUNT];
+     EffectTableEntry entries[EFFECT_DEF_COUNT];
+ } effect_table;
 @@ -82,7 +83,7 @@ void Effect_Init(void) {
      char unused_buffer[0x2C0];
      char *buffer;
