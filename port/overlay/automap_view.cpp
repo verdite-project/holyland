@@ -702,8 +702,8 @@ void draw_cells(ImDrawList *dl, const PortAutomapPlan *p, const View &v, const C
     }
 }
 
-// The minimap's cells as they were last drawn, moved with the player: draw_cells' shapes are the same wherever they are
-// on the screen, and walking over a map seen before changes none of them. They are made again when the cells' colours,
+// A map's cells as they were last drawn, moved with the player or the mouse: draw_cells' shapes are the same wherever they
+// are on the screen, and walking over a map seen before changes none of them. They are made again when the cells' colours,
 // the scale or the opacity change, or the player nears the end of the cells they were made of.
 class KeptCells {
 public:
@@ -773,7 +773,7 @@ private:
     float origin_x_ = 0.0f, origin_z_ = 0.0f; // (the world's point the shapes' own 0, 0 is)
     std::vector<Piece> pieces_;
 };
-KeptCells minimap_cells;
+KeptCells minimap_cells, full_map_cells;
 
 // ---- Markers ----------------------------------------------------------------------------------------------
 float text_size_for(float height) {
@@ -1270,16 +1270,30 @@ bool any_marker(int kind, int flags = 0) {
     return false;
 }
 
+// The kinds of floor (PORT_AUTOMAP_WATER...) in the cells drawn, a bit each
+unsigned kinds_drawn(const PortAutomapPlan *p) {
+    unsigned kinds = 0;
+    const size_t cells = (size_t)p->width * p->height;
+    for (size_t c = 0; c < cells; c++) {
+        if (cache.colours[c] == 0)
+            continue;
+        const PortAutomapLayer *l = &p->layers[c * PORT_AUTOMAP_LAYERS];
+        for (int n = 0; n < PORT_AUTOMAP_LAYERS; n++)
+            if (!(l[n].flags & PORT_AUTOMAP_FAR) && layer_visible(p, c, n))
+                kinds |= 1u << l[n].kind;
+    }
+    return kinds;
+}
+
+// Whether a floor of that kind is drawn. The legend asks of each kind at every picture: the whole plan is gone over
+// only when its colours have been made again
 bool any_layer(const PortAutomapPlan *p, int kind) {
-    size_t cells = (size_t)p->width * p->height;
-    for (size_t c = 0; c < cells; c++)
-        if (cache.colours[c] != 0) {
-            for (int n = 0; n < PORT_AUTOMAP_LAYERS; n++)
-                if (p->layers[c * PORT_AUTOMAP_LAYERS + n].kind == kind && layer_visible(p, c, n) &&
-                    !(p->layers[c * PORT_AUTOMAP_LAYERS + n].flags & PORT_AUTOMAP_FAR))
-                    return true;
-        }
-    return false;
+    static unsigned kinds, kinds_of; // (kinds_of: cache.made when they were found; nothing is drawn before it is 1)
+    if (kinds_of != cache.made) {
+        kinds = kinds_drawn(p);
+        kinds_of = cache.made;
+    }
+    return (kinds >> kind & 1u) != 0;
 }
 
 // One line of the legend at `at`: its mark and its label
@@ -1653,7 +1667,7 @@ void draw_full(const PortAutomapPlayer &own, ImVec2 g0, ImVec2 g1) {
     ImVec2 c0(area_x, area_y), c1(area_x + area_w, area_y + area_h);
     float ts = text_size_for(gh);
     dl->PushClipRect(c0, c1, true);
-    draw_cells(dl, p, v, cells_in(p, v, c0, c1), 1.0f, std::fmax(10.0f, std::fmin(20.0f, v.s * PORT_AUTOMAP_CELL * 0.8f)));
+    full_map_cells.draw(dl, p, v, c0, c1, 1.0f, std::fmax(10.0f, std::fmin(20.0f, v.s * PORT_AUTOMAP_CELL * 0.8f)));
     float r = std::fmax(7.0f, v.s * 110.0f);
     r = r > gh / 40.0f ? gh / 40.0f : r;
     r = r < 7.0f ? 7.0f : r;
