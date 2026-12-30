@@ -225,6 +225,11 @@ layers, whose order shows), the spells, creatures fading, the shops, the smith, 
 the anti-aliasing and the screen shaders. The game's own thread, without the sound: about 0.2 billion instructions a
 second, no part of it out of proportion.
 
+**The automap** (million instructions a second on the game's thread at map 000; 460 to 472 without it): the full map open
+2,780 -> 557, its shapes were made again at every vblank and its legend went over the whole plan for each kind of
+floor; exploring with the minimap on 638 -> 578, a step onto a new cell had the whole map's colours made again. What is
+left while exploring is floor newly seen: the whole plan's colours are still made again for it, about 5 times a second.
+
 ## Built 2026-12-24: what was still done the PS2's way (branch `perf/native-not-ps2`)
 
 Aimed at slower CPUs (the Steam Deck and the like): work the port did only because the PS2 did it. Measured on the
