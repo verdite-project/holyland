@@ -15,8 +15,8 @@ its 21 buttons (256 x 64, a word on a blue glow) and the sheet of button hints (
 on beside the controller's buttons, on nothing). The words are the disc's, as they read, except where the European
 disc left a word in English or cut one short (WORDS' notes): those are written in the language. A picture two discs
 share (the European disc reuses some of the USA disc's) has each disc's words; the port picks by the disc played.
-The title's and game over's choices (title/title_menu1-5.tm2, title/gameover_*.tm2) are left as the disc has them:
-their typewriter letters are not the Mincho the rest is redrawn in.
+The title's and game over's choices (title/title_menu1-5.tm2, title/gameover_*.tm2) are not made here:
+their typewriter letters are not the Mincho the rest is redrawn in (port/gs/shared/typed_words.h sharpens the disc's).
 Each word is given by the part of its picture it is in (a region, in texels) and the rows its capitals stand on;
 where the old word's ink lies inside the region is found by the port each time, from the picture.
 """
