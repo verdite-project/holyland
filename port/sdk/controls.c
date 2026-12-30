@@ -23,7 +23,7 @@
    While the mouse is let go its cursor hides after a short idle period. Mouse input brings it back.
 
    A controller's buttons are the PS2 pad's (A cross, B circle, X square, Y triangle, the shoulders and triggers
-   L1 R1 L2 R2). F2 / F4 take and load a quick save (port/platform/quicksave.c), F5 / F7 save and load the quick
+   L1 R1 L2 R2); with Japanese buttons A and B change places. F2 / F4 take and load a quick save (port/platform/quicksave.c), F5 / F7 save and load the quick
    slot's save state, and F3 shows or hides the frame-rate counter.
 
    On the keyboard running is Run's (Left Shift, held), and the action key (F) only uses things. A controller
@@ -102,6 +102,8 @@ static struct {
     unsigned int action_bit;     /* the game's action button, as its last Player_Update said (cross until then) */
     int listen_action;           /* rebinding: the slot waiting for a press (-1: none) */
     int listen_slot;
+    int triggers_down;   /* a bit for each of the two, as the last events had them */
+    int trigger_pressed; /* the trigger's binding the last event pressed, or BINDING_NONE */
     uint32_t listen_until;
 } pc;
 
@@ -150,6 +152,8 @@ static const struct {
     [ACTION_SHOW_FPS] = {"show_fps", OWN_WORD("Show / hide the frame rate"), 0},
     [ACTION_STATS_PANEL] = {"stats_panel", OWN_WORD("Show / hide the stats panel (mod)"), 0},
     [ACTION_MAP] = {"map", OWN_WORD("Map (the automap mod)"), 0},
+    [ACTION_MINIMAP] = {"minimap", OWN_WORD("Show / hide the minimap"), 0},
+    [ACTION_PLAYER_MENU] = {"player_menu", OWN_WORD("Open / close this menu"), 0},
     [ACTION_WEAPON_SWAP] = {"weapon_swap", OWN_WORD("Swap weapon (hands mod)"), 0},
     [ACTION_SPELL_SWAP] = {"spell_swap", OWN_WORD("Swap spell (hands mod)"), 0},
     [ACTION_HOTKEY_NEXT] = {"hotkey_next", OWN_WORD("Next hotkey (hands mod)"), 0},
@@ -228,7 +232,7 @@ int port_controls_action_used(int action) {
     if (action == ACTION_STATS_PANEL) {
         return port_stats_options.on;
     }
-    if (action == ACTION_MAP) {
+    if (action == ACTION_MAP || action == ACTION_MINIMAP) {
         return port_automap.enabled;
     }
     if (hands_key_of(action) >= 0) {
@@ -294,6 +298,8 @@ static int default_bindings[ACTION_COUNT][BINDING_SLOTS] = { /* (the mods' keys'
     [ACTION_SHOW_FPS] = {KEY(F3)},
     [ACTION_STATS_PANEL] = {KEY(F6)},
     [ACTION_MAP] = {KEY(M)},
+    [ACTION_MINIMAP] = {KEY(N)},
+    [ACTION_PLAYER_MENU] = {0, 0, PAD(TOUCHPAD)},
     [ACTION_WEAPON_SWAP] = {KEY(1), KEY(R), PAD(DPAD_RIGHT)},
     [ACTION_SPELL_SWAP] = {KEY(2), KEY(T), PAD(DPAD_LEFT)},
     [ACTION_HOTKEY_NEXT] = {KEY(3), KEY(G), PAD(DPAD_DOWN)},
@@ -314,6 +320,7 @@ static double sensitivity;
 static int invert_y;
 static int mouse_lead = 0; /* instant mouse look (port/include/port/mouse_lead.h) */
 static ControllerLayout layout = CONTROLLER_LAYOUT_ORIGINAL; /* in play (port/include/port/controller_layouts.h) */
+static int japanese_buttons;
 static int trigger_press_percent = PORT_TRIGGER_PRESS_DEFAULT;
 
 static void reset_tables(void) {
@@ -379,6 +386,13 @@ int port_controls_is_default(int action) {
     return memcmp(bindings[action], default_bindings[action], sizeof(bindings[action])) == 0;
 }
 
+void port_controls_give_way(int action) {
+    if (port_controls_is_default(action)) {
+        bindings_give_way(bindings, ACTION_COUNT, action);
+        port_gs_glyph_keys_changed();
+    }
+}
+
 int port_controls_menu_mouse(int button) {
     tables_init();
     return button >= 0 && button < 3 ? menu_mouse[button] : -1;
@@ -422,6 +436,19 @@ int port_controls_layout(void) {
 void port_controls_set_layout(int new_layout) {
     layout = new_layout >= 0 && new_layout < CONTROLLER_LAYOUT_COUNT ? (ControllerLayout)new_layout
                                                                       : CONTROLLER_LAYOUT_ORIGINAL;
+}
+
+int port_controls_japanese_buttons(void) {
+    return japanese_buttons;
+}
+
+void port_controls_set_japanese_buttons(int on) {
+    japanese_buttons = on != 0;
+    port_gs_glyph_keys_changed();
+}
+
+int port_controls_on_controller(int binding) {
+    return japanese_buttons ? controller_buttons_swapped(binding) : binding;
 }
 
 int port_controls_trigger_press(void) {
@@ -642,7 +669,7 @@ PortPadButton port_controls_pad_button(int action) {
         }
     }
     for (size_t i = 0; i < sizeof(shown) / sizeof(shown[0]); i++) {
-        if (shown[i].binding == binding) {
+        if (shown[i].binding == port_controls_on_controller(binding)) {
             return shown[i].button;
         }
     }
@@ -749,7 +776,7 @@ static const char *pad_label(int button) {
 }
 
 void port_controls_binding_label(int binding, char *out, size_t size) {
-    int code = BINDING_CODE(binding);
+    int code = BINDING_CODE(port_controls_on_controller(binding));
     const char *name;
 
     switch (BINDING_KIND(binding)) {
@@ -960,7 +987,7 @@ static int listen_event(const SDL_Event *event) {
         return 1;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         if (pad_slot) {
-            listened(BINDING_PAD | event->gbutton.button);
+            listened(port_controls_on_controller(BINDING_PAD | event->gbutton.button));
         }
         return 1;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -1110,9 +1137,27 @@ static void note_device(const SDL_Event *event) {
     }
 }
 
+/* A trigger is an axis: the event that takes it past the point where it counts as pressed is its press */
+static void note_trigger(const SDL_Event *event) {
+    int bit, down;
+
+    pc.trigger_pressed = BINDING_NONE;
+    if (event->type != SDL_EVENT_GAMEPAD_AXIS_MOTION || (event->gaxis.axis != SDL_GAMEPAD_AXIS_LEFT_TRIGGER &&
+                                                         event->gaxis.axis != SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+        return;
+    }
+    bit = event->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? 1 : 2;
+    down = event->gaxis.value > trigger_down();
+    if (down && !(pc.triggers_down & bit)) {
+        pc.trigger_pressed = BINDING_TRIGGER | event->gaxis.axis;
+    }
+    pc.triggers_down = down ? pc.triggers_down | bit : pc.triggers_down & ~bit;
+}
+
 int port_controls_event(const void *sdl_event) {
     const SDL_Event *event = sdl_event;
 
+    note_trigger(event); /* (before a slot takes it: held on after, it is no new press) */
     if (listen_event(event)) {
         return 1;
     }
@@ -1135,8 +1180,39 @@ int port_controls_event(const void *sdl_event) {
     return 0;
 }
 
+int port_controls_event_presses(const void *sdl_event, int action) {
+    const SDL_Event *event = sdl_event;
+    int pressed, slot;
+
+    switch (event->type) {
+    case SDL_EVENT_KEY_DOWN:
+        pressed = event->key.repeat ? BINDING_NONE : BINDING_KEY | (int)event->key.scancode;
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        pressed = port_controls_on_controller(BINDING_PAD | event->gbutton.button);
+        break;
+    case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+        pressed = BINDING_JOY | event->jbutton.button;
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        pressed = BINDING_MOUSE | event->button.button;
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        pressed = pc.trigger_pressed;
+        break;
+    default:
+        return 0;
+    }
+    for (slot = 0; slot < BINDING_SLOTS; slot++) {
+        if (pressed != BINDING_NONE && port_controls_binding(action, slot) == pressed) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int binding_down(int binding, const bool *keys, unsigned int mouse, SDL_Gamepad *controller) {
-    int code = BINDING_CODE(binding);
+    int code = BINDING_CODE(port_controls_on_controller(binding));
 
     switch (BINDING_KIND(binding)) {
     case BINDING_KEY:
@@ -1518,6 +1594,10 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     }
     if (edges >> ACTION_MAP & 1u) {
         port_automap_set_full_open(!port_automap_full_open()); /* the automap mod; closed by the overlay */
+    }
+    if (port_automap.enabled && (edges >> ACTION_MINIMAP & 1u)) {
+        port_automap.minimap = !port_automap.minimap;
+        port_settings_changed();
     }
     if (edges >> ACTION_SHOW_FPS & 1u) {
         port_options.show_fps = !port_options.show_fps;

@@ -24,7 +24,8 @@
        "controls": {"mouse_sensitivity": 1.0, "invert_y": false,
                     "instant_mouse_look": false, "twin_stick": false, "stick_turn_speed": 100,
                     "invert_stick_x": false, "invert_stick_y": false,
-                    "instant_wasd_accel": false, "controller_layout": "original", "trigger_press": 50,
+                    "instant_wasd_accel": false, "controller_layout": "original", "japanese_buttons": false,
+                    "trigger_press": 50,
                     "menu_mouse": ["cross", "circle", "cross"],
                     "bindings": {"square": ["key:Space", "mouse:left", "pad:x"]}},
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
@@ -338,6 +339,7 @@ static void read_controls(const cJSON *controls) {
     port_right_stick_set_invert_y(read_bool(controls, "invert_stick_y", 0));
     port_walk_keys_set_instant(read_bool(controls, "instant_wasd_accel", 0));
     port_controls_set_layout(controller_layout_from_id(read_string(controls, "controller_layout"))); /* (-1: Original) */
+    port_controls_set_japanese_buttons(read_bool(controls, "japanese_buttons", 0));
     port_controls_set_trigger_press((int)read_number(controls, "trigger_press", PORT_TRIGGER_PRESS_DEFAULT,
                                                      PORT_TRIGGER_PRESS_MIN, PORT_TRIGGER_PRESS_MAX));
     for (i = 0; i < 3 && cJSON_IsArray(menu); i++) {
@@ -357,6 +359,9 @@ static void read_controls(const cJSON *controls) {
     } else {
         read_bindings(bindings);
     }
+    /* (new on 2026-12-29: a key the player had given to something else stays that one's) */
+    port_controls_give_way(ACTION_MINIMAP);
+    port_controls_give_way(ACTION_PLAYER_MENU);
 }
 
 /* 1 when the file held nothing but spaces and line ends (emptied by hand, or by a crash as it was written) */
@@ -914,6 +919,7 @@ static void write_controls(cJSON *controls) {
     put(controls, "instant_wasd_accel", cJSON_CreateBool(port_walk_keys_instant_setting()));
     put(controls, "controller_layout",
         cJSON_CreateString(controller_layout_id((ControllerLayout)port_controls_layout())));
+    put(controls, "japanese_buttons", cJSON_CreateBool(port_controls_japanese_buttons()));
     put(controls, "trigger_press", cJSON_CreateNumber(port_controls_trigger_press()));
     for (i = 0; i < 3; i++) {
         int menu_action = port_controls_menu_mouse(i);

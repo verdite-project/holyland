@@ -95,6 +95,38 @@ int controller_layout_takes(ControllerLayout layout, int binding) {
     return 0;
 }
 
+int controller_buttons_swapped(int binding) {
+    if (binding == BINDING_NONE) {
+        return binding;
+    }
+    return binding == PAD(SOUTH) ? PAD(EAST) : binding == PAD(EAST) ? PAD(SOUTH) : binding;
+}
+
+static int bound_elsewhere(int (*bindings)[BINDING_SLOTS], int count, int action, int binding) {
+    int other, slot;
+
+    for (other = 0; other < count; other++) {
+        for (slot = 0; other != action && slot < BINDING_SLOTS; slot++) {
+            if (bindings[other][slot] == binding) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+void bindings_give_way(int (*bindings)[BINDING_SLOTS], int count, int action) {
+    int slot;
+
+    for (slot = 0; slot < BINDING_SLOTS; slot++) {
+        int *binding = &bindings[action][slot];
+
+        if (*binding != BINDING_NONE && bound_elsewhere(bindings, count, action, *binding)) {
+            *binding = BINDING_NONE;
+        }
+    }
+}
+
 int controller_layout_keeps(ControllerLayout layout, int action, int binding, const int *own_defaults,
                             int default_count) {
     int i;
