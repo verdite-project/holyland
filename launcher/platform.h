@@ -100,6 +100,10 @@ public:
     // the release's content/ folder (source, tools, manifest); KF4_CONTENT_DIR overrides it
     virtual fs::path content_dir() const = 0;
 
+    // the folder that holds what the player starts: the launcher's program, the AppImage, the .app. A portable
+    // folder beside it is the data folder (use_portable_folder, launcher_files.h)
+    virtual fs::path folder_of_program() const = 0;
+
     // the shipped tools in `content`, or the ones on PATH when KF4_TOOLCHAIN=system (a developer's
     // run); nullopt, with the reason in `why`, when they are not there
     virtual std::optional<Toolchain> toolchain(const fs::path &content, std::string &why) const = 0;

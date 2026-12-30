@@ -209,6 +209,11 @@ public:
         return dir / "content";
     }
 
+    fs::path folder_of_program() const override {
+        std::string appimage = env_or_empty("APPIMAGE"); // (the program itself is in the AppImage's own mount)
+        return appimage.empty() ? program_dir() : fs::path(appimage).parent_path();
+    }
+
     std::optional<Toolchain> toolchain(const fs::path &content, std::string &why) const override {
         if (env_or_empty("KF4_TOOLCHAIN") == "system")
             return system_tools(why);

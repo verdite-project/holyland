@@ -27,7 +27,7 @@ target_compile_options(kf4_freetype PRIVATE -w -O2)
 set_target_properties(kf4_freetype PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 set(KF4_RMLUI ${CMAKE_CURRENT_LIST_DIR}/../third_party/rmlui)
-file(GLOB_RECURSE KF4_RMLUI_SOURCES CONFIGURE_DEPENDS ${KF4_RMLUI}/Source/Core/*.cpp)
+kf4_glob(GLOB_RECURSE KF4_RMLUI_SOURCES CONFIGURE_DEPENDS ${KF4_RMLUI}/Source/Core/*.cpp)
 add_library(kf4_rmlui STATIC ${KF4_RMLUI_SOURCES})
 target_include_directories(kf4_rmlui SYSTEM PUBLIC ${KF4_RMLUI}/Include)
 target_compile_definitions(kf4_rmlui PUBLIC RMLUI_STATIC_LIB PRIVATE RMLUI_FONT_ENGINE_FREETYPE "RMLUI_VERSION=\"6.3\"")

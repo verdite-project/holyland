@@ -7,6 +7,8 @@
 #   cd launcher && cmake --preset linux && cmake --build --preset linux && ctest --test-dir ../out/launcher-linux
 cmake_minimum_required(VERSION 3.21)
 project(holyland_launcher C CXX)
+get_filename_component(ROOT_FOR_GLOB ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
+include(${ROOT_FOR_GLOB}/cmake/glob.cmake)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -95,7 +97,7 @@ if(LAUNCHER_WINDOW)
     # The pages' files, carried inside the launcher as the game carries the menu's: the menu's font and logo
     # (port/ui/res/) and the launcher's pages (launcher/res/)
     set(LAUNCHER_UI_FILES logo.alpha fonts/HolylandMincho.ttf)
-    file(GLOB LAUNCHER_PAGES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/res
+    kf4_glob(GLOB LAUNCHER_PAGES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/res
          ${CMAKE_CURRENT_SOURCE_DIR}/res/*.rml ${CMAKE_CURRENT_SOURCE_DIR}/res/*.rcss)
     list(SORT LAUNCHER_PAGES)
     list(TRANSFORM LAUNCHER_UI_FILES PREPEND ${ROOT}/port/ui/res/ OUTPUT_VARIABLE LAUNCHER_UI_FILE_PATHS)

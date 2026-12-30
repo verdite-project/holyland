@@ -1699,6 +1699,13 @@ void set_pause(int on) {
     port_settings.pause_when_open = on;
     changed();
 }
+int get_skip_logos() {
+    return port_settings.skip_logos != 0;
+}
+void set_skip_logos(int on) {
+    port_settings.skip_logos = on;
+    changed();
+}
 bool update_due() {
     return update_badge_due();
 }
@@ -1996,6 +2003,9 @@ const SettingRow general_rows[] = {
      history_any, nullptr, nullptr, history_choice_note, -1, history_top},
     {"Load Earlier Save", "Loads when the menu closes. Enemies come back as when entering a map.", RowKind::action, {},
      {}, nullptr, nullptr, history_load, nullptr, history_any, nullptr, nullptr, history_choice_note},
+    {"Title Screen", "", RowKind::heading},
+    {"Skip Logos", "Starts at the title's menu, past the logos and PUSH START BUTTON.", RowKind::toggle, on_off, {},
+     get_skip_logos, set_skip_logos},
     {"Menu", "", RowKind::heading},
     {"Pause While Open", "The game holds still while this menu is open.", RowKind::toggle, on_off, {}, get_pause,
      set_pause},

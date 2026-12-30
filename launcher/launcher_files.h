@@ -31,6 +31,11 @@ struct DataPaths {
     fs::path game_prev_log() const { return data / "game.prev.log"; } // (the run before)
 };
 
+// A folder named "portable" in `beside` (Platform::folder_of_program) becomes the data folder, the builds in it too, for
+// this launcher and the game it starts: KF4_DATA_DIR is set to it. Nothing when there is none, or when KF4_DATA_DIR or
+// RecompLauncher (RECOMPLAUNCHER_DATA) already says where. Before data_paths; true when it is used.
+bool use_portable_folder(const fs::path &beside);
+
 // The same folders the game uses (port/platform/data_dir.c); nullopt if a path is too long
 std::optional<DataPaths> data_paths();
 
