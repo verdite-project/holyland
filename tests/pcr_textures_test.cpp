@@ -1195,6 +1195,31 @@ bool whole_page_taken_in_part() {
                        "a page filled, then drawn over, is still its upload's") && ok;
 }
 
+// An upload wider than its buffer goes on into the pages after, over some of its own blocks: here page 1 gets 32 blocks,
+// four of them twice, and four none. Those four are still the upload's before.
+bool upload_wider_than_its_buffer() {
+    Rng rng{41};
+    ReferenceGs gs;
+    pcr::TextureStore store;
+    const auto send = [&](const pcr::TransferRegs &regs, size_t size) {
+        const std::vector<uint8_t> bytes = bytes_from(rng, size);
+        gs.upload(regs, bytes);
+        store.upload(regs, bytes);
+    };
+    send(upload_regs(0, 1, GSN_PSMCT32, 64, 96), 64 * 96 * 4); // (pages 0 to 2)
+    send({bitbltbuf_of(0, 1, GSN_PSMCT32), uint64_t(32) << 32 | uint64_t(8) << 48, uint64_t(96) | uint64_t(40) << 32},
+         96 * 40 * 4);
+    // (page 1 alone: read with the others, the upload before is written for theirs)
+    const pcr::TransferRegs read{bitbltbuf_of(32, 1, GSN_PSMCT32) >> 32, 0, uint64_t(64) | uint64_t(32) << 32};
+    std::vector<uint8_t> mine;
+    if (!expect_true(store.read_back(read, mine), "a page under a wide upload was not read back")) {
+        return false;
+    }
+    std::vector<uint8_t> want(mine.size());
+    gsn_vram_read_image(gs.vram.data(), read.bitbltbuf, read.trxpos, read.trxreg, want.data(), want.size() / 16);
+    return expect_true(mine == want, "a page an upload covers in part was held as all its own");
+}
+
 // An upload that owns nothing any more is let go where none are to be kept, whether its page was taken whole, a part at a
 // time or whole after a part; one that owns a part still is kept
 bool replaced_uploads_let_go() {
@@ -1476,6 +1501,7 @@ int main(int argc, char **argv) {
     ok = reupload_in_stretch() && ok;
     ok = partly_written_page() && ok;
     ok = whole_page_taken_in_part() && ok;
+    ok = upload_wider_than_its_buffer() && ok;
     ok = replaced_uploads_let_go() && ok;
     ok = kept_answers() && ok;
     ok = copies_as_sent() && ok;

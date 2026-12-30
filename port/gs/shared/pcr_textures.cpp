@@ -401,14 +401,20 @@ void take_whole_pages(BlocksTaken &taken) {
     if (!all(taken.whole)) {
         return;
     }
-    std::array<uint8_t, kPages> filled{}; // (a page's blocks filled: past 32, one twice or in part)
+    constexpr uint32_t ALL_BLOCKS = ~0u;
+    std::array<uint32_t, kPages> filled{}; // (a bit for each of a page's blocks)
+    std::bitset<kPages> by_blocks;         // (pages with a block in part, or twice: an upload wider than its buffer)
     for (const BlockTaken &t : taken.blocks) {
-        uint8_t &count = filled[t.block / kBlocksPerPage];
-        count = t.part == BlockTaken::whole && count <= kBlocksPerPage ? count + 1 : kBlocksPerPage + 1;
+        const uint32_t page = t.block / kBlocksPerPage, block = 1u << (t.block % kBlocksPerPage);
+        if (t.part != BlockTaken::whole || (filled[page] & block)) {
+            by_blocks.set(page);
+        }
+        filled[page] |= block;
     }
-    std::erase_if(taken.blocks, [&](const BlockTaken &t) { return filled[t.block / kBlocksPerPage] == kBlocksPerPage; });
+    const auto is_whole = [&](uint32_t page) { return filled[page] == ALL_BLOCKS && !by_blocks[page]; };
+    std::erase_if(taken.blocks, [&](const BlockTaken &t) { return is_whole(t.block / kBlocksPerPage); });
     for (uint32_t page = 0; page < kPages; page++) {
-        if (filled[page] == kBlocksPerPage) {
+        if (is_whole(page)) {
             taken.pages.push_back(uint16_t(page));
         }
     }
