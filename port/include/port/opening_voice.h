@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "port/disc_release.h"
+#include "port/opening_subtitles.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,8 +30,9 @@ static inline DiscLanguage opening_voice_of(DiscLanguage played) {
 uint8_t *port_opening_voice_load(uint32_t movie_lsn, uint32_t *pcm_size);
 /* (the same, as the movie ends) no more subtitles */
 void port_opening_voice_end(void);
-/* (any thread) The line spoken now, in the language played; NULL when none is, or the voice is in that language */
-const char *port_opening_subtitle(void);
+/* (any thread) What is spoken now, in the language played; all zero when no narration plays, or the voice is in that
+   language */
+OpeningSubtitle port_opening_subtitle(void);
 #else
 static inline uint8_t *port_opening_voice_load(uint32_t movie_lsn, uint32_t *pcm_size) {
     (void)movie_lsn, (void)pcm_size;

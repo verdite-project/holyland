@@ -4,6 +4,8 @@
 #include "port/opening_subtitles.h"
 
 #include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "port/own_text.h"
 
@@ -32,17 +34,73 @@ static const NarrationLine narration[] = {
      OWN_WORD("The land of calamity swallowed them, and in their wake, only silence remained.")},
 };
 
-const char *opening_subtitle_at(DiscLanguage voice, double seconds) {
-    for (size_t i = 0; i < sizeof(narration) / sizeof(narration[0]); i++) {
+enum { LINES = sizeof(narration) / sizeof(narration[0]) };
+
+static const double LINE_FADE_SECONDS = 0.25;
+static const double SHADE_FADE_SECONDS = 0.6;
+
+/* 0 to 1 over `fade` seconds from `from`, and back to 0 at `until` */
+static float faded(double seconds, double from, double until, double fade) {
+    double edge = seconds - from < until - seconds ? seconds - from : until - seconds;
+
+    if (edge <= 0) {
+        return 0.0f;
+    }
+    return edge < fade ? (float)(edge / fade) : 1.0f;
+}
+
+OpeningSubtitle opening_subtitle_at(DiscLanguage voice, double seconds) {
+    OpeningSubtitle now = {NULL, 0.0f, 0.0f};
+
+    if (voice != DISC_LANGUAGE_ENGLISH && voice != DISC_LANGUAGE_JAPANESE) {
+        return now;
+    }
+    now.shade = faded(seconds, narration[0].from - SHADE_FADE_SECONDS, narration[LINES - 1].until + SHADE_FADE_SECONDS,
+                      SHADE_FADE_SECONDS);
+    for (int i = 0; i < LINES; i++) {
         const NarrationLine *line = &narration[i];
 
-        if (seconds < line->from || seconds >= line->until) {
+        if (seconds >= line->from && seconds < line->until) {
+            now.text = voice == DISC_LANGUAGE_ENGLISH ? line->english : line->japanese;
+            now.text_opacity = faded(seconds, line->from, line->until, LINE_FADE_SECONDS);
+        }
+    }
+    return now;
+}
+
+/* the characters of UTF-8 text's first `bytes` bytes */
+static int characters(const char *text, size_t bytes) {
+    int count = 0;
+
+    for (size_t i = 0; i < bytes; i++) {
+        count += ((unsigned char)text[i] & 0xC0) != 0x80;
+    }
+    return count;
+}
+
+size_t opening_subtitle_break(const char *text) {
+    enum { ROW_CHARACTERS = 64, PUNCTUATION_WORTH = 16 }; /* (a pause may be that far from the middle) */
+    int total = characters(text, strlen(text));
+    int best_cost = total;
+    size_t best = 0;
+
+    if (total <= ROW_CHARACTERS) {
+        return 0;
+    }
+    for (size_t i = 1; text[i] != 0; i++) {
+        int cost;
+
+        if (text[i] != ' ') {
             continue;
         }
-        if (voice == DISC_LANGUAGE_ENGLISH) {
-            return line->english;
+        cost = abs(2 * characters(text, i) - total) / 2;
+        if (strchr(",.;:", text[i - 1]) != NULL) {
+            cost -= PUNCTUATION_WORTH;
         }
-        return voice == DISC_LANGUAGE_JAPANESE ? line->japanese : NULL;
+        if (cost < best_cost) {
+            best_cost = cost;
+            best = i;
+        }
     }
-    return NULL;
+    return best;
 }

@@ -81,10 +81,12 @@ extern "C" void port_opening_voice_end(void) {
     voice_playing = NOT_PLAYING;
 }
 
-extern "C" const char *port_opening_subtitle(void) {
+extern "C" OpeningSubtitle port_opening_subtitle(void) {
     int voice = voice_playing;
     if (voice == NOT_PLAYING || voice == port_own_language())
-        return nullptr;
-    const char *line = opening_subtitle_at(DiscLanguage(voice), port_movie_audio_seconds());
-    return line != nullptr ? port_own_text(line) : nullptr;
+        return {};
+    OpeningSubtitle now = opening_subtitle_at(DiscLanguage(voice), port_movie_audio_seconds());
+    if (now.text != nullptr)
+        now.text = port_own_text(now.text);
+    return now;
 }

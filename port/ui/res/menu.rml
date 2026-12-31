@@ -11,6 +11,7 @@
 	     message, the debugging tools' (player_ui.cpp: port_player_ui_notice) -->
 	<div id="notice"></div>
 	<!-- the opening movie's subtitles (player_ui.cpp: port_opening_subtitle) -->
+	<div id="narration-shade"></div>
 	<div id="narration"></div>
 	<!-- "Preparing shaders... N%" while the game waits for the pipelines made before play (player_ui.cpp: building_now) -->
 	<div id="building"></div>
