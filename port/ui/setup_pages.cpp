@@ -103,6 +103,7 @@ const PresetValue presets[] = {
     {"gameplay", "Attack Tracking", // (Auto in every preset: 1x with a controller at the game's turn speed)
      {PORT_ATTACK_TRACKING_AUTO, PORT_ATTACK_TRACKING_AUTO, PORT_ATTACK_TRACKING_AUTO}},
     {"gameplay", "Sidestep Room", {100, 100, 100}}, // (harder than the original: the player opts in)
+    {"gameplay", "Slash Defence Fix", {0, 0, 0}}, // (it changes the game's balance: the player opts in)
     {"gameplay", "Instant Smith", {0, 0, 0}}, // (it changes the game's balance: the player opts in)
     {"gameplay", "Smith Job Timers", {0, 1, 1}}, // (shows what the smith holds; the game's balance is the same)
     {"gameplay", "Door Speed", {1, 1, 1}},    // (the PS2's: the player may change it on Gameplay)

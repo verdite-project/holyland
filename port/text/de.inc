@@ -285,6 +285,8 @@
 {"How fast enemies turn to track you while winding up an attack. Auto uses 3x with a mouse and, with a controller, the Stick Turn Speed.", "Wie schnell sich Gegner beim Ausholen zu einem Angriff zu dir drehen. Auto verwendet 3x mit einer Maus und mit einem Controller die Stick-Drehgeschwindigkeit."},
 {"Sidestep Room", "Ausweichspielraum"},
 {"How much room an enemy's attack leaves you to step out of it, against the original game. Less room: enemies turn faster to follow you while they wind up, each attack by as much as it needs.", "Wie viel Raum dir der Angriff eines Gegners lässt, um ihm auszuweichen, verglichen mit dem Originalspiel. Weniger Raum: Gegner drehen sich beim Ausholen schneller, um dir zu folgen, jeder Angriff um so viel, wie er braucht."},
+{"Slash Defence Fix", "Hiebabwehr-Korrektur"},
+{"Slash damage is reduced by Slash defence. Off: by Hit defence, as on the PS2.", "Hiebschaden wird durch die Hiebabwehr verringert. Aus: durch die Schlagabwehr, wie auf der PS2."},
 {"Quick Slots", "Schnellplätze"},
 {"Two weapon slots, two spell slots and five item hotkeys, swapped with the D-pad. Select uses the item; Cross on an item in the Equipment screen assigns it.", "Zwei Waffenplätze, zwei Zauberplätze und fünf Gegenstands-Kürzel, umgeschaltet mit dem Steuerkreuz. Auswahl benutzt den Gegenstand; Kreuz auf einem Gegenstand im Ausrüstungsbildschirm weist ihn zu."},
 {"Fade When Idle", "Ausblenden bei Inaktivität"},

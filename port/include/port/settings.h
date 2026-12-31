@@ -117,6 +117,7 @@ typedef struct {
     int sidestep_room;     /* the percent of the PS2's room to sidestep an enemy's attack that its wind-up's turning
                               leaves (game/attack_tracking.h; 100, the PS2's, by default) */
     int smith_jobs;        /* the smith's Receive lists every item he holds, with the time left (port_smith_jobs; off by default) */
+    int slash_defence;     /* the player's Slash defence reduces slashes, not his Hit (port_slash_defence; off by default) */
     int instant_smith;     /* the smith restores and upgrades at once, for gold in place of the wait (port_instant_smith; off by default) */
     /* The overlay */
     int bow_reticle;       /* a mark where the bow's arrow will land (game/bow_reticle.h; off) */

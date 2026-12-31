@@ -218,6 +218,10 @@ int port_instant_smith(void);
    ones still being worked on are greyed with the time left and can't be taken (settings.json's mods.smith_jobs, the
    Gameplay page; off by default: retail lists only finished items and refuses Receive with none). */
 int port_smith_jobs(void);
+/* port_slash_defence(): 1 while a slash that lands on the player is reduced by his Slash defence. Retail reads his
+   Hit defence for it, so his Slash defence does nothing (settings.json's mods.slash_defence, the Gameplay page's
+   Difficulty; off by default). Read by the patched Attack_HitPlayer (player/attack.c), on the game's thread. */
+int port_slash_defence(void);
 /* port_attack_tracking_scale(): how many times faster an enemy's attack turns at the player before it strikes, 1 (the
    PS2's) to 4. The setting (settings.json's mods.attack_tracking, the Gameplay page's Difficulty) is a multiplier, or
    Auto (the default): PORT_ATTACK_TRACKING_MOUSE while the mouse is turning the view (port_mouse_turning), else the
