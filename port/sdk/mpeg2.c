@@ -324,6 +324,7 @@ void mpeg2_reset(Mpeg2Decoder *d) {
     d->bits = 0;
     d->qword_pos = 16;
     d->have_sequence = 0;
+    d->pictures_per_second = 0;
     d->forward = -1;
     d->backward = -1;
     d->current = 0;
@@ -339,11 +340,14 @@ static void read_matrix(Mpeg2Decoder *d, uint8_t *matrix) {
 }
 
 static void sequence_header(Mpeg2Decoder *d) {
+    /* by frame_rate_code (table 6-4), 24000/1001 and the like rounded; the codes left are reserved */
+    static const uint8_t rates[16] = {0, 24, 24, 25, 30, 30, 50, 60, 60};
     int i;
 
     d->width = (int)get(d, 12);
     d->height = (int)get(d, 12);
-    skip(d, 4 + 4);       /* aspect_ratio_information, frame_rate_code */
+    skip(d, 4);           /* aspect_ratio_information */
+    d->pictures_per_second = rates[get(d, 4)];
     skip(d, 18 + 1 + 10); /* bit_rate_value, marker_bit, vbv_buffer_size_value */
     skip(d, 1);           /* constrained_parameters_flag */
     if (get(d, 1)) {

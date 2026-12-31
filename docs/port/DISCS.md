@@ -162,4 +162,4 @@ system's language.
 ## Not done
 
 The European program's own changes (50 Hz timing and the like) are not taken: the North American code runs at its
-rates. The European disc's `M3PSS.PSS` is not used.
+rates. The European movies' 25 pictures a second are kept, on two or three vblanks each (`port/movie_pace.h`). The European disc's `M3PSS.PSS` is not used.

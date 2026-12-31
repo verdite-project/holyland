@@ -503,6 +503,12 @@ int sceMpegDemuxPssRing(sceMpeg *mp, void *buf, int size, void *ring, int ring_s
     return consumed;
 }
 
+int port_mpeg_pictures_per_second(sceMpeg *mp) {
+    int rate = state_of(mp)->decoder.pictures_per_second;
+
+    return rate != 0 ? rate : 30;
+}
+
 /* ---- PCM read-ahead for disc movies -------------------------------------------------------------- */
 typedef struct {
     uint8_t header[40]; /* SShd (including its 24-byte body), then SSbd and the PCM byte count */

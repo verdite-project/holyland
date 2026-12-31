@@ -41,6 +41,7 @@ typedef struct {
     /* the sequence */
     int have_sequence;
     int width, height, mb_width, mb_height;
+    int pictures_per_second; /* rounded (29.97 is 30); 0 before a sequence, or when it gives none */
     uint8_t intra_matrix[64], non_intra_matrix[64]; /* in raster order */
 
     /* the picture */

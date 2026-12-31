@@ -33,7 +33,7 @@
 
 /* SPU2 input halves have 256 little-endian samples of each channel. All playing state is under
    the audio lock, including the half-done callback from the SPU2 renderer. */
-enum { MOVIE_PCM_BLOCK = 1024, MOVIE_PICTURES_PER_SECOND = 30 };
+enum { MOVIE_PCM_BLOCK = 1024 };
 static uint8_t *movie_pcm;
 static uint32_t movie_pcm_size;
 static uint32_t movie_pcm_next;
@@ -99,13 +99,13 @@ void port_movie_audio_unload(void) {
     movie_pcm_size = 0;
 }
 
-uint64_t port_movie_audio_picture(void) {
+uint64_t port_movie_audio_picture(int pictures_per_second) {
     uint64_t picture = 0;
 
     if (port_audio_device_clock()) {
         port_audio_lock();
         if (movie_audio_playing) {
-            picture = (spu2_time() - movie_audio_start_frame) / (SPU2_RATE / MOVIE_PICTURES_PER_SECOND);
+            picture = (spu2_time() - movie_audio_start_frame) * (uint64_t)pictures_per_second / SPU2_RATE;
         }
         port_audio_unlock();
     }
