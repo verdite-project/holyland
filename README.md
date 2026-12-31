@@ -14,20 +14,33 @@ Holyland is a native PC port of King's Field: The Ancient City (*King's Field IV
 
 ## Features
 
+### Display and Graphics
 - Widescreen support (16:9, 16:10, 21:9, 32:9, or the shape of your screen)
 - Internal resolution up to 8x
 - Anti-aliasing (FXAA, SMAA, SMAA T2x)
 - Anisotropic filtering
 - 60+ fps, up to unlocked
-- Adjustable field of view. Release builds use the original 1x draw distance. Longer distances are experimental and available in developer builds.
+- Adjustable field of view (FOV) up to 120
+- Increased draw distance. *Release builds currently use the original 1x draw distance. Longer distances are experimental and available in developer builds.*
+- Built-in CRT shaders
 - Sharp font
+
+### Gameplay Convenience
+*All convenience functions are optional settings*
+
 - Quick save and quick load anywhere
-- Automap and minimap
+- Auto-loot Gold from defeated enemies
+- Automap and HUD minimap
 - Extended stats (durability, ailment timers, hit log, enemy health bars)
-- Hands and hotkeys for weapons, spells and items
+- Cheat menu including invincibility toggle and spell-levelling. *Cheat menu is not visible or usable by default.*
+- Adjustable game speed.  Separate settings for general speed (up to 2x) and door speed (up to 8x)
+
+### Controls
+- Hotkeys to switch between a set of equipped weapons, spells and items.  2 weapon slots, 2 offensive spell slots, and 5 slots for items or support spells.
 - Keyboard and mouse support
 - Modern Twin-stick FPS controls
-- Adjustable game speed
+
+### Other
 - Launcher with update notices
 - Dozens of other little features
 
