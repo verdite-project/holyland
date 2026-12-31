@@ -606,6 +606,8 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
             DEPENDS ${KF4_UI_FILE_PATHS} ${CMAKE_SOURCE_DIR}/cmake/ui_assets.cmake
             COMMENT "The player menu's files" VERBATIM)
         add_library(kf4_player_ui STATIC port/ui/player_ui.cpp port/ui/menu_model.cpp port/ui/settings_rows.cpp port/ui/text_entry.cpp port/ui/mods_rows.cpp port/ui/disc_choice.cpp port/platform/disc_check.cpp port/platform/disc_list.cpp
+                    # the opening movie's voice and subtitles (port/include/port/opening_voice.h)
+                    port/platform/opening_voice.cpp port/platform/opening_subtitles.c port/platform/disc_file.cpp
                     port/ui/setting_row.cpp port/ui/rows_rml.cpp port/ui/setup_pages.cpp port/ui/setup_model.cpp
                     port/ui/setup_view.cpp port/ui/ui_render.cpp port/ui/ui_ties.cpp port/ui/game_menu_art.cpp
                     port/ui/pad_glyphs.cpp port/ui/key_glyphs.cpp port/ui/emulator_saves.cpp
@@ -1105,6 +1107,23 @@ if(KF4_TESTS)
 endif()
 
 # The screen shaders' grid and names (port/platform/screen_shader.c, port/include/port/screen_shader.h)
+# The opening movie's subtitles, and its sound's file on another disc (port/include/port/opening_voice.h)
+add_executable(opening_subtitles_test tests/opening_subtitles_test.c port/platform/opening_subtitles.c)
+target_include_directories(opening_subtitles_test PRIVATE port/include)
+add_executable(disc_file_test tests/disc_file_test.cpp port/platform/disc_file.cpp port/platform/disc_image.c
+               port/platform/iso9660.c port/platform/disc_release.c)
+target_include_directories(disc_file_test PRIVATE port/include)
+target_link_libraries(disc_file_test PRIVATE kf4_chdr)
+set_target_properties(disc_file_test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+if(NOT WIN32)
+    target_compile_options(opening_subtitles_test PRIVATE -Wall -Wextra -Wshadow)
+    target_compile_options(disc_file_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME opening_subtitles COMMAND opening_subtitles_test)
+    add_test(NAME disc_file COMMAND disc_file_test ${CMAKE_CURRENT_BINARY_DIR}/disc_file_test_tmp)
+endif()
+
 add_executable(screen_shader_test tests/screen_shader_test.c port/platform/screen_shader.c)
 target_include_directories(screen_shader_test PRIVATE port/include)
 if(NOT WIN32)

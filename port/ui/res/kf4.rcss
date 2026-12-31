@@ -80,6 +80,26 @@ body.closed #notice.shown {
 	display: block;
 }
 
+/* the opening movie's subtitles: larger, on a fainter plate, low in the picture */
+#narration {
+	display: none;
+	position: absolute;
+	bottom: 56dp;
+	left: 14%;
+	right: 14%; /* (and no width: the padding would be added to it) */
+	padding: 14dp 40dp 14dp 40dp;
+	text-align: center;
+	font-size: 25dp;
+	line-height: 34dp;
+	color: #eef2f8;
+	decorator: ninepatch(soft-box-outer, soft-box-inner, 18dp 30dp 18dp 30dp);
+	image-color: #050607b0;
+}
+
+body.closed #narration.shown {
+	display: block;
+}
+
 /* the same plate in the middle of the picture: the game holds still on a black picture until the shaders are made */
 #building {
 	display: none;

@@ -553,7 +553,7 @@ static int pss_append_pcm(PssPcm *pcm, const uint8_t *data, uint32_t bytes, uint
 
 /* Read the packetized stream in disc order, retaining only PCM. A complete packet and the next disc
    read fit in the buffer even when a packet crosses a read boundary. */
-uint8_t *port_mpeg_load_pcm(uint32_t lsn, uint32_t file_size, uint32_t *pcm_size) {
+uint8_t *port_mpeg_load_pcm(PssReadSectors read, void *context, uint32_t lsn, uint32_t file_size, uint32_t *pcm_size) {
     enum { READ_BYTES = 64 * 1024, MAX_PACKET_BYTES = 6 + 65535 };
     uint8_t *buffer = malloc(READ_BYTES + MAX_PACKET_BYTES);
     uint32_t buffered = 0;
@@ -567,7 +567,7 @@ uint8_t *port_mpeg_load_pcm(uint32_t lsn, uint32_t file_size, uint32_t *pcm_size
         uint32_t sectors = (take + DISC_SECTOR_SIZE - 1) / DISC_SECTOR_SIZE;
         uint32_t pos = 0;
 
-        if (!port_disc_read(lsn + offset / DISC_SECTOR_SIZE, sectors, buffer + buffered)) {
+        if (!read(context, lsn + offset / DISC_SECTOR_SIZE, sectors, buffer + buffered)) {
             break;
         }
         offset += take;

@@ -2108,6 +2108,12 @@ const SettingRow general_rows[] = {
      "release has English, French, German, Italian and Spanish; the Japanese release, Japanese.",
      RowKind::choice, language_choices(), {}, language_chosen, language_choose, nullptr, nullptr, nullptr, nullptr,
      language_overridden, language_note, -1, nullptr, language_flag, language_available},
+    {"Opening Voice",
+     "The narrator of the opening movie. With a voice in another language than the game's, the opening has "
+     "subtitles.\nDimmed: on a disc not added (Add Disc...). The Japanese release has the Japanese voice, the others "
+     "the English one.",
+     RowKind::choice, opening_voice_choices(), {}, opening_voice_chosen, opening_voice_choose, nullptr, nullptr, nullptr,
+     nullptr, nullptr, nullptr, -1, nullptr, nullptr, opening_voice_available},
     {"Add Disc...",
      "Another King's Field IV disc to play: an image (.iso, .chd) or a copied disc's folder. Its languages join the "
      "list above. The disc is not copied: keep it where it is.",

@@ -105,8 +105,8 @@ void make_fakes() {
     for (size_t i = 0; i < fakes.size() && i < size_t(MAX_ROWS); i++) {
         FakeRow &f = fakes[i];
         f.row = SettingRow{f.label.c_str(), "", RowKind::choice, f.choices, {}, get_of[i], set_of[i]};
-        if (f.label == "Language") {
-            f.row.shown = several_languages; // (as the menu's: only for a disc with several)
+        if (f.label == "Language" || f.label == "Opening Voice") {
+            f.row.shown = several_languages; // (left out where a test looks at the cards alone)
         }
     }
 }
@@ -218,6 +218,8 @@ void language_on_welcome() {
     disc_languages_several = true;
     SetupFlow flow(find);
     flow.open(SetupStart::first, false, SetupDevice::keyboard);
+    CHECK(flow.rows().own(0, flow.model().row()) == SetupOwn::none);
+    flow.press(MenuInput::down); // (Opening Voice)
     CHECK(flow.rows().own(0, flow.model().row()) == SetupOwn::none);
     flow.press(MenuInput::down);
     CHECK(flow.rows().own(0, flow.model().row()) == SetupOwn::card_ps2);

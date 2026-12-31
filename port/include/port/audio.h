@@ -54,5 +54,7 @@ int port_movie_audio_load(uint32_t lsn, uint32_t file_size);
 void port_movie_audio_unload(void);
 /* The elapsed picture on the device clock, or 0 when there is no independent movie audio clock. */
 uint64_t port_movie_audio_picture(void);
+/* (any thread) How far into its sound the movie is, or -1 when no preloaded movie sound plays */
+double port_movie_audio_seconds(void);
 
 #endif

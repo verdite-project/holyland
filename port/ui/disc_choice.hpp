@@ -31,6 +31,13 @@ const char *language_note();
 // Starts again in the choice, on its disc. Does not return.
 void language_restart();
 
+// Opening Voice (port/opening_voice.h): English or Japanese, the values DiscLanguage's. A voice can be chosen when the
+// disc played or an added one that is there has it; it is heard the next time the opening plays.
+std::span<const Choice> opening_voice_choices();
+bool opening_voice_available(int voice);
+int opening_voice_chosen();
+void opening_voice_choose(int voice);
+
 // Add Disc...: opens the system's file chooser over the game's window (nothing when one is open)
 void add_disc();
 // What the last disc chosen did ("Disc added: ..." or why not), for the row's note; nullptr before any

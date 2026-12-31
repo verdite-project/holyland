@@ -132,6 +132,7 @@ typedef struct {
                               hides it (port/ui/player_ui.cpp; off by default) */
     char language[4];      /* which of the disc's languages to play, from the next start: "fr" ("": the system's, else
                               English; port_options.language, port/include/port/disc_release.h) */
+    char opening_voice[4]; /* the opening movie's voice: "en" or "ja" ("": the disc's own; port/opening_voice.h) */
     int setup_version;     /* the first-start setup's version the player last went through (port/ui/setup_model.hpp's
                               SETUP_VERSION); below it, the setup shows at the next start. 0 (absent): never seen */
 } PortSettings;

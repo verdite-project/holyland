@@ -28,6 +28,7 @@ SetupRowRef own(SetupOwn row) {
 // ---- The pages ----------------------------------------------------------------------------------------------------
 const SetupRowRef welcome_rows[] = {
     {"general", "Language"}, // (on every disc: the languages it lacks dimmed)
+    {"general", "Opening Voice"}, // (heard on New Game, after the setup)
     own(SetupOwn::card_ps2), own(SetupOwn::card_balanced), own(SetupOwn::card_modern), own(SetupOwn::card_keep),
     own(SetupOwn::skip),     own(SetupOwn::cancel),
 };
