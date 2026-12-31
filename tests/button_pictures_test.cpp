@@ -294,6 +294,14 @@ void test_key_widths() {
     CHECK(channel(one.texels[size_t(one.height / 3) * one.width + one.width / 4], 3) == 255);
 }
 
+// The wheel's two directions: a mouse as its buttons are, each told from the other and from the middle button
+void test_wheel_pictures() {
+    KeyPicture up = key_picture("Mouse wheel up", 2), down = key_picture("Mouse wheel down", 2);
+    CHECK(up.width == data::cell * 2 && down.width == up.width);
+    CHECK(up.texels != down.texels);
+    CHECK(up.texels != key_picture("Mouse middle", 2).texels);
+}
+
 // The keys' letters: ink where a letter's stroke is, none beside it, wider text for more letters
 void test_key_text() {
     const LetterText bar(key_font(), "I", 50.0f, 50.0f, 20.0f);
@@ -378,6 +386,7 @@ int main() {
     test_pads_bound();
     test_keyboard_keys();
     test_key_widths();
+    test_wheel_pictures();
     test_key_text();
     test_key_label_text();
     test_looks_hash();

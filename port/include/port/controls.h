@@ -107,11 +107,16 @@ typedef enum {
 /* A binding is a kind and SDL's code for the input */
 #define BINDING_NONE 0
 #define BINDING_KEY 0x10000     /* | SDL_Scancode */
-#define BINDING_MOUSE 0x20000   /* | SDL's mouse button: 1 left, 2 middle, 3 right, 4 and 5 the side ones */
+#define BINDING_MOUSE 0x20000   /* | SDL's mouse button: 1 left, 2 middle, 3 right, 4 and 5 the side ones; or a
+                                   MOUSE_WHEEL_ direction */
 #define BINDING_PAD 0x30000     /* | SDL_GamepadButton */
 #define BINDING_TRIGGER 0x40000 /* | SDL_GamepadAxis: the two triggers */
 #define BINDING_JOY 0x50000     /* | a joystick button SDL's mapping does not give a gamepad button: a paddle, an
                                    extra button of a controller the mapping does not name */
+/* The wheel's directions beside SDL's mouse buttons: a notch is a press (port/include/port/wheel_presses.h), in play
+   only, as elsewhere the wheel moves the menus' cursor. Numbers no button bound has, that fit a mask of buttons. */
+#define MOUSE_WHEEL_UP 30
+#define MOUSE_WHEEL_DOWN 31
 #define BINDING_KIND(b) ((b) & 0x7FFF0000)
 #define BINDING_CODE(b) ((b) & 0xFFFF)
 
@@ -119,7 +124,8 @@ typedef enum {
    bottom and right face buttons are each other's, everywhere at once: the binding as the controller has it, and back
    (any other binding, and every one with Western buttons, is itself). */
 int port_controls_on_controller(int binding);
-/* The event presses (down, no repeat) one of the action's keys, mouse buttons, controller buttons or triggers. For the
+/* The event presses (down, no repeat) one of the action's keys, mouse buttons, controller buttons or triggers, or turns
+   the wheel its way in play (over a menu or the map the wheel is theirs, to scroll and zoom). For the
    event last given to port_controls_event, which sees a trigger go down. */
 int port_controls_event_presses(const void *sdl_event, int action);
 const char *port_controls_action_label(int action); /* "Cross", "Left stick up", "Quick save" */
@@ -147,7 +153,7 @@ int port_controls_is_default(int action);
 void port_controls_give_way(int action);
 void port_controls_reset(void); /* the defaults, mouse included */
 /* For people ("Space", "Mouse left", "Pad A") and for settings.json ("key:Space", "mouse:left",
-   "pad:a", "trigger:lefttrigger"); 0 when the text is no binding. */
+   "mouse:wheel_up", "pad:a", "trigger:lefttrigger"); 0 when the text is no binding. */
 void port_controls_binding_label(int binding, char *out, size_t size);
 /* The controller button an action is bound to (its controller slot), as the menus' hints show it: a face button
    (SDL's south: cross, A), a shoulder, a trigger, or PORT_PAD_OTHER (unbound, the d-pad, a stick's press) */
@@ -194,7 +200,7 @@ void port_controls_set_japanese_buttons(int on);
 int port_controls_trigger_press(void);
 void port_controls_set_trigger_press(int percent);
 
-/* Rebinding: the next key, mouse button or controller button pressed goes into the slot. F1 or five
+/* Rebinding: the next key, mouse button, turn of the wheel or controller button pressed goes into the slot. F1 or five
    seconds cancel, Delete clears it. */
 void port_controls_listen(int action, int slot);
 int port_controls_listening(int *action, int *slot);

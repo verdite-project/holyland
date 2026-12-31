@@ -1221,6 +1221,8 @@
 {"Mouse right", "Souris droite"},
 {"Mouse 4", "Souris 4"},
 {"Mouse 5", "Souris 5"},
+{"Mouse wheel up", "Molette vers le haut"},
+{"Mouse wheel down", "Molette vers le bas"},
 {"A step of the build could not start.", "Une étape de la compilation n'a pas pu démarrer."},
 {"Cancelled.", "Annulé."},
 {"The build stopped with an error.", "La compilation s'est arrêtée sur une erreur."},

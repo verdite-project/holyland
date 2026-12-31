@@ -1221,6 +1221,8 @@
 {"Mouse right", "Ratón derecho"},
 {"Mouse 4", "Ratón 4"},
 {"Mouse 5", "Ratón 5"},
+{"Mouse wheel up", "Rueda arriba"},
+{"Mouse wheel down", "Rueda abajo"},
 {"A step of the build could not start.", "Un paso de la compilación no pudo iniciarse."},
 {"Cancelled.", "Cancelado."},
 {"The build stopped with an error.", "La compilación se detuvo con un error."},

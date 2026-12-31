@@ -1221,6 +1221,8 @@
 {"Mouse right", "Maus rechts"},
 {"Mouse 4", "Maus 4"},
 {"Mouse 5", "Maus 5"},
+{"Mouse wheel up", "Mausrad hoch"},
+{"Mouse wheel down", "Mausrad runter"},
 {"A step of the build could not start.", "Ein Schritt des Builds konnte nicht starten."},
 {"Cancelled.", "Abgebrochen."},
 {"The build stopped with an error.", "Der Build wurde mit einem Fehler beendet."},
