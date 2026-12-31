@@ -15,21 +15,21 @@ typedef struct {
 
 static const NarrationLine narration[] = {
     {14.5, 18.5, OWN_WORD("The cursed land lies deep in a dense, colorless forest."),
-     OWN_WORD("Deep in a faded forest lies that land.")},
+     OWN_WORD("Deep within a faded forest, there lies a land.")},
     {18.8, 24.6, OWN_WORD("Hidden within this land is an ancient city, once known to the forest folk as the Holy Land."),
-     OWN_WORD("The ancient city, a place the forest folk once called the Holy Land.")},
+     OWN_WORD("An ancient city, once called the Holy Land by the forest folk.")},
     {27.2, 33.4, OWN_WORD("Buried in the depths of the city, a warning was discovered long after the rulers had fallen."),
-     OWN_WORD("Its rulers perished, and deep in the ruined city certain words remain.")},
+     OWN_WORD("Its rulers are gone, but deep within the ruins, these words remain:")},
     {37.2, 43.4, OWN_WORD("Grave misfortune will befall those who behold the idol that stares into the darkness."),
-     OWN_WORD("\"The Idol of Sorrow, gazing into the darkness, brings calamity to all who take it in hand.\"")},
+     OWN_WORD("\"The Idol of Sorrow stares into the darkness. Calamity befalls all who lay hands upon it.\"")},
     {44.9, 50.6, OWN_WORD("The idol, taken from the ancient land, led the kingdom down a path of destruction."),
-     OWN_WORD("The idol, brought out of the ancient land, had led the kingdom to the brink of ruin.")},
+     OWN_WORD("Taken from the ancient land, the idol had brought the kingdom to the brink of ruin.")},
     {52.7, 55.4, OWN_WORD("The idol must be returned."),
-     OWN_WORD("The idol must be returned to its rightful place.")},
+     OWN_WORD("The idol must be returned to where it belongs.")},
     {56.1, 61.6, OWN_WORD("Under a dark and cloudy sky, the Swordmaster led his men to the ancient land."),
-     OWN_WORD("Under a sky of dark clouds, the Swordmaster set out for that land with his men.")},
+     OWN_WORD("Beneath a sky of dark clouds, the Swordmaster led his men to that land.")},
     {62.5, 68.0, OWN_WORD("The cursed land swallowed the soldiers, and all that remained was dark silence."),
-     OWN_WORD("The land of calamity swallowed them, and afterward only silence remained.")},
+     OWN_WORD("The land of calamity swallowed them, and in their wake, only silence remained.")},
 };
 
 const char *opening_subtitle_at(DiscLanguage voice, double seconds) {
