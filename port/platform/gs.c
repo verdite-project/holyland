@@ -70,6 +70,8 @@ static int glyphs_drawn(int glyphs) {
     switch (port_controls_device()) {
     case PORT_DEVICE_PLAYSTATION_PAD:
         return GSN_GLYPHS_PLAYSTATION;
+    case PORT_DEVICE_GAMECUBE_PAD:
+        return GSN_GLYPHS_GAMECUBE;
     case PORT_DEVICE_OTHER_PAD:
         return GSN_GLYPHS_XBOX;
     default:
@@ -77,6 +79,7 @@ static int glyphs_drawn(int glyphs) {
     }
 }
 
+_Static_assert(PORT_GLYPHS_AUTO > GSN_GLYPHS_LAST, "auto is no renderer's style");
 _Static_assert(GSN_PAD_SOUTH + PORT_PAD_OTHER == GSN_PAD_NONE, "controls.h's PortPadButton in gsn.h's GSN_PAD_ order");
 
 /* The buttons' style and the keys and controller buttons bound to the face buttons, to the renderer (main thread) */
@@ -88,7 +91,7 @@ static void send_glyphs(int asked_glyphs) {
     atomic_store(&buttons_redrawn, glyphs != GSN_GLYPHS_ORIGINAL);
 
     for (int i = 0; i < 4; i++) {
-        first_key_of(faces[i], asked.keys[i], sizeof(asked.keys[i]));
+        first_key_of(port_controls_menu_keys_of(faces[i]), asked.keys[i], sizeof(asked.keys[i]));
         asked.pads[i] = GSN_PAD_SOUTH + (int)port_controls_pad_button(faces[i]); /* (PORT_PAD_OTHER: GSN_PAD_NONE) */
         atomic_store(&face_widths_u[i], glyphs == GSN_GLYPHS_KEYBOARD ? gsr_key_width_u(asked.keys[i]) : 1.0f);
     }
@@ -1125,6 +1128,7 @@ static const char *const glyphs_names[] = {
     [GSN_GLYPHS_PLAYSTATION] = "playstation",
     [GSN_GLYPHS_XBOX] = "xbox",
     [GSN_GLYPHS_KEYBOARD] = "keyboard",
+    [GSN_GLYPHS_GAMECUBE] = "gamecube",
     [PORT_GLYPHS_AUTO] = "auto",
 };
 

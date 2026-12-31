@@ -221,6 +221,38 @@ void test_xbox_letters() {
     CHECK(cell_has(fine, button_named("triangle"), 232, 200, 84));
 }
 
+// The colour of a GameCube button's picture at a point (texels), 0 where neither it nor its shadow is
+uint32_t gamecube_at(const char *name, float x, float y) {
+    const KeyPicture p = key_picture(name, 4);
+    return p.texels[size_t(y * 4) * p.width + size_t(x * 4)];
+}
+
+// GameCube: each button its own shape and colour, not the PlayStation's round body: A larger than B, X and Y curved
+// round A (X's hollow on its left, Y's under it), Z flat; the bound button's in the hint's place
+void test_gamecube_shapes() {
+    auto solid = [](const char *name, float x, float y) { return channel(gamecube_at(name, x, y), 3) == 255; };
+    CHECK(solid("GameCube A", 11.5f, 2.5f) && !solid("GameCube B", 11.5f, 2.5f));
+    CHECK(solid("GameCube B", 11.5f, 5.0f));
+    CHECK(solid("GameCube X", 11.5f, 4.0f) && !solid("GameCube X", 3.0f, 11.5f));
+    CHECK(solid("GameCube Y", 4.0f, 11.5f) && !solid("GameCube Y", 11.5f, 20.0f));
+    CHECK(solid("GameCube Z", 3.0f, 11.5f) && !solid("GameCube Z", 11.5f, 4.0f));
+    const uint32_t a = gamecube_at("GameCube A", 11.5f, 19.0f), b = gamecube_at("GameCube B", 11.5f, 17.5f);
+    CHECK(channel(a, 1) > channel(a, 0) + 60 && channel(b, 0) > channel(b, 1) + 60);
+
+    std::vector<uint32_t> fine = redrawn(flat_sheet(), ButtonStyle::gamecube);
+    const uint32_t cross = fine_at(fine, button_named("cross"), 11.5, 19.0);
+    CHECK(near_rgb(cross, channel(a, 0), channel(a, 1), channel(a, 2), 2) && channel(cross, 3) == opaque);
+    CHECK(channel(fine_at(fine, button_named("circle"), 0.1, 0.1), 3) == 0);
+
+    ButtonLooks looks = looks_of(ButtonStyle::gamecube);
+    looks.pads[size_t(FaceButton::cross)] = PadButton::right_shoulder; // (Z: nothing left of the round body above it)
+    looks.pads[size_t(FaceButton::circle)] = PadButton::unbound;
+    fine = enlarged_as_read(flat_sheet(), width, height, k);
+    CHECK(draw_listed_buttons(sheet, flat_sheet(), width, height, fine, looks));
+    CHECK(channel(fine_at(fine, button_named("cross"), 11.5, 3.0), 3) == 0);
+    CHECK(near_rgb(fine_at(fine, button_named("circle"), 11.5, 11.5), body_grey, body_grey, body_grey, 4));
+}
+
 // A controller style shows the button bound: square on RB shows "RB" (light grey, no X's blue), square on cross's
 // button that one's letter or symbol, triangle unbound the body bare
 void test_pads_bound() {
@@ -335,6 +367,7 @@ void test_looks_hash() {
     CHECK(a.hash() != b.hash());
     CHECK(looks_of(ButtonStyle::disc).hash() == 0);
     CHECK(looks_of(ButtonStyle::xbox).hash() != looks_of(ButtonStyle::playstation).hash());
+    CHECK(looks_of(ButtonStyle::xbox).hash() != looks_of(ButtonStyle::gamecube).hash());
     // (the controller's buttons count for the controllers' styles only)
     ButtonLooks c = looks_of(ButtonStyle::xbox), d = c;
     d.pads[0] = PadButton::right_trigger;
@@ -383,6 +416,7 @@ int main() {
     test_faint_background_kept();
     test_others_left_alone();
     test_xbox_letters();
+    test_gamecube_shapes();
     test_pads_bound();
     test_keyboard_keys();
     test_key_widths();

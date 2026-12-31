@@ -280,7 +280,7 @@ public:
     static_assert(GSN_PAD_NONE - GSN_PAD_SOUTH == int(PadButton::unbound));
     void set_glyphs(const GsnGlyphs &glyphs) override {
         ButtonLooks looks;
-        if (glyphs.style >= GSN_GLYPHS_ORIGINAL && glyphs.style <= GSN_GLYPHS_KEYBOARD) {
+        if (glyphs.style >= GSN_GLYPHS_ORIGINAL && glyphs.style <= GSN_GLYPHS_LAST) {
             looks.style = ButtonStyle(glyphs.style);
         }
         for (size_t i = 0; i < looks.keys.size(); i++) {

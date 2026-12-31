@@ -16,6 +16,7 @@ enum class PadFamily {
     xbox,        // Xbox's and the rest (Steam Deck, generic controllers): A B X Y, LB RB
     playstation, // Cross Circle Square Triangle, L1 R1
     nintendo,    // a Switch's: B A Y X where Xbox's A B X Y sit, L R
+    gamecube,    // A X B Y there, Z the right shoulder, L and R the triggers
 };
 
 enum class PadButton {
@@ -37,6 +38,8 @@ enum class PadButton {
     dpad_right,
     dpad_vertical, // up and down, as one picture
     dpad_horizontal,
+    left_click, // a trigger pressed to its click (a GameCube's)
+    right_click,
 };
 
 // The family of an SDL_GamepadType (SDL_GAMEPAD_TYPE_PS5, ...)
@@ -54,6 +57,6 @@ struct PadFont {
     const char *path;   // under port/ui/res/
     const char *family; // the font family kf4.rcss names
 };
-extern const PadFont pad_fonts[3];
+extern const PadFont pad_fonts[4];
 
 } // namespace ui

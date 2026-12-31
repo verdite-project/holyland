@@ -27,8 +27,8 @@
    L1 R1 L2 R2); with Japanese buttons A and B change places. F2 / F4 take and load a quick save (port/platform/quicksave.c), F5 / F7 save and load the quick
    slot's save state, and F3 shows or hides the frame-rate counter.
 
-   On the keyboard running is Run's (Left Shift, held), and the action key (F) only uses things. A controller
-   has no Run: its action button (cross) runs and uses, as on the PS2. Twin-stick controls (port/include/port/twin_stick.h, on by default) make a
+   On the keyboard running is Run's (Left Shift, held), and the action key (F) only uses things. A controller's
+   action button (cross) runs and uses, as on the PS2; Run can be given a button of its own too. Twin-stick controls (port/include/port/twin_stick.h, on by default) make a
    controller's left stick walk and step sideways and the right stick turn and look; off, the left stick is the
    d-pad (walk and turn), as on the PS2. It changes only the controller's sticks: W A S D are the same either way
    (port/include/port/walk_keys.h).
@@ -43,9 +43,11 @@
 #include "port/automap.h"
 #include "port/controls.h"
 #include "port/controller_layouts.h"
+#include "port/controller_presets.h"
 #include "port/own_text.h" /* OWN_WORD */
 #include "port/debug.h"
 #include "port/host.h"
+#include "port/menu_buttons.h"
 #include "port/menu_pointer.h"
 #include "port/mouse_lead.h"
 #include "port/cinematic.h"
@@ -69,7 +71,7 @@
 #define RADIANS_PER_PIXEL (0.15 * PI / 180.0)
 #define MAX_TURN (PI / 2.0)
 
-_Static_assert(ACTION_COUNT <= 64, "held actions must fit in a uint64_t");
+_Static_assert(ACTION_HELD_COUNT <= 64, "held actions must fit in a uint64_t");
 
 static struct {
     int captured;                /* the mouse is held (SDL's relative mouse mode) */
@@ -91,6 +93,7 @@ static struct {
     int look_gameplay;
     int seen_look;
     int previous_gameplay;
+    ButtonsUse previous_use;     /* what the buttons did at the last read (buttons_use) */
     unsigned int previous_buttons;
     unsigned int swallowed;      /* mouse buttons held across a change of mode, ignored until released */
     uint64_t previous_actions;
@@ -101,6 +104,7 @@ static struct {
     uint32_t wheel_until[2];
     int run;                     /* Run held or toggled */
     WalkToggles toggles;
+    StartPress start;            /* the controller's Start */
     unsigned int pad_buttons;    /* libpad's buttons held on the controller, at the last read */
     unsigned int action_bit;     /* the game's action button, as its last Player_Update said (cross until then) */
     int listen_action;           /* rebinding: the slot waiting for a press (-1: none) */
@@ -108,6 +112,7 @@ static struct {
     int triggers_down;   /* a bit for each of the two, as the last events had them */
     int trigger_pressed; /* the trigger's binding the last event pressed, or BINDING_NONE */
     uint32_t listen_until;
+    int listen_pulled;   /* a trigger pulled while a slot waits, which may still be pressed to its click */
 } pc;
 
 /* ---- The actions ------------------------------------------------------------------------------ */
@@ -164,6 +169,12 @@ static const struct {
     [ACTION_CINEMATIC_CAMERA] = {"cinematic_camera", OWN_WORD("Cinematic camera: fly / land (cheat)"), 0},
     [ACTION_FLY_UP] = {"fly_up", OWN_WORD("Cinematic camera: fly up"), 0},
     [ACTION_FLY_DOWN] = {"fly_down", OWN_WORD("Cinematic camera: fly down"), 0},
+    [ACTION_MENU_CONFIRM] = {"menu_confirm", OWN_WORD("Menu: confirm"), 0},
+    [ACTION_MENU_BACK] = {"menu_back", OWN_WORD("Menu: back"), 0},
+    [ACTION_MENU_SQUARE] = {"menu_square", OWN_WORD("Menu: Square's action"), 0},
+    [ACTION_MENU_TRIANGLE] = {"menu_triangle", OWN_WORD("Menu: Triangle's action"), 0},
+    [ACTION_MENU_PREVIOUS_PAGE] = {"menu_previous_page", OWN_WORD("Menu: previous page"), 0},
+    [ACTION_MENU_NEXT_PAGE] = {"menu_next_page", OWN_WORD("Menu: next page"), 0},
 };
 
 /* The hands mod's key of the action, -1 none */
@@ -347,6 +358,53 @@ void port_controls_reset(void) {
     port_gs_glyph_keys_changed();
 }
 
+void port_controls_apply_preset(int preset) {
+    if (preset < 0 || preset >= CONTROLLER_PRESET_COUNT) {
+        return;
+    }
+    tables_init();
+    for (int action = 0; action < ACTION_COUNT; action++) {
+        ControllerSlots slots = controller_preset_slots((ControllerPreset)preset, action, default_bindings[action]);
+
+        if (!is_mod_action(action)) {
+            memcpy(&bindings[action][BINDING_PAD_SLOT], slots.slot, sizeof(slots.slot));
+        }
+    }
+    port_controls_set_trigger_press(controller_preset_trigger_press((ControllerPreset)preset));
+    port_gs_glyph_keys_changed();
+}
+
+static int preset_in_use(ControllerPreset preset) {
+    for (int action = 0; action < ACTION_COUNT; action++) {
+        ControllerSlots slots = controller_preset_slots(preset, action, default_bindings[action]);
+
+        if (!is_mod_action(action) && memcmp(&bindings[action][BINDING_PAD_SLOT], slots.slot, sizeof(slots.slot)) != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int port_controls_preset(void) {
+    tables_init();
+    for (int preset = 0; preset < CONTROLLER_PRESET_COUNT; preset++) {
+        if (preset_in_use((ControllerPreset)preset)) {
+            return preset;
+        }
+    }
+    return -1;
+}
+
+int port_controls_menu_row_button(int row) {
+    tables_init();
+    return port_controls_on_controller(menu_buttons_picture(bindings, row));
+}
+
+int port_controls_menu_keys_of(int action) {
+    tables_init();
+    return menu_buttons_shown(bindings, action, 0);
+}
+
 int port_controls_binding(int action, int slot) {
     if (action < 0 || action >= ACTION_COUNT || slot < 0 || slot >= BINDING_SLOTS) {
         return BINDING_NONE;
@@ -356,7 +414,7 @@ int port_controls_binding(int action, int slot) {
 }
 
 void port_controls_bind(int action, int slot, int binding) {
-    if (action < 0 || action >= ACTION_COUNT || slot < 0 || slot >= port_controls_action_slots(action)) {
+    if (action < 0 || action >= ACTION_COUNT || slot < 0 || slot >= BINDING_SLOTS) {
         return;
     }
     tables_init();
@@ -623,7 +681,7 @@ int port_mouse_turning(void) {
     return pc.mouse_turning;
 }
 
-/* Whether the player runs: Run held on the keyboard, or the controller's action button held; -1 under a pad
+/* Whether the player runs: Run held, or the controller's action button held; -1 under a pad
    script (what it held stands) */
 int port_controls_run_state(void) {
     if (port_options.input != NULL) {
@@ -663,7 +721,9 @@ PortPadButton port_controls_pad_button(int action) {
     int binding = BINDING_NONE;
     int slot;
 
-    for (slot = BINDING_PAD_SLOT; slot < port_controls_action_slots(action); slot++) {
+    tables_init();
+    action = menu_buttons_shown(bindings, action, BINDING_PAD_SLOT);
+    for (slot = BINDING_PAD_SLOT; slot < BINDING_SLOTS; slot++) {
         int at = port_controls_binding(action, slot);
 
         if (BINDING_KIND(at) == BINDING_PAD || BINDING_KIND(at) == BINDING_TRIGGER) {
@@ -788,8 +848,8 @@ static const char *pad_label(int button) {
     case SDL_GAMEPAD_BUTTON_MISC1: return "Pad mute / share";
     case SDL_GAMEPAD_BUTTON_TOUCHPAD: return "Pad touchpad";
     case SDL_GAMEPAD_BUTTON_MISC2: return "Pad extra 2";
-    case SDL_GAMEPAD_BUTTON_MISC3: return "Pad extra 3";
-    case SDL_GAMEPAD_BUTTON_MISC4: return "Pad extra 4";
+    case SDL_GAMEPAD_BUTTON_MISC3: return "Pad left trigger click";
+    case SDL_GAMEPAD_BUTTON_MISC4: return "Pad right trigger click";
     case SDL_GAMEPAD_BUTTON_MISC5: return "Pad extra 5";
     case SDL_GAMEPAD_BUTTON_MISC6: return "Pad extra 6";
     case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return "Pad right paddle 1";
@@ -922,11 +982,12 @@ int port_controls_binding_parse(const char *text, int *binding) {
 
 /* ---- Rebinding -------------------------------------------------------------------------------- */
 void port_controls_listen(int action, int slot) {
-    if (action < 0 || action >= ACTION_COUNT || slot < 0 || slot >= port_controls_action_slots(action)) {
+    if (action < 0 || action >= ACTION_COUNT || slot < 0 || slot >= BINDING_SLOTS) {
         return;
     }
     pc.listen_action = action;
     pc.listen_slot = slot;
+    pc.listen_pulled = BINDING_NONE;
     pc.listen_until = (uint32_t)SDL_GetTicks() + LISTEN_MS;
 }
 
@@ -992,6 +1053,32 @@ static int wheel_binding(const SDL_MouseWheelEvent *wheel) {
                                   : BINDING_NONE;
 }
 
+/* Whether the waiting slot takes a mouse button or the wheel: a key's slot, but not one of the menus' own buttons', where
+   the mouse has its settings (Mouse in Menus) */
+static int listening_for_mouse(void) {
+    return pc.listen_slot < BINDING_PAD_SLOT && pc.listen_action < ACTION_HELD_COUNT;
+}
+
+/* A trigger pulled while a slot waits is bound, or on a controller whose triggers click (a GameCube's) bound when let
+   go: pressed on to the click it is the click that is, a button of its own */
+static void listen_trigger(const SDL_GamepadAxisEvent *event) {
+    const int left = event->axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+    const int binding = BINDING_TRIGGER | event->axis;
+    SDL_Gamepad *pad = SDL_GetGamepadFromID(event->which);
+
+    if (!left && event->axis != SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+        return;
+    }
+    if (event->value > trigger_down()) {
+        pc.listen_pulled = binding;
+        if (!SDL_GamepadHasButton(pad, left ? SDL_GAMEPAD_BUTTON_MISC3 : SDL_GAMEPAD_BUTTON_MISC4)) {
+            listened(binding);
+        }
+    } else if (pc.listen_pulled == binding) {
+        listened(binding);
+    }
+}
+
 /* While a slot waits: the keyboard, the mouse and the controller go to it, not to the overlay. The
    releases still reach the overlay, which saw the presses before. The first two slots take the keyboard's and
    the mouse's, the last two the controller's (a button, a trigger, or an extra button the mapping does not name). */
@@ -1015,7 +1102,7 @@ static int listen_event(const SDL_Event *event) {
         }
         return 1;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (!pad_slot && event->button.button >= 1 && event->button.button <= 5) {
+        if (listening_for_mouse() && event->button.button >= 1 && event->button.button <= 5) {
             listened(BINDING_MOUSE | event->button.button);
         }
         return 1;
@@ -1025,10 +1112,8 @@ static int listen_event(const SDL_Event *event) {
         }
         return 1;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (pad_slot && event->gaxis.value > trigger_down() &&
-            (event->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
-             event->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
-            listened(BINDING_TRIGGER | event->gaxis.axis);
+        if (pad_slot) {
+            listen_trigger(&event->gaxis);
         }
         return 1;
     case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
@@ -1038,7 +1123,7 @@ static int listen_event(const SDL_Event *event) {
         }
         return 1;
     case SDL_EVENT_MOUSE_WHEEL:
-        if (!pad_slot && wheel_binding(&event->wheel) != BINDING_NONE) {
+        if (listening_for_mouse() && wheel_binding(&event->wheel) != BINDING_NONE) {
             listened(wheel_binding(&event->wheel));
         }
         return 1;
@@ -1123,6 +1208,10 @@ static PortDevice pad_device(SDL_JoystickID id) {
     case SDL_GAMEPAD_TYPE_PS4:
     case SDL_GAMEPAD_TYPE_PS5:
         return PORT_DEVICE_PLAYSTATION_PAD;
+#if SDL_VERSION_ATLEAST(3, 4, 0) /* (an older SDL has no name for it) */
+    case SDL_GAMEPAD_TYPE_GAMECUBE:
+        return PORT_DEVICE_GAMECUBE_PAD;
+#endif
     default:
         return PORT_DEVICE_OTHER_PAD;
     }
@@ -1137,6 +1226,7 @@ static void note_device(const SDL_Event *event) {
         }
         break;
     case SDL_EVENT_GAMEPAD_ADDED:
+    case SDL_EVENT_GAMEPAD_REMAPPED: /* (known for a GameCube one a moment after it connected) */
         if (!pc.device_used && pc.device != pad_device(event->gdevice.which)) {
             pc.device = pad_device(event->gdevice.which);
             port_gs_glyph_device_changed();
@@ -1224,38 +1314,42 @@ static int wheel_plays(void) {
     return in_play_at_any_speed() && pc.captured && !port_overlay_holds_input();
 }
 
-int port_controls_event_presses(const void *sdl_event, int action) {
-    const SDL_Event *event = sdl_event;
-    int pressed, slot;
-
+/* The binding a press is (as a Western PS2 has it), BINDING_NONE for any other event */
+static int event_binding(const SDL_Event *event) {
     switch (event->type) {
     case SDL_EVENT_KEY_DOWN:
-        pressed = event->key.repeat ? BINDING_NONE : BINDING_KEY | (int)event->key.scancode;
-        break;
+        return event->key.repeat ? BINDING_NONE : BINDING_KEY | (int)event->key.scancode;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        pressed = port_controls_on_controller(BINDING_PAD | event->gbutton.button);
-        break;
+        return port_controls_on_controller(BINDING_PAD | event->gbutton.button);
     case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
-        pressed = BINDING_JOY | event->jbutton.button;
-        break;
+        return BINDING_JOY | event->jbutton.button;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        pressed = BINDING_MOUSE | event->button.button;
-        break;
+        return BINDING_MOUSE | event->button.button;
     case SDL_EVENT_MOUSE_WHEEL:
-        pressed = wheel_plays() ? wheel_binding(&event->wheel) : BINDING_NONE;
-        break;
+        return wheel_plays() ? wheel_binding(&event->wheel) : BINDING_NONE;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        pressed = pc.trigger_pressed;
-        break;
+        return pc.trigger_pressed;
     default:
-        return 0;
+        return BINDING_NONE;
     }
-    for (slot = 0; slot < BINDING_SLOTS; slot++) {
+}
+
+int port_controls_event_presses(const void *sdl_event, int action) {
+    int pressed = event_binding(sdl_event);
+
+    for (int slot = 0; slot < BINDING_SLOTS; slot++) {
         if (pressed != BINDING_NONE && port_controls_binding(action, slot) == pressed) {
             return 1;
         }
     }
     return 0;
+}
+
+int port_controls_menu_row_pressed(const void *sdl_event) {
+    int pressed = event_binding(sdl_event);
+
+    tables_init();
+    return BINDING_KIND(pressed) == BINDING_MOUSE ? -1 : menu_buttons_row(bindings, pressed);
 }
 
 static int binding_down(int binding, const bool *keys, unsigned int mouse, SDL_Gamepad *controller) {
@@ -1441,6 +1535,116 @@ static int binding_listed(HandsPadBindings list, int binding) {
     return 0;
 }
 
+/* Whether the controller button `binding` is one of the action's */
+static int on_controller_slots(int action, int binding) {
+    for (int slot = BINDING_PAD_SLOT; slot < BINDING_SLOTS; slot++) {
+        if (bindings[action][slot] == binding) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Whether a direction of the d-pad opens the map too: then it is the map's in play and the menus' cursor's elsewhere,
+   as the hands mod's d-pad is */
+static int shared_with_map(int action, int binding) {
+    if (!port_automap.enabled || BINDING_KIND(binding) < BINDING_PAD || !on_controller_slots(ACTION_MAP, binding)) {
+        return 0;
+    }
+    if (action != ACTION_MAP) {
+        return action >= ACTION_UP && action <= ACTION_RIGHT;
+    }
+    for (int dpad = ACTION_UP; dpad <= ACTION_RIGHT; dpad++) {
+        if (on_controller_slots(dpad, binding)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The keys and buttons down now, as read once a vblank */
+typedef struct {
+    const bool *keys;
+    unsigned int mouse; /* bit n: SDL's mouse button n */
+    SDL_Gamepad *controller;
+} InputsDown;
+
+/* The actions they hold, a bit each */
+typedef struct {
+    uint64_t keys; /* from the keyboard and mouse */
+    uint64_t pad;  /* from the controller */
+} HeldActions;
+
+/* What the buttons do now. By the game's frames, however long they take: a slow one is not a menu, and a held attack
+   stays held through it. */
+static ButtonsUse buttons_use(void) {
+    return in_play_at_any_speed() ? BUTTONS_IN_PLAY : BUTTONS_IN_MENUS;
+}
+
+int port_controls_in_menus(void) {
+    return buttons_use() == BUTTONS_IN_MENUS;
+}
+
+static HeldActions held_actions(const InputsDown *down, ButtonsUse use) {
+    HeldActions held = {0, 0};
+    HandsPadBindings hands_pad = hands_pad_bindings();
+    ControllerLayout play_layout = in_gameplay() ? layout : CONTROLLER_LAYOUT_ORIGINAL;
+    int action, slot;
+
+    for (action = 0; action < ACTION_COUNT; action++) {
+        if (layout_held(play_layout, action, down->controller)) {
+            held.pad |= (uint64_t)1 << action;
+        }
+        for (slot = 0; slot < BINDING_SLOTS; slot++) {
+            int binding = bindings[action][slot];
+            int pressed = menu_buttons_pressed(bindings, use, action, slot);
+
+            if (pressed < 0) {
+                continue;
+            }
+            /* a controller layout's in play: it replaces the action's default controller buttons, and what it
+               takes presses nothing else; a button the player bound themselves stays theirs. An extra button
+               (BINDING_JOY: a paddle) is never a layout's, so it stays the player's. */
+            if ((BINDING_KIND(binding) == BINDING_PAD || BINDING_KIND(binding) == BINDING_TRIGGER) &&
+                !controller_layout_keeps(play_layout, action, binding, &default_bindings[action][BINDING_PAD_SLOT],
+                                         BINDING_SLOTS - BINDING_PAD_SLOT)) {
+                continue;
+            }
+            /* the hands mod: a controller button of a hand's (the d-pad) is the hand's in play and the game's
+               elsewhere (the menus' cursor) */
+            if (port_hands.enabled && BINDING_KIND(binding) >= BINDING_PAD && binding_listed(hands_pad, binding) &&
+                (hands_key_of(action) >= 0) != (in_gameplay() != 0)) {
+                continue;
+            }
+            if (shared_with_map(action, binding) && (action == ACTION_MAP) != (use == BUTTONS_IN_PLAY)) {
+                continue;
+            }
+            if (binding_down(binding, down->keys, down->mouse, down->controller)) {
+                if (BINDING_KIND(binding) >= BINDING_PAD) {
+                    held.pad |= (uint64_t)1 << pressed;
+                } else {
+                    held.keys |= (uint64_t)1 << pressed;
+                }
+            }
+        }
+    }
+    return held;
+}
+
+/* The actions a button already down has come to press because play stopped or went on, until now something else's: they
+   wait until it is let go (the button that opened the game's menu does nothing in it, and the one that left it does not
+   attack) */
+static uint64_t changed_meaning(const InputsDown *down, ButtonsUse use, HeldActions now) {
+    HeldActions before;
+
+    if (use == pc.previous_use) {
+        return 0;
+    }
+    before = held_actions(down, pc.previous_use);
+    pc.previous_use = use;
+    return (now.keys | now.pad) & ~(before.keys | before.pad);
+}
+
 /* The player walks back, by any means: the key, a button the game walks back with (the d-pad's down), or the
    controller's left stick */
 static int walks_back(uint64_t held, unsigned int buttons, SDL_Gamepad *controller) {
@@ -1448,6 +1652,19 @@ static int walks_back(uint64_t held, unsigned int buttons, SDL_Gamepad *controll
         return 1;
     }
     return controller != NULL && SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_LEFTY) > WALK_BACK_STICK;
+}
+
+/* The player walks any way, by a key, a button or the controller's left stick */
+static int walks(uint64_t held, unsigned int buttons, SDL_Gamepad *controller) {
+    const MoveButtons move = port_walk_keys_buttons();
+    const uint64_t keys = (uint64_t)1 << ACTION_LEFT_STICK_UP | (uint64_t)1 << ACTION_LEFT_STICK_DOWN |
+                          (uint64_t)1 << ACTION_LEFT_STICK_LEFT | (uint64_t)1 << ACTION_LEFT_STICK_RIGHT;
+
+    if ((held & keys) || (buttons & (move.forward | move.back | move.step_left | move.step_right))) {
+        return 1;
+    }
+    return controller != NULL && (abs(SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_LEFTX)) > WALK_BACK_STICK ||
+                                  abs(SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_LEFTY)) > WALK_BACK_STICK);
 }
 
 /* The wheel's notches since the last read as presses of what it is bound to: the MOUSE_WHEEL_ directions down now, as
@@ -1475,18 +1692,18 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     unsigned int mouse = 0;       /* bit n: SDL's mouse button n */
     unsigned int menu = 0;        /* the mouse outside play */
     unsigned int walk = 0;        /* the walk keys' buttons (never a tap) */
-    uint64_t held_keys = 0;       /* actions, from the keyboard and mouse */
-    uint64_t held_pad = 0;        /* actions, from the controller */
+    uint64_t held_keys;           /* actions, from the keyboard and mouse */
+    uint64_t held_pad;            /* actions, from the controller */
     uint64_t held;
     uint64_t edges;
     SDL_MouseButtonFlags state;
     float dx = 0.0f; /* (pixels, with a high-resolution mouse's fractions) */
     float dy = 0.0f;
     int gameplay = in_gameplay();
-    HandsPadBindings hands_pad;
-    ControllerLayout play_layout;
+    InputsDown down;
+    ButtonsUse use;
+    HeldActions now_held;
     int action;
-    int slot;
     int bit;
 
     set_blocked(port_overlay_holds_input()); /* (after this poll's events: a layer they opened or closed counts) */
@@ -1497,6 +1714,7 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         pc.previous_buttons = 0;
         pc.run = 0;
         pc.toggles = (WalkToggles){0};
+        pc.start = (StartPress){0};
         pc.pad_buttons = 0;
         return;
     }
@@ -1554,38 +1772,12 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     }
     mouse |= read_wheel();
 
-    hands_pad = hands_pad_bindings();
-    play_layout = in_gameplay() ? layout : CONTROLLER_LAYOUT_ORIGINAL;
-    for (action = 0; action < ACTION_COUNT; action++) {
-        if (layout_held(play_layout, action, controller)) {
-            held_pad |= (uint64_t)1 << action;
-        }
-        for (slot = 0; slot < BINDING_SLOTS; slot++) {
-            int binding = bindings[action][slot];
-
-            /* a controller layout's in play: it replaces the action's default controller buttons, and what it
-               takes presses nothing else; a button the player bound themselves stays theirs. An extra button
-               (BINDING_JOY: a paddle) is never a layout's, so it stays the player's. */
-            if ((BINDING_KIND(binding) == BINDING_PAD || BINDING_KIND(binding) == BINDING_TRIGGER) &&
-                !controller_layout_keeps(play_layout, action, binding, &default_bindings[action][BINDING_PAD_SLOT],
-                                         BINDING_SLOTS - BINDING_PAD_SLOT)) {
-                continue;
-            }
-            /* the hands mod: a controller button of a hand's (the d-pad) is the hand's in play and the game's
-               elsewhere (the menus' cursor) */
-            if (port_hands.enabled && BINDING_KIND(binding) >= BINDING_PAD && binding_listed(hands_pad, binding) &&
-                (hands_key_of(action) >= 0) != (in_gameplay() != 0)) {
-                continue;
-            }
-            if (binding_down(binding, keys, mouse, controller)) {
-                if (BINDING_KIND(binding) >= BINDING_PAD) {
-                    held_pad |= (uint64_t)1 << action;
-                } else {
-                    held_keys |= (uint64_t)1 << action;
-                }
-            }
-        }
-    }
+    down = (InputsDown){keys, mouse, controller};
+    use = buttons_use();
+    now_held = held_actions(&down, use);
+    pc.swallowed_actions |= changed_meaning(&down, use, now_held);
+    held_keys = now_held.keys;
+    held_pad = now_held.pad;
     held = held_keys | held_pad;
     if (pc.unblocked) {
         pc.swallowed_actions = held;
@@ -1594,8 +1786,13 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     pc.swallowed_actions &= held;
     held_keys &= ~pc.swallowed_actions;
     held_pad &= ~pc.swallowed_actions;
+    if (menu_buttons_start(&pc.start, held_pad >> ACTION_START & 1u, now)) {
+        held_pad |= (uint64_t)1 << ACTION_START;
+    } else {
+        held_pad &= ~((uint64_t)1 << ACTION_START);
+    }
     held = held_keys | held_pad;
-    for (action = 0; action < ACTION_COUNT; action++) {
+    for (action = 0; action < ACTION_HELD_COUNT; action++) {
         if (held_keys >> action & 1u) {
             pressed |= actions[action].bit;
         }
@@ -1613,13 +1810,15 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     }
     walk_keys_toggle(&pc.toggles, in_play_at_any_speed() && pc.focused, edges >> ACTION_TOGGLE_RUN & 1u,
                      edges >> ACTION_AUTO_WALK & 1u, walks_back(held, pressed | pad, controller));
+    walk_keys_run_to_rest(&pc.toggles, (edges & held_pad) >> ACTION_TOGGLE_RUN & 1u,
+                          pc.toggles.forward || walks(held, pressed | pad, controller));
     if (edges & ((uint64_t)1 << ACTION_QUICK_LOAD | (uint64_t)1 << ACTION_GAME_LOAD)) {
         pc.toggles = (WalkToggles){0}; /* (a loaded game starts standing still) */
     }
     if (pc.toggles.forward) {
         held |= (uint64_t)1 << ACTION_LEFT_STICK_UP;
     }
-    pc.run = pc.toggles.run || (held_keys >> ACTION_RUN & 1u) != 0;
+    pc.run = pc.toggles.run || (held >> ACTION_RUN & 1u) != 0;
     pc.pad_buttons = pad;
 
     /* the PC's own keys */

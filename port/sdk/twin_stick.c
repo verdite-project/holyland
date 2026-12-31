@@ -228,3 +228,10 @@ PlayerSpeeds twin_stick_speeds(PlayerSpeeds after, PadSticks sticks, SpeedLimits
 void port_twin_stick_state(PortStateIo *io) {
     PORT_STATE(io, drove);
 }
+
+unsigned short twin_stick_menu_buttons(PadSticks sticks) {
+    const int right = sticks.right_x - 0x80, up = 0x80 - sticks.right_y;
+    const int push = abs(right) >= abs(up) ? right : up;
+
+    return push > 0x40 ? 0x0800 /* R1 */ : push < -0x40 ? 0x0400 /* L1 */ : 0;
+}

@@ -1,7 +1,8 @@
 # The player menu (RmlUi)
 
 The menu players use: Holyland's settings in King's Field IV's look, drawn with
-[RmlUi](https://github.com/mikke89/RmlUi) over the game. **F1** (or a controller's **L3 + R3**) opens and closes it. The
+[RmlUi](https://github.com/mikke89/RmlUi) over the game. **F1** (or a controller's **L3 + R3**, or
+**Start + Select**: Start + Z on a GameCube controller, which has no L3 or R3) opens and closes it. The
 developers' Dear ImGui window (Shift+F1) was removed on 2026-11-24; ImGui still draws the automap and the extended
 stats, and the goal is to retire it entirely (the plan is below).
 
@@ -42,19 +43,32 @@ is not borrowed.
   choice's list, turns a toggle over, or does an action; Esc (Backspace) closes the list, then the menu; Q / E (Page
   Up / Down, Tab / Shift+Tab) change the section; Delete empties a binding's slot; F1 closes. F11 still switches full screen.
 - **Controller**: d-pad or left stick (held: repeats), Cross (A) chooses, Circle (B) backs out, Square (X) empties a
-  binding's slot, L1 / R1 change the section, Start or L3 + R3 close it. A button bound to "Open / close this menu"
+  binding's slot, L1 / R1 change the section, Start or L3 + R3 close it; Start + Select
+  opens it, in any order. A button bound to "Open / close this menu"
   (Key Bindings; the touchpad on a PlayStation controller) does as L3 + R3. With Japanese Buttons on (Controls), Circle
   chooses and Cross backs out, here as in the game.
+- **The menus' own buttons** (2026-12-31, Key Bindings > Menus): confirm, back, Square's and Triangle's action, previous
+  and next page. Empty by default, when the menus use the buttons play has. A bound one holds in the game's menus, here
+  and on the full map alike, does nothing else there, and changes nothing in play (`port/include/port/menu_buttons.h`).
+- **8BitDo's GameCube controller** says it is their Xbox-like one over 2.4 GHz: it is known by its USB name and given a
+  GameCube's buttons (`port/include/port/gamecube_pad.h`).
+- **Start on a controller** acts when it is let go, so Start + Select or Start + Z does not pause the game too
+  (`port/include/port/menu_buttons.h`). In the game's menus with twin-stick controls on, the right stick is L1 and R1
+  (the equipment figure, the map's zoom). A GameCube's trigger clicks can be bound apart from the pulls: the preset
+  has L's keep the run going until the player stops.
+- **Controller Preset** (Key Bindings): fills the controller's slots, on any controller. Default, or GameCube, which also
+  turns on Twin-Stick Controls, sets the original Controller Layout and makes the triggers press sooner. "Custom" once a
+  slot differs (`port/include/port/controller_presets.h`).
 - **Controller pictures** (2026-11-21): once a controller was used, the prompts along the bottom, the section keys
   in the sidebar and the controller slot of each key binding show its buttons as pictures, in its own family's look:
-  PlayStation's (Cross, Circle, L1), Xbox's (A, B, LB; also Steam Deck and other controllers) or a Switch's (B, A, L,
-  where SDL's south, east and left shoulder sit). The family comes from SDL's type of the controller that was pressed
+  PlayStation's (Cross, Circle, L1), Xbox's (A, B, LB; also Steam Deck and other controllers), a Switch's (B, A, L,
+  where SDL's south, east and left shoulder sit) or a GameCube's (A, X, Z on the right shoulder; 2026-12-31). The family comes from SDL's type of the controller that was pressed
   (`SDL_GetGamepadTypeForID`), and of the first one open when the menu opens. Pictures from Kenney's Input Prompts
   fonts (CC0), outlined; `port/ui/pad_glyphs.hpp` holds each family's table. Keyboard keys keep their boxes.
 - **Mouse**: over a row focuses it; a click is Enter; the arrows either side of a value step it; a click on a list's
   choice picks it; a click on a tab shows it; the right button is Back; the wheel scrolls.
 - **The hint** (2026-11-21): at each start, until the player opens the menu, a small plate in the top right corner shows its
-  keys and "Settings", on a soft dark box: F1 for the keyboard, or L3 + R3 as the controller's own pictures. It
+  keys and "Settings", on a soft dark box: F1 for the keyboard, or L3 + R3 as the controller's own pictures (Start + Select for one with no L3 and R3). It
   follows the input in use while it shows (a key: F1; a controller's button: that controller's). It shows for 8 s
   from the start of play (two seconds of the game's own clock: the pictures start earlier, while the renderer's
   pipelines are made), with the controller's keys if one is connected, and for 5 s whenever a controller is

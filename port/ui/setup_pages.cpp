@@ -88,7 +88,7 @@ const SetupPage pages[] = {
     {"saves", "Emulator Saves",
      "Import your King's Field IV saves from PCSX2 or RetroArch. Holyland saves are never replaced.",
      emulator_rows, PreviewKind::none},
-    {"ready", "Finish", "Press F1, or L3 + R3 on a controller, to open settings at any time.", ready_rows,
+    {"ready", "Finish", "Press F1, or L3 + R3 or Start + Select on a controller (Start + Z on GameCube), to open settings at any time.", ready_rows,
      PreviewKind::summary},
 };
 

@@ -60,7 +60,7 @@ QUIET_CALLS = {"fprintf", "printf", "port_event", "getenv", "snprintf_path", "Lo
                "set_classes", "show_page", "take_action", "scroll_to_end", "field", "set_field", "GetElementById",
                "SetAttribute", "GetAttribute", "SetClass", "IsClassSet", "LoadFontFace", "LoadDocument",
                "LoadDocumentFromMemory", "port_settings_key", "strcmp", "strncmp", "fopen", "open_file",
-               "find_setting_row", "input_rml", "key_rml", "key_glyph_rml", "set_rml", "SetProperty", "RemoveProperty",
+               "find_setting_row", "input_rml", "row_input_rml", "key_rml", "key_glyph_rml", "set_rml", "SetProperty", "RemoveProperty",
                "Dispatch", "GetParameter", "SDL_SetHint", "SDL_GetHint", "cJSON_GetObjectItem",
                "cJSON_AddStringToObject", "cJSON_AddBoolToObject", "cJSON_AddNumberToObject", "port_log"}
 

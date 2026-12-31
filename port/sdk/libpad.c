@@ -43,6 +43,7 @@
 #include "port/menu_pointer.h"
 #include "port/twin_stick.h"
 #include "port/controls.h"
+#include "port/gamecube_pad.h"
 #include "port/host.h"
 #include "port/overlay.h"
 #include "port/platform.h"
@@ -490,6 +491,12 @@ static void sdl_read(void) {
         static const SDL_GamepadAxis axes[4] = {SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY,
                                                        SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY};
 
+        PadSticks sticks = {stick_byte(SDL_GetGamepadAxis(controller, axes[0])),
+                            stick_byte(SDL_GetGamepadAxis(controller, axes[1])), 0x80, 0x80};
+
+        if (port_twin_stick_on() && port_controls_in_menus()) {
+            live.buttons |= twin_stick_menu_buttons(sticks);
+        }
         for (i = 0; i < 4; i++) {
             int value = stick_byte(SDL_GetGamepadAxis(controller, axes[i]));
 
@@ -515,6 +522,7 @@ static void sdl_open_first(void) {
         return;
     }
     for (i = 0; i < count && controller == NULL; i++) {
+        port_gamecube_pad_connected(pads[i]);
         controller = SDL_OpenGamepad(pads[i]);
         if (controller) {
             const char *name = SDL_GetGamepadName(controller);
@@ -630,12 +638,18 @@ void port_pad_poll(void) {
         record_poll();
         return;
     }
+    if (!port_options.input) {
+        port_gamecube_pad_poll();
+    }
     while (SDL_PollEvent(&event)) {
         if (port_options.input) {
             if (event.type == SDL_EVENT_QUIT) {
                 exit(0);
             }
             continue;
+        }
+        if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
+            port_gamecube_pad_connected(event.gdevice.which); /* (before anything asks what kind it is) */
         }
         if (port_controls_event(&event) || port_overlay_event(&event)) {
             continue;

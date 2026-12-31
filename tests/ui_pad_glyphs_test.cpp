@@ -38,6 +38,7 @@ void families() {
     CHECK(pad_family(SDL_GAMEPAD_TYPE_PS5) == PadFamily::playstation);
     CHECK(pad_family(SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO) == PadFamily::nintendo);
     CHECK(pad_family(SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR) == PadFamily::nintendo);
+    CHECK(pad_family(SDL_GAMEPAD_TYPE_GAMECUBE) == PadFamily::gamecube);
     CHECK(pad_family(SDL_GAMEPAD_TYPE_XBOX360) == PadFamily::xbox);
     CHECK(pad_family(SDL_GAMEPAD_TYPE_XBOXONE) == PadFamily::xbox);
     CHECK(pad_family(SDL_GAMEPAD_TYPE_STANDARD) == PadFamily::xbox);
@@ -86,6 +87,14 @@ void face_buttons_match_sdl() {
                     : l == SDL_GAMEPAD_BUTTON_LABEL_Y ? 0xE01B
                                                       : 0;
          }},
+        {SDL_GAMEPAD_TYPE_GAMECUBE, PadFamily::gamecube,
+         [](SDL_GamepadButtonLabel l) -> unsigned {
+             return l == SDL_GAMEPAD_BUTTON_LABEL_A   ? 0xE001
+                    : l == SDL_GAMEPAD_BUTTON_LABEL_B ? 0xE003
+                    : l == SDL_GAMEPAD_BUTTON_LABEL_X ? 0xE00D
+                    : l == SDL_GAMEPAD_BUTTON_LABEL_Y ? 0xE011
+                                                      : 0;
+         }},
     };
     for (const Family &f : list) {
         CHECK(pad_family(f.type) == f.family);
@@ -107,6 +116,8 @@ void bindings() {
     CHECK(pad_button_of_binding(BINDING_TRIGGER | SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) == PadButton::right_trigger);
     CHECK(!pad_button_of_binding(BINDING_TRIGGER | SDL_GAMEPAD_AXIS_LEFTX));
     CHECK(!pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_GUIDE));
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC3) == PadButton::left_click);
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC4) == PadButton::right_click);
     CHECK(!pad_button_of_binding(BINDING_KEY | 4));
     CHECK(!pad_button_of_binding(BINDING_MOUSE | 1));
     CHECK(!pad_button_of_binding(BINDING_NONE));
@@ -117,10 +128,15 @@ void rml() {
           "<pad class=\"playstation\">&#xE07B;</pad>");
     CHECK(pad_glyph_rml(PadFamily::xbox, PadButton::dpad_vertical) == "<pad class=\"xbox\">&#xE038;</pad>");
     CHECK(pad_glyph_rml(PadFamily::nintendo, PadButton::start) == "<pad class=\"nintendo\">&#xE00F;</pad>");
+    CHECK(pad_glyph_rml(PadFamily::gamecube, PadButton::right_shoulder) == "<pad class=\"gamecube\">&#xE013;</pad>");
+    // (no ZL or Select in the GameCube's font: the Switch's ZL and Minus)
+    CHECK(pad_glyph_rml(PadFamily::gamecube, PadButton::left_shoulder) == "<pad class=\"nintendo\">&#xE01D;</pad>");
+    CHECK(pad_glyph_rml(PadFamily::gamecube, PadButton::back) == "<pad class=\"nintendo\">&#xE00D;</pad>");
     // each font's family is its class's, as kf4.rcss names it
     CHECK(std::string(pad_fonts[int(PadFamily::xbox)].family) == "pad-xbox");
     CHECK(std::string(pad_fonts[int(PadFamily::playstation)].family) == "pad-playstation");
     CHECK(std::string(pad_fonts[int(PadFamily::nintendo)].family) == "pad-nintendo");
+    CHECK(std::string(pad_fonts[int(PadFamily::gamecube)].family) == "pad-gamecube");
 }
 
 } // namespace

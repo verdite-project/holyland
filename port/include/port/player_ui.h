@@ -1,5 +1,5 @@
 /* The player menu (port/ui/): Holyland's own settings, drawn with RmlUi in King's Field IV's look, over the
-   game's picture. F1 (or a controller's L3 + R3) opens and closes it. While it is closed it shows the notices over
+   game's picture. F1 (or a controller's L3 + R3, or Start + Select) opens and closes it. While it is closed it shows the notices over
    the game (the keys' save states and quick saves, the debugging tools' messages, a problem report's progress) and
    "Preparing shaders" while the game waits for the pipelines made before play. It exists only with a window and
    settings.json (port_settings_active): never in a headless run or with a pad script, so tests stay the same.

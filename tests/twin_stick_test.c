@@ -274,6 +274,19 @@ static void test_inverted(void) {
     check("right stick up, inverted: look down (look_up_button, R2)", held == PAD_R2);
 }
 
+static void test_menu_buttons(void) {
+    const unsigned short l1 = 0x0400, r1 = 0x0800;
+
+    check("in menus the right stick at rest holds nothing", twin_stick_menu_buttons((PadSticks){0x80, 0x80, 0, 0}) == 0);
+    check("nor a little off it", twin_stick_menu_buttons((PadSticks){0x90, 0x60, 0, 0}) == 0);
+    check("right and up are R1", twin_stick_menu_buttons((PadSticks){0xFF, 0x80, 0x80, 0x80}) == r1 &&
+                                     twin_stick_menu_buttons((PadSticks){0x80, 0x00, 0x80, 0x80}) == r1);
+    check("left and down L1", twin_stick_menu_buttons((PadSticks){0x00, 0x80, 0x80, 0x80}) == l1 &&
+                                  twin_stick_menu_buttons((PadSticks){0x80, 0xFF, 0x80, 0x80}) == l1);
+    check("the way it is pushed further decides", twin_stick_menu_buttons((PadSticks){0xFF, 0xD0, 0x80, 0x80}) == r1 &&
+                                                      twin_stick_menu_buttons((PadSticks){0xD0, 0xFF, 0x80, 0x80}) == l1);
+}
+
 int main(void) {
     test_held();
     test_inverted();
@@ -282,6 +295,7 @@ int main(void) {
     test_ladder();
     test_view_speed();
     test_setting();
+    test_menu_buttons();
     printf("%d of %d checks passed\n", checked - failed, checked);
     return failed != 0;
 }

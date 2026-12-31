@@ -60,6 +60,7 @@ PCSX2
 RetroArch
 PlayStation
 Xbox
+GameCube
 PS2
 CRT
 FXAA

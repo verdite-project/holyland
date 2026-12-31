@@ -104,6 +104,11 @@ unsigned short twin_stick_ladder_held(unsigned short held, unsigned short pad_he
 PlayerSpeeds twin_stick_speeds(PlayerSpeeds after, PadSticks sticks, SpeedLimits limits, MoveButtons move,
                                unsigned short buttons);
 
+/* (port/sdk/libpad.c, in the game's menus while twin-stick controls apply, where the right stick has nothing to look
+   at) What the right stick holds there: right or up R1, left or down L1, past half its throw. They turn the equipment
+   screen's figure and zoom the map. */
+unsigned short twin_stick_menu_buttons(PadSticks sticks);
+
 /* Save states: which of the turn and look the stick drove */
 struct PortStateIo; /* (savestate.h) */
 void port_twin_stick_state(struct PortStateIo *io);
