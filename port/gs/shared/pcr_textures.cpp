@@ -6,6 +6,7 @@
 #include <bitset>
 #include <cstring>
 #include <list>
+#include <type_traits>
 #include <unordered_map>
 
 #include "gsn_vram.h"
@@ -155,9 +156,12 @@ struct PixelNibbles {
     uint8_t word = 0, parts = 0;
 };
 using BlockNibbles = std::array<PixelNibbles, 512>; // (PSMT4's 32 x 16 the most)
+using FormatNibbles = std::array<BlockNibbles, 64>;
+// (made at its first use, after pcr_open's atexit: with a destructor it would be freed while kf4-pc still draws)
+static_assert(std::is_trivially_destructible_v<FormatNibbles>);
 const BlockNibbles &nibbles_of(uint32_t psm) {
-    static const std::vector<BlockNibbles> of_format = [] {
-        std::vector<BlockNibbles> made(64);
+    static const FormatNibbles of_format = [] {
+        FormatNibbles made{};
         for (uint32_t format = 0; format < made.size(); format++) {
             const uint32_t across = gsn_psm_valid(format) ? block_width_px(format) : 0;
             for (uint32_t i = 0; across != 0 && i < across * block_height_px(format); i++) {

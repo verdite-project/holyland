@@ -45,7 +45,8 @@ size_t KnownBlocks::count() const {
 }
 
 KnownBlocks &process_known_blocks() {
-    static KnownBlocks blocks;
+    // (never destroyed: the senders' threads and kf4-pc may still ask while the program exits)
+    static KnownBlocks &blocks = *new KnownBlocks();
     return blocks;
 }
 
@@ -142,7 +143,7 @@ void KnownUploads::let_go_past_cap(uint64_t keep_key) {
 namespace {
 
 pcr::KnownUploads &process_known_uploads() {
-    static pcr::KnownUploads uploads(pcr::process_known_blocks());
+    static pcr::KnownUploads &uploads = *new pcr::KnownUploads(pcr::process_known_blocks()); // (never destroyed, as they are)
     return uploads;
 }
 
