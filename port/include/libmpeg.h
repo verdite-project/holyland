@@ -55,7 +55,10 @@ void sceMpegSetDecodeMode(sceMpeg *mp, int ni, int np, int nb);
 /* The port's movie player uploads row-major RGBA. Other callers default to libmpeg's macroblock order. */
 void port_mpeg_set_linear_output(sceMpeg *mp, int linear);
 
-/* The disc movie's 48 kHz stereo PCM, in SPU2 input order. The caller owns the returned buffer. */
-uint8_t *port_mpeg_load_pcm(uint32_t lsn, uint32_t file_size, uint32_t *pcm_size);
+/* Reads 2048-byte sectors for port_mpeg_load_pcm; 0 when they cannot be read. */
+typedef int (*PssReadSectors)(void *context, uint32_t lsn, uint32_t sectors, void *buffer);
+/* A movie file's 48 kHz stereo PCM, in SPU2 input order: the file is file_size bytes from sector lsn of what `read`
+   reads. The caller owns the returned buffer; NULL when it cannot be read whole. */
+uint8_t *port_mpeg_load_pcm(PssReadSectors read, void *context, uint32_t lsn, uint32_t file_size, uint32_t *pcm_size);
 
 #endif /* SCE_LIBMPEG_LIBMPEG_H */

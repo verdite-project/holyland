@@ -58,6 +58,7 @@
 extern "C" {
 #include "port/controls.h"
 #include "port/menu_sounds.h"
+#include "port/opening_voice.h"
 #include "port/platform.h"
 #include "port/player_ui.h"
 #include "port/settings.h"
@@ -166,7 +167,8 @@ struct Menu {
     Rml::Context *context = nullptr;
     Rml::ElementDocument *document = nullptr;
     // what each part of the page was last given, so RmlUi lays out again only what changed
-    std::string tabs_rml, heading_rml, version_rml, rows_rml, help_rml, prompts_rml, hint_rml, notice_rml, building_rml;
+    std::string tabs_rml, heading_rml, version_rml, rows_rml, help_rml, prompts_rml, hint_rml, notice_rml, building_rml,
+        narration_rml;
     bool body_setup = false; // the document's body.setup, as last set
     bool body_no_help = false; // body.no-help (a page with an intro in place of the help column), as last set
     int scrolled_row = -2; // the row last scrolled into view
@@ -1000,6 +1002,40 @@ void hint_follows(const SDL_Event &event) {
     }
 }
 
+void set_opacity(Rml::Element &element, float opacity) {
+    char text[16];
+    std::snprintf(text, sizeof(text), "%.3f", double(opacity));
+    element.SetProperty("opacity", text);
+}
+
+// The opening movie's subtitles: the line spoken, in one row or two, over the darkened foot of the picture
+void show_narration(Rml::ElementDocument &document) {
+    Rml::Element *shade = document.GetElementById("narration-shade");
+    Rml::Element *line = document.GetElementById("narration");
+    if (shade == nullptr || line == nullptr) {
+        return;
+    }
+    const OpeningSubtitle now = port_opening_subtitle();
+    shade->SetClass("shown", now.shade > 0.0f);
+    line->SetClass("shown", now.text != nullptr);
+    if (now.shade > 0.0f) {
+        set_opacity(*shade, now.shade);
+    }
+    if (now.text == nullptr) {
+        return;
+    }
+    const std::string text = now.text;
+    const size_t second_row = opening_subtitle_break(now.text);
+    std::string rml;
+    escaped(rml, second_row != 0 ? text.substr(0, second_row) : text);
+    if (second_row != 0) {
+        rml += "<br/>";
+        escaped(rml, text.substr(second_row + 1));
+    }
+    set_part("narration", menu.narration_rml, rml);
+    set_opacity(*line, now.text_opacity);
+}
+
 // The document as the menu is now: closed, only the hint (or nothing); open, the window
 void show_state(float hint) {
     Rml::ElementDocument &document = *menu.document;
@@ -1020,6 +1056,7 @@ void show_state(float hint) {
         set_part("notice", menu.notice_rml, rml);
         element->SetClass("shown", !text.empty());
     }
+    show_narration(document);
     if (Rml::Element *element = document.GetElementById("building")) {
         const std::string text = building_now();
         set_part("building", menu.building_rml, text);
@@ -1387,7 +1424,7 @@ extern "C" int port_player_ui_visible(void) {
     poll_mods();
     // (a hint waiting for the start of play: port_player_ui_draw watches for it)
     return menu.ready && (menu.open || menu.hint.waiting || hint_opacity() > 0.0f || !notice_now().empty() ||
-                          !building_now().empty() || menu.profiler.shown() || port_mod_page_open() != nullptr);
+                          !building_now().empty() || port_opening_subtitle().shade > 0.0f || menu.profiler.shown() || port_mod_page_open() != nullptr);
 }
 
 extern "C" void *port_player_ui_context(void) {

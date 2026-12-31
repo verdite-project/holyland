@@ -11,6 +11,7 @@
 #include "libmpeg.h"
 #include "port/audio.h"
 #include "port/host.h"
+#include "port/opening_voice.h"
 #include "port/platform.h"
 #include "sd.h"
 #include "spu2.h"
@@ -40,8 +41,16 @@ static uint64_t movie_audio_start_frame;
 static int movie_audio_playing;
 static uint8_t movie_memin[2 * MOVIE_PCM_BLOCK];
 
+static int read_played_disc(void *context, uint32_t lsn, uint32_t sectors, void *buffer) {
+    (void)context;
+    return port_disc_read(lsn, sectors, buffer);
+}
+
 int port_movie_audio_load(uint32_t lsn, uint32_t file_size) {
-    movie_pcm = port_mpeg_load_pcm(lsn, file_size, &movie_pcm_size);
+    movie_pcm = port_opening_voice_load(lsn, &movie_pcm_size); /* (the opening in the other voice, if chosen) */
+    if (movie_pcm == NULL) {
+        movie_pcm = port_mpeg_load_pcm(read_played_disc, NULL, lsn, file_size, &movie_pcm_size);
+    }
     if (movie_pcm == NULL) {
         port_event("movie: PCM preload unavailable, using the IOP stream");
         return 0;
@@ -84,6 +93,7 @@ void port_movie_audio_unload(void) {
     port_audio_lock();
     movie_audio_stop();
     port_audio_unlock();
+    port_opening_voice_end();
     free(movie_pcm);
     movie_pcm = NULL;
     movie_pcm_size = 0;
@@ -100,6 +110,17 @@ uint64_t port_movie_audio_picture(void) {
         port_audio_unlock();
     }
     return picture;
+}
+
+double port_movie_audio_seconds(void) {
+    double seconds = -1.0;
+
+    port_audio_lock();
+    if (movie_audio_playing) {
+        seconds = (double)(spu2_time() - movie_audio_start_frame) / SPU2_RATE;
+    }
+    port_audio_unlock();
+    return seconds;
 }
 
 int port_sdrdrv_arg_count(int command) {

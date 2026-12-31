@@ -19,6 +19,7 @@ extern "C" {
 #include "port/data_dir.h"
 #include "port/disc_release.h"
 #include "port/game_restart.h"
+#include "port/opening_voice.h"
 #include "port/own_text.h"
 #include "port/platform.h"
 #include "port/settings.h"
@@ -279,6 +280,39 @@ void language_restart() {
     if (disc != nullptr)
         port_game_restart_on_disc(disc->path.c_str()); // (does not return)
     port_game_restart();
+}
+
+std::span<const Choice> opening_voice_choices() {
+    static const Choice voices[] = {{disc_language_name(DISC_LANGUAGE_ENGLISH), DISC_LANGUAGE_ENGLISH},
+                                    {disc_language_name(DISC_LANGUAGE_JAPANESE), DISC_LANGUAGE_JAPANESE}};
+    return voices;
+}
+
+bool opening_voice_available(int voice) {
+    if (voice == opening_voice_of(DiscLanguage(port_disc_info()->language)))
+        return true;
+    read_discs();
+    for (size_t i = 0; i < discs.list.discs.size(); i++)
+        if (discs.there[i] && (discs.list.discs[i].languages >> voice & 1u))
+            return true;
+    return false;
+}
+
+int opening_voice_chosen() {
+    DiscLanguage voice;
+    if (disc_language_from_code(port_settings.opening_voice, &voice) && opening_voice_available(voice))
+        return voice;
+    return opening_voice_of(DiscLanguage(port_disc_info()->language));
+}
+
+void opening_voice_choose(int voice) {
+    if (!opening_voice_available(voice))
+        return;
+    // (the disc's own voice is kept as no choice, so another disc plays its own too)
+    bool own = voice == opening_voice_of(DiscLanguage(port_disc_info()->language));
+    std::snprintf(port_settings.opening_voice, sizeof(port_settings.opening_voice), "%s",
+                  own ? "" : disc_language_code(DiscLanguage(voice)));
+    port_settings_changed();
 }
 
 void add_disc() {

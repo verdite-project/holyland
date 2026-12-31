@@ -33,7 +33,7 @@
                     "smith_jobs": false, "slash_defence": false,
                     "attack_tracking": 0, "sidestep_room": 100, "hud_fade": "off",
                     "bow_reticle": false},
-       "game":     {"language": "fr", "skip_logos": false, "discord_presence": false},
+       "game":     {"language": "fr", "opening_voice": "ja", "skip_logos": false, "discord_presence": false},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
                     "cheats_shown": false, "setup_version": 1}
      }
@@ -98,6 +98,7 @@
 #include "port/platform.h"
 #include "port/settings.h"
 #include "port/mods.h"
+#include "port/opening_voice.h"
 #include "port/stats.h"
 
 PortSettings port_settings = {
@@ -756,6 +757,14 @@ void port_settings_load(void) {
             snprintf(s->language, sizeof(s->language), "%s", disc_language_code(known));
         }
     }
+    {
+        const char *voice = read_string(cJSON_GetObjectItemCaseSensitive(document, "game"), "opening_voice");
+        DiscLanguage known;
+
+        if (voice != NULL && disc_language_from_code(voice, &known) && known == opening_voice_of(known)) {
+            snprintf(s->opening_voice, sizeof(s->opening_voice), "%s", disc_language_code(known));
+        }
+    }
     s->bow_reticle = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "bow_reticle", s->bow_reticle);
     s->discord_presence = read_bool(cJSON_GetObjectItemCaseSensitive(document, "game"), "discord_presence", s->discord_presence);
     s->skip_logos = read_bool(cJSON_GetObjectItemCaseSensitive(document, "game"), "skip_logos", s->skip_logos);
@@ -1112,6 +1121,7 @@ void port_settings_save(void) {
     if (s->language[0] != 0) {
         put(section("game"), "language", cJSON_CreateString(s->language));
     }
+    put(section("game"), "opening_voice", cJSON_CreateString(s->opening_voice));
     put(section("mods"), "bow_reticle", cJSON_CreateBool(s->bow_reticle));
     put(section("game"), "discord_presence", cJSON_CreateBool(s->discord_presence));
     put(section("game"), "skip_logos", cJSON_CreateBool(s->skip_logos));

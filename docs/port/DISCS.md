@@ -55,6 +55,23 @@ release takes the earlier one's place).
 [disc] SLES_509.20 (European release SLES-50920), playing Français from \DATA\KF4_FRA.DAT
 ```
 
+## The opening's voice (`port/include/port/opening_voice.h`)
+
+The opening (`KF4OP.PSS`) is the only movie with a voice: Japanese on the Japanese disc, English on the others (the
+North American disc's sound and the European one's five are the same bytes). The sound is 92.4 seconds on every disc,
+and outside the narration it is the same recording in step, so Opening Voice (General, and the setup's Welcome page)
+plays an added disc's sound under the played disc's picture. The ending's sound is the same on every disc, the staff
+roll's part 0.19 seconds apart on the Japanese one, so it has no such choice.
+
+- `"game": {"opening_voice": "en" | "ja"}` in settings.json; `""`, the default, is the played disc's own.
+- The other disc is one of `launcher.json`'s `"discs"`, read by `port/include/port/disc_file.hpp` each time the opening
+  starts (New Game). If it cannot be read, the disc's own voice plays; the log's `[opening]` line says which.
+- Subtitles show while the voice is not in the language played, so also for French, German, Italian and Spanish with
+  the English voice. The lines and times are `port/platform/opening_subtitles.c`'s: the English narrator's words, and an
+  English translation of the Japanese narrator's; `port/text/` has both in each language (Japanese has the Japanese
+  narrator's own words for both). The Japanese was written down by ear with speech recognition: a Japanese speaker
+  should check it.
+
 ## What differs, and the data fixes (`port/platform/disc_fixes.c`, `tools/make_disc_fixes.py`)
 
 Every archive has the same members under the same names (about 2,000). Compared with the North American one:

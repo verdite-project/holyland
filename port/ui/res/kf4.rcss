@@ -80,6 +80,34 @@ body.closed #notice.shown {
 	display: block;
 }
 
+/* the opening movie's subtitles: straight on the picture, whose foot darkens under them */
+#narration-shade {
+	display: none;
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	width: 100%;
+	height: 36%;
+	decorator: vertical-gradient(#00000000 #000000f0);
+}
+
+#narration {
+	display: none;
+	position: absolute;
+	bottom: 56dp;
+	left: 6%;
+	right: 6%;
+	text-align: center;
+	font-size: 28dp;
+	line-height: 38dp;
+	color: #e8eef8;
+	font-effect: shadow(1dp 2dp #000000c0);
+}
+
+body.closed #narration-shade.shown, body.closed #narration.shown {
+	display: block;
+}
+
 /* the same plate in the middle of the picture: the game holds still on a black picture until the shaders are made */
 #building {
 	display: none;
