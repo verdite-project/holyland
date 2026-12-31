@@ -8,7 +8,9 @@
 #include <string.h>
 
 #include "libmpeg.h"
+#include "port/movie_pace.h"
 #include "port/platform.h"
+#include "../port/sdk/mpeg2.h"
 
 /* ---- what libmpeg.c and mpeg2.c call in the port, not reached by demultiplexing ---- */
 void *ee_hw_ptr(uint32_t ee_address) {
@@ -193,9 +195,66 @@ static void test_sound(void) {
           port_mpeg_load_pcm(read_sound_file, &file, 5, sizeof(file.bytes), &size) == NULL);
 }
 
+/* ---- a movie's pictures a second ---- */
+static void read_sequence(void *ctx, uint8_t qword[16]) {
+    memcpy(qword, ctx, 16);
+}
+
+/* what the decoder reads from a 640x448 sequence header with this frame_rate_code */
+static int rate_of(int code) {
+    static Mpeg2Decoder d;
+    uint8_t stream[16] = {0, 0, 1, 0xB3, 0x28, 0x01, 0xC0, 0x20, 0x00, 0x00, 0x20, 0x00, 0, 0, 1, 0xB7};
+    int rate;
+
+    stream[7] = (uint8_t)(0x20 | code);
+    mpeg2_init(&d, read_sequence, stream);
+    rate = mpeg2_next_picture(&d) == 0 && d.width == 640 && d.height == 448 ? d.pictures_per_second : -1;
+    mpeg2_free(&d);
+    return rate;
+}
+
+/* plays pictures as Movie_VblankHandler does; the vblank the last starts at, or -1 if one lasts fewer vblanks than least
+   or more than most */
+static int vblanks_of(uint32_t pictures, int per_second, int whole, uint32_t least, uint32_t most) {
+    uint32_t shown = 0, last = 0;
+    int half = 0;
+
+    for (uint32_t vblank = 1;; vblank++) {
+        int first_field = vblank % 2;
+
+        if (half) {
+            half = !movie_picture_ends(first_field, whole, per_second);
+            shown += !half;
+        } else if (movie_picture_starts(first_field, whole, vblank, shown, per_second)) {
+            if (shown > 0 && (vblank - last < least || vblank - last > most)) {
+                return -1;
+            }
+            last = vblank;
+            half = 1;
+            if (shown + 1 == pictures) {
+                return (int)vblank;
+            }
+        }
+    }
+}
+
+static void test_pace(void) {
+    check("the European movies' rate", rate_of(3) == 25);
+    check("the others' rate, 29.97 rounded", rate_of(4) == 30 && rate_of(5) == 30);
+    check("a reserved rate: none", rate_of(15) == 0);
+    /* (92.4 seconds are 5544 vblanks; the last picture starts two or three before) */
+    check("the European opening's 2310 pictures: 92.4 seconds, two or three vblanks each",
+          vblanks_of(2310, 25, 1, 2, 3) == 5542);
+    check("as two fields: two or four each, as long", vblanks_of(2310, 25, 0, 2, 4) == 5543);
+    check("the others' 2772: 92.4 seconds, two each",
+          vblanks_of(2772, 30, 1, 2, 2) == 5543 && vblanks_of(2772, 30, 0, 2, 2) == 5543);
+}
+
 int main(void) {
     Seen seen;
     int consumed;
+
+    test_pace();
 
     test_sound();
 
