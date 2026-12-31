@@ -1416,6 +1416,13 @@ void set_sidestep_room(int percent) {
     port_settings.sidestep_room = port_options.sidestep_room = percent;
     changed();
 }
+int get_slash_defence() {
+    return port_options.slash_defence != 0;
+}
+void set_slash_defence(int on) {
+    port_settings.slash_defence = port_options.slash_defence = on;
+    changed();
+}
 
 int get_stats() {
     return port_stats_options.on != 0;
@@ -2025,6 +2032,8 @@ const SettingRow gameplay_rows[] = {
      "How much room an enemy's attack leaves you to step out of it, against the original game. Less room: enemies "
      "turn faster to follow you while they wind up, each attack by as much as it needs.",
      RowKind::choice, sidestep_rooms, {}, get_sidestep_room, set_sidestep_room},
+    {"Slash Defence Fix", "Slash damage is reduced by Slash defence. Off: by Hit defence, as on the PS2.",
+     RowKind::toggle, on_off, {}, get_slash_defence, set_slash_defence},
     {"Quick Slots", "", RowKind::heading},
     {"Quick Slots",
      "Two weapon slots, two spell slots and five item hotkeys, swapped with the D-pad. Select uses the item; Cross "

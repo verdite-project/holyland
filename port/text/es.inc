@@ -285,6 +285,8 @@
 {"How fast enemies turn to track you while winding up an attack. Auto uses 3x with a mouse and, with a controller, the Stick Turn Speed.", "Lo rápido que giran los enemigos para seguirte mientras preparan un ataque. Auto usa 3x con ratón y, con mando, la velocidad de giro del stick."},
 {"Sidestep Room", "Margen de esquiva"},
 {"How much room an enemy's attack leaves you to step out of it, against the original game. Less room: enemies turn faster to follow you while they wind up, each attack by as much as it needs.", "Cuánto margen te deja el ataque de un enemigo para apartarte, frente al juego original. Menos margen: los enemigos giran más rápido para seguirte mientras preparan el ataque, cada ataque lo justo que necesita."},
+{"Slash Defence Fix", "Corrección de defensa de corte"},
+{"Slash damage is reduced by Slash defence. Off: by Hit defence, as on the PS2.", "El daño de corte se reduce con la defensa de corte. Off: con la defensa de golpe, como en la PS2."},
 {"Quick Slots", "Atajos rápidos"},
 {"Two weapon slots, two spell slots and five item hotkeys, swapped with the D-pad. Select uses the item; Cross on an item in the Equipment screen assigns it.", "Dos slots de arma, dos de magia y cinco atajos de objeto, que se cambian con la cruceta. Select usa el objeto; Cruz sobre un objeto en la pantalla de Equipo lo asigna."},
 {"Fade When Idle", "Atenuar si no hay actividad"},

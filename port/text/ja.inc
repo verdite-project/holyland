@@ -285,6 +285,8 @@
 {"How fast enemies turn to track you while winding up an attack. Auto uses 3x with a mouse and, with a controller, the Stick Turn Speed.", "敵が攻撃の溜めの間にあなたを追って向きを変える速さです。自動では、マウスなら3x、コントローラーならスティックの旋回速度に合わせます。"},
 {"Sidestep Room", "回避の余裕"},
 {"How much room an enemy's attack leaves you to step out of it, against the original game. Less room: enemies turn faster to follow you while they wind up, each attack by as much as it needs.", "敵の攻撃をかわして避けるための余裕を、元のゲームと比べて調整します。余裕を減らすと、敵は溜めの間により速く向きを変えて追ってきます。攻撃ごとに必要な分だけです。"},
+{"Slash Defence Fix", "斬防御の修正"},
+{"Slash damage is reduced by Slash defence. Off: by Hit defence, as on the PS2.", "斬ダメージを斬防御で軽減します。OFF：PS2と同じく、殴防御で軽減します。"},
 {"Quick Slots", "クイックスロット"},
 {"Two weapon slots, two spell slots and five item hotkeys, swapped with the D-pad. Select uses the item; Cross on an item in the Equipment screen assigns it.", "武器スロット2つ、魔法スロット2つ、アイテムのホットキー5つを、十字キーで切り替えます。セレクトでアイテムを使い、装備画面でアイテムに×を押すと割り当てます。"},
 {"Fade When Idle", "放置時にフェード"},
