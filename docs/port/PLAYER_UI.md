@@ -27,8 +27,8 @@ is not borrowed.
   key, read again each picture as the request is taken (`port_player_ui_notice_follow`), the debugging tools' messages
   and a problem report's progress (`port_player_ui_notice`). "Preparing shaders... N%" (`#building`, in the middle)
   while the game waits for the pipelines made before play (`port_gs_shaders_building`).
-- **Key bindings**: a row for each action in use, with its four slots (two keys or mouse buttons, two controller
-  buttons — a face or shoulder button, a trigger, or an extra one such as a paddle when SDL gives it). Left / Right choose the slot, Enter (or a click on a slot) waits for the next key or button
+- **Key bindings**: a row for each action in use, with its four slots (two keys or mouse buttons, the wheel's two
+  directions among them, two controller buttons — a face or shoulder button, a trigger, or an extra one such as a paddle when SDL gives it). Left / Right choose the slot, Enter (or a click on a slot) waits for the next key or button
   (`port_controls_listen`; `port/sdk/controls.c` takes it before the menu sees it), Delete (a controller's Square,
   a right click on a slot) empties it, F1 or five seconds stop the waiting. Every row's help is the same, so the page
   has no help column (2026-12-03): the help is the intro under the title (`SettingTab::intro`, `body.no-help`), with a

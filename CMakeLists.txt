@@ -231,6 +231,7 @@ add_library(kf4_port STATIC
     port/sdk/controller_layouts.c
     port/sdk/twin_stick.c
     port/sdk/walk_keys.c
+    port/sdk/wheel_presses.c
     port/sdk/libsdr.c
     port/platform/savestate.c
     port/platform/quick_info.c
@@ -1438,6 +1439,16 @@ if(NOT WIN32)
 endif()
 if(KF4_TESTS)
     add_test(NAME walk_keys COMMAND walk_keys_test)
+endif()
+
+# The mouse wheel's notches as presses, for the actions bound to it (port/sdk/wheel_presses.c)
+add_executable(wheel_presses_test tests/wheel_presses_test.c port/sdk/wheel_presses.c)
+target_include_directories(wheel_presses_test PRIVATE port/include)
+if(NOT WIN32)
+    target_compile_options(wheel_presses_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME wheel_presses COMMAND wheel_presses_test)
 endif()
 
 # The scene renderer's pictures by budget: when each is begun, which are left out (port/gs/pc/pcr_budget.h)

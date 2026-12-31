@@ -1219,6 +1219,8 @@
 {"Mouse right", "マウス右"},
 {"Mouse 4", "マウス4"},
 {"Mouse 5", "マウス5"},
+{"Mouse wheel up", "ホイール上"},
+{"Mouse wheel down", "ホイール下"},
 {"A step of the build could not start.", "ビルドの手順を開始できませんでした。"},
 {"Cancelled.", "キャンセルしました。"},
 {"The build stopped with an error.", "ビルドがエラーで止まりました。"},

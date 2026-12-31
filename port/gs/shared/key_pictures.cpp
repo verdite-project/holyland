@@ -164,8 +164,8 @@ private:
 };
 
 // A mouse seen from above, its front up, a U square: its two buttons split by a groove, the wheel between them and
-// two buttons on its left side; the button bound lit in the legend's colour
-enum class MouseButton { none, left, middle, right, back, forward };
+// two buttons on its left side; the button bound lit in the legend's colour, the wheel turned with an arrow behind it
+enum class MouseButton { none, left, middle, right, back, forward, wheel_up, wheel_down };
 
 constexpr float mouse_x = key_unit / 2, mouse_y = key_unit / 2 - 0.3f; // (its middle)
 constexpr float mouse_half_width = 5.9f, mouse_half_length = 9.4f;
@@ -204,6 +204,8 @@ public:
         case MouseButton::middle: return on_wheel(x, y);
         case MouseButton::back: return x < mouse_x - side && y > mouse_y + 0.4f && y < mouse_y + 3.4f;
         case MouseButton::forward: return x < mouse_x - side && y > mouse_y - 3.0f && y < mouse_y - 0.2f;
+        case MouseButton::wheel_up: return on_wheel(x, y) || on_arrow(x, arrow_middle - y);
+        case MouseButton::wheel_down: return on_wheel(x, y) || on_arrow(x, y - arrow_middle);
         case MouseButton::none: return 0.0f;
         }
         return 0.0f;
@@ -228,15 +230,22 @@ private:
     static bool on_wheel(float x, float y) {
         return std::abs(x - mouse_x) < 1.0f && y > mouse_y - 0.66f * mouse_half_length && y < mouse_y - 0.3f * mouse_half_length;
     }
+    // The arrow of a wheel turned, where the palm lies: a triangle, `ahead` how far a point is towards its tip
+    static constexpr float arrow_middle = mouse_y + 3.0f, arrow_half_length = 2.2f, arrow_half_width = 3.0f;
+    static bool on_arrow(float x, float ahead) {
+        return std::abs(ahead) < arrow_half_length &&
+               std::abs(x - mouse_x) < arrow_half_width * (arrow_half_length - ahead) / (2 * arrow_half_length);
+    }
 
     MouseButton lit_;
 };
 
 // The mouse button a binding's name is, if it is one
 bool mouse_button_of(std::string_view key_name, MouseButton &out) {
-    static constexpr std::array<std::pair<std::string_view, MouseButton>, 6> named = {{
+    static constexpr std::array<std::pair<std::string_view, MouseButton>, 8> named = {{
         {"Mouse", MouseButton::none},        {"Mouse left", MouseButton::left},   {"Mouse middle", MouseButton::middle}, {"Mouse right", MouseButton::right},
         {"Mouse 4", MouseButton::back},      {"Mouse 5", MouseButton::forward},
+        {"Mouse wheel up", MouseButton::wheel_up}, {"Mouse wheel down", MouseButton::wheel_down},
     }};
     for (const auto &[name, button] : named) {
         if (name == key_name) {
