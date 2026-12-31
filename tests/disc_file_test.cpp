@@ -63,6 +63,8 @@ int main(int argc, char **argv) {
     check("a file that is no image: refused",
           !port::DiscFile::open(root / "none" / "readme.txt", DISC_LANGUAGE_ENGLISH, OPENING));
     check("nothing there: refused", !port::DiscFile::open(root / "gone.iso", DISC_LANGUAGE_ENGLISH, OPENING));
+    japanese.reset(); // (Windows deletes no file that is open)
+    european.reset();
     fs::remove_all(root);
     return failed ? 1 : 0;
 }
