@@ -1,6 +1,7 @@
 /* The settings that change while the game runs (port/include/port/live_settings.h): one setter each, in a table by
    name, which the overlay's switches and KF4_SET_AT's test changes both call. A setter clamps what it was given to
    the range that setting has, and returns the value that took effect. */
+#include "port/hdr.h"
 #include "port/live_settings.h"
 
 #include <stdio.h>
@@ -115,6 +116,18 @@ static double set_arachnophobia(double on) {
     return port_options.arachnophobia;
 }
 
+/* (the presenter reads it at its next picture) */
+static double set_hdr(double on) {
+    port_settings.hdr = port_options.hdr = on != 0;
+    return port_options.hdr;
+}
+
+static double set_gamma(double gamma) {
+    int whole = (int)gamma;
+    port_settings.gamma = whole > PORT_GAMMA_AUTO && whole < PORT_GAMMA_COUNT ? whole : PORT_GAMMA_AUTO;
+    return port_settings.gamma;
+}
+
 typedef struct {
     const char *name;
     double (*set)(double value); /* the value that took effect, after any clamp */
@@ -134,6 +147,8 @@ static const LiveSetting live_settings[PORT_LIVE_COUNT] = {
     [PORT_LIVE_FONT] = {"font", set_font},
     [PORT_LIVE_GLYPHS] = {"glyphs", set_glyphs},
     [PORT_LIVE_GAME_SPEED] = {"game_speed", set_game_speed},
+    [PORT_LIVE_HDR] = {"hdr", set_hdr},
+    [PORT_LIVE_GAMMA] = {"gamma", set_gamma},
     [PORT_LIVE_ARACHNOPHOBIA] = {"arachnophobia", set_arachnophobia},
 };
 

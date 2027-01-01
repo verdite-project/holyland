@@ -53,6 +53,7 @@
        --font MODE       the game's font: ps2 (the default: the disc's) or sharp (its English letters,
                          and the words the menu draws as pictures, drawn again from IPA
                          Mincho four times as fine, crisp at any resolution)
+       --hdr on|off      light above white kept, and shown on a screen that is in HDR (off by default)
        --language CODE   which of the disc's languages to play, where it holds more than one (the
                          European disc: en, fr, de, it or es; docs/port/DISCS.md). The default is
                          the settings' Language, else the system's language if the disc has it,
@@ -354,7 +355,7 @@ static void usage(const char *program) {
             "          [--antialias off|fxaa|smaa|smaa_t2x] [--fog ps2|volumetric] [--flicker-filter]\n"
             "          [--screen-shader off|scanlines|crt|crt_curved|crt_hyllian|retro]\n"
             "          [--native-lod scale|ps2|full] [--native-aniso 1|2|4|8|16]\n"
-            "          [--native-2d smooth|ps2] [--font sharp|ps2]\n"
+            "          [--native-2d smooth|ps2] [--font sharp|ps2] [--hdr on|off]\n"
             "          [--language en|fr|de|it|es|ja]\n"
             "          [--glyphs auto|original|playstation|xbox|gamecube|keyboard] [--scene-depth high|low|unsettled]\n"
             "          [--native-layer-z tolerant|ps2]\n"
@@ -772,6 +773,13 @@ static void parse_options(int argc, char **argv) {
                 exit(2);
             }
             port_options.font_forced = 1;
+        } else if (strcmp(option, "--hdr") == 0) {
+            if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0) {
+                fprintf(stderr, "--hdr wants on or off, not %s\n", value);
+                exit(2);
+            }
+            port_options.hdr = strcmp(value, "on") == 0;
+            port_options.hdr_forced = 1;
         } else if (strcmp(option, "--language") == 0) {
             DiscLanguage language;
 

@@ -45,6 +45,7 @@ double port_wall_seconds(void); // (port/include/port/platform.h: log_scene's ti
 #include "gsn_vram.h"
 #include "port/fog.h"
 #include "port/host.h"
+#include "port/platform.h"
 #include "port/render.h"
 #include "port/signs.h"
 #include "../../render/shaders/shadow_number.h"
@@ -207,7 +208,6 @@ struct Batch {
     bool texture_later = false;
 };
 
-constexpr VkFormat colour_format = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr float first_none = 1.0f; // (the first-draw image cleared: no triangle yet; shadow_number.h's are below it)
 // The first-draw image is not cleared each frame (a clear of it was 0.5 ms a game frame at 2x on the Vega 7): each
 // frame's numbers are a generation's, (first_generations - 1 - generation) << first_shadow_bits plus the triangle's, so
@@ -229,6 +229,10 @@ public:
         const VkFormatFeatureFlags2 need = VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT |
                                            VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT;
         exact_z_ = drawer_.exact_z();
+        // (HDR from the start: its pipelines are those made before play)
+        hdr_ = pending_hdr_ = port_options.hdr && hdr_possible();
+        drawer_.set_hdr(hdr_);
+        colour_format_ = hdr_ ? hdr_colour_format : VK_FORMAT_R8G8B8A8_UNORM;
         // (exact Z's decals settled where the depth can have a stencil: Material::settle; the drawer's choice)
         settle_ = drawer_.settle_decals() && device_.image_format_is_supported(VK_FORMAT_D32_SFLOAT_S8_UINT, need);
         order_on_ = order_on_ && settle_;
@@ -240,9 +244,29 @@ public:
                 first_half_      ? "by the first-draw image (R16F)"
                 : first_draw_on_ ? "by the first-draw image"
                                  : "by a copy of the target");
+        warm_pipelines();
+    }
+
+    ~Builder() override {
+        flush_batch();
+        close_scene(true);
+    }
+
+    // HDR's targets drawn into, blended, read and copied here?
+    bool hdr_possible() {
+        return device_.image_format_is_supported(hdr_colour_format, VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT |
+                                                                        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT |
+                                                                        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+                                                                        VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT |
+                                                                        VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT |
+                                                                        VK_FORMAT_FEATURE_2_BLIT_SRC_BIT |
+                                                                        VK_FORMAT_FEATURE_2_BLIT_DST_BIT);
+    }
+
+    void warm_pipelines() {
         // every pipeline the drawer can draw with, made before play (pcr_pipelines.h's warm_drawing): the targets'
         // formats (make_target_image's, and the first-draw image's where DATE draws into it)
-        std::vector<VkFormat> colours = {colour_format}, depths = {settle_ ? VK_FORMAT_D32_SFLOAT_S8_UINT : VK_FORMAT_D32_SFLOAT};
+        std::vector<VkFormat> colours = {colour_format_}, depths = {settle_ ? VK_FORMAT_D32_SFLOAT_S8_UINT : VK_FORMAT_D32_SFLOAT};
         if (first_draw_on_) {
             colours.push_back(drawer_.first_format());
         }
@@ -253,14 +277,15 @@ public:
         pcr::warm_drawing(device_, drawer_.pipeline_set(colours, depths), compute);
     }
 
-    ~Builder() override {
-        flush_batch();
-        close_scene(true);
-    }
-
     // ---- Settings ----
     void set_scale(uint32_t x, uint32_t y) override {
         pending_scale_ = {std::clamp(x, 1u, 8u), std::clamp(y, 1u, 8u)};
+    }
+    void set_hdr(bool on) override {
+        pending_hdr_ = on && hdr_possible();
+    }
+    bool hdr() const override {
+        return hdr_;
     }
     bool scale_now() override {
         flush_batch();
@@ -1068,7 +1093,7 @@ public:
     bool scanout_unchanged(const ShownRect &rect) override {
         flush_batch();
         const ShownRect &l = last_scanout_.rect;
-        if (!last_scanout_.valid || picture_pending_ || pending_scale_ != scale_ || rect.bp != l.bp || rect.bw != l.bw ||
+        if (!last_scanout_.valid || picture_pending_ || !settled() || rect.bp != l.bp || rect.bw != l.bw ||
             rect.psm != l.psm || rect.x != l.x || rect.y != l.y || rect.w != l.w || rect.h != l.h ||
             rect.lower_field != l.lower_field) {
             return false;
@@ -2143,7 +2168,7 @@ public:
     }
 
     bool settled() const override {
-        return pending_scale_ == scale_;
+        return pending_scale_ == scale_ && pending_hdr_ == hdr_;
     }
 
     // (developers', KF4_SCN_SPHERE_CENSUS: slice 3d) program 0x280's batches by their two passes' registers: each pair
@@ -3534,7 +3559,7 @@ private:
         if (!history_.image || history_.image->get_width() != l.rect.extent.width ||
             history_.image->get_height() != l.rect.extent.height) {
             ImageCreateInfo info = ImageCreateInfo::render_target(l.rect.extent.width, l.rect.extent.height,
-                                                                  colour_format);
+                                                                  colour_format_);
             info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
             info.layout = ImageLayout::General;
@@ -3864,7 +3889,7 @@ private:
 
     // ---- Targets ----
     ImageHandle make_target_image(uint32_t width, uint32_t height, bool depth, uint32_t psm) {
-        VkFormat format = !depth                                ? colour_format
+        VkFormat format = !depth                                ? colour_format_
                           : settle_                              ? VK_FORMAT_D32_SFLOAT_S8_UINT
                           : d16_ && (psm == 0x32 || psm == 0x3A) ? VK_FORMAT_D16_UNORM
                                                                  : VK_FORMAT_D32_SFLOAT;
@@ -4312,7 +4337,7 @@ private:
               {{int32_t(x * scale_[0]), int32_t(y * scale_[1])}, {w * scale_[0], h * scale_[1]}});
         close_scene(false);
         ImageCreateInfo info = ImageCreateInfo::render_target(w, h, VK_FORMAT_R8G8B8A8_UNORM);
-        info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         info.layout = ImageLayout::General;
         info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
         ImageHandle one = device_.create_image(info, nullptr);
@@ -4330,9 +4355,15 @@ private:
         times_.begin(*c, GpuWork::copy);
         c->barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
-        c->blit_image(*one, *from.image, {0, 0, 0}, {int32_t(w), int32_t(h), 1},
-                      {int32_t(x * scale_[0]), int32_t(y * scale_[1]), 0},
-                      {int32_t(w * scale_[0]), int32_t(h * scale_[1]), 1}, 0, 0, 0, 0, 1, VK_FILTER_NEAREST);
+        if (hdr_) {
+            // (cut at white, as the GS's memory holds it)
+            drawer_.relight(*c, *one, {0, 0}, {w, h}, *from.image, {int32_t(x * scale_[0]), int32_t(y * scale_[1])},
+                            {w * scale_[0], h * scale_[1]});
+        } else {
+            c->blit_image(*one, *from.image, {0, 0, 0}, {int32_t(w), int32_t(h), 1},
+                          {int32_t(x * scale_[0]), int32_t(y * scale_[1]), 0},
+                          {int32_t(w * scale_[0]), int32_t(h * scale_[1]), 1}, 0, 0, 0, 0, 1, VK_FILTER_NEAREST);
+        }
         c->barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
         c->copy_image_to_buffer(*buffer, *one, 0, {0, 0, 0}, {w, h, 1}, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1});
@@ -4386,7 +4417,7 @@ private:
 
     // A new scale (from the vblank): every target made again at it, the colour's pixels scaled into it
     void apply_scale() {
-        if (pending_scale_ == scale_) {
+        if (pending_scale_ == scale_ && pending_hdr_ == hdr_) {
             return;
         }
         // The layers kept (the brightness: drawn over each picture) drawn into their targets first, at the scale they
@@ -4395,6 +4426,14 @@ private:
             draw_layers(t->image, whole_of(*t->image));
         }
         draw_all_held(); // (into the images of the scale they were drawn at, blitted below)
+        if (pending_hdr_ != hdr_) {
+            close_scene(false); // (what is drawn so far, with the constant it was made for)
+            hdr_ = pending_hdr_;
+            drawer_.set_hdr(hdr_);
+            colour_format_ = hdr_ ? hdr_colour_format : VK_FORMAT_R8G8B8A8_UNORM;
+            history_ = {};
+            warm_pipelines();
+        }
         scale_ = pending_scale_;
         last_scanout_ = {};
         // The targets let go are the old scale's size. One come back after the change was drawn and copied into past its
@@ -5129,10 +5168,18 @@ private:
     }
 
     // ---- The GIF's batches (pcr_canvas.cpp's) ----
+    // HDR: a draw of the 2D (F_SCN_WHITE_MOST's) that adds its light to the picture's, the HUD's orb. The GPU's blend would
+    // go on above white: the shader's, from a copy of what is under it, stops there (pcr_prim.h's blended)
+    bool adds_over_white(const DrawState &s) const {
+        const bool blends = bits(s.prim, 6, 1) != 0, tests_z = bits(s.test, 16, 1) != 0 && bits(s.test, 17, 2) != 1;
+        const uint64_t a = bits(s.alpha, 0, 2), b = bits(s.alpha, 2, 2), d = bits(s.alpha, 6, 2);
+        return hdr_ && blends && !tests_z && a == 0 && b == 2 && d == 1; // ((Cs - 0) * C + Cd)
+    }
+
     void open_batch(const DrawState &s, const GifPrimitive &p) {
         batch_ = Batch();
         batch_.state = s;
-        batch_.shader_blend = !choose_blend(s.alpha, bits(s.prim, 6, 1) != 0).supported;
+        batch_.shader_blend = !choose_blend(s.alpha, bits(s.prim, 6, 1) != 0).supported || adds_over_white(s);
         if (bits(s.prim, 4, 1)) {
             uint32_t cols = 0, rows = 0;
             texels_read(p, s.tex0, cols, rows);
@@ -5998,6 +6045,8 @@ private:
         if (surface_tie(b)) {
             flags |= F_SCN_SURFACE_TIE;
         }
+        // (the 2D: what is no 3D's and reads no drawn picture, whose light a pass over the frame carries on)
+        flags |= hdr_ && !b.native && !m.ztest && b.texture.src != SRC_SURFACE ? F_SCN_WHITE_MOST : 0;
         push.flags = flags;
         gs_fields(s, b.texture, (blend.flags & 0x80000000u) ? 0 : bits(s.alpha, 32, 8), push);
         push.src_scale[0] = int32_t(scale_[0]);
@@ -6071,7 +6120,7 @@ private:
                 VkClearValue value{};
                 uint8_t alpha = fba ? uint8_t(v0.rgba[3] | 0x80u) : v0.rgba[3];
                 for (int i = 0; i < 3; i++) {
-                    value.color.float32[i] = float(v0.rgba[i]) / 255.0f;
+                    value.color.float32[i] = float(v0.rgba[i]) / 255.0f / (hdr_ ? float(PORT_HDR_RANGE) : 1.0f);
                 }
                 value.color.float32[3] = float(alpha) / 255.0f;
                 colour_clear = pend_clear(colour->image, false, clear_rect.rect, value);
@@ -6432,6 +6481,9 @@ private:
     bool d16_ = false, first_draw_on_ = false, first_half_ = false; // (first_half_: the first-draw image is R16F)
     bool exact_z_ = false, settle_ = false; // (exact_z_: the drawer's, Drawer::exact_z)
     std::array<uint32_t, 2> scale_ = {1, 1}, pending_scale_ = {1, 1};
+    // HDR (port/hdr.h): the colour targets 16-bit, over PORT_HDR_RANGE
+    bool hdr_ = false, pending_hdr_ = false;
+    VkFormat colour_format_ = VK_FORMAT_R8G8B8A8_UNORM;
     int lod_mode_ = 0, mode_2d_ = 0;
     uint32_t aniso_ = 1;
     uint64_t frame_ = 0, vblank_ = 0;

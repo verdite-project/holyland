@@ -331,7 +331,8 @@ vec3 get_scanlines(vec3 d0, vec3 d1, vec3 color0, vec3 color1) {
 
 // A filtered line's colour at a column of the lines image, the row held to its edge.
 vec3 line_color(int column, int row) {
-    return picture_texel(ivec2(column, clamp(row, 0, int(screen.grid.y) - 1)));
+    // (the lines image is linear light as it is, over nothing)
+    return texelFetch(picture, ivec2(clamp(column, 0, textureSize(picture, 0).x - 1), clamp(row, 0, int(screen.grid.y) - 1)), 0).rgb;
 }
 
 void main() {
@@ -350,18 +351,21 @@ void main() {
 
     // SCANLINES_STRENGTH as Hyllian's macro gives it: the soft shape takes 0.16 off.
     float strength = -0.16 * scanlines_shape + screen.scanlines;
-    vec3 lum0 = mix(vec3(beam_min_width), vec3(beam_max_width), color0);
-    vec3 lum1 = mix(vec3(beam_min_width), vec3(beam_max_width), color1);
+    vec3 lum0 = mix(vec3(beam_min_width), vec3(beam_max_width), min(color0, 1.0));
+    vec3 lum1 = mix(vec3(beam_min_width), vec3(beam_max_width), min(color1, 1.0));
     vec3 d0 = strength * fy / (lum0 * lum0 + 0.00001);
     vec3 d1 = strength * (1.0 - fy) / (lum1 * lum1 + 0.00001);
 
     vec3 color = screen.brightness * get_scanlines(d0, d1, color0, color1);
-    color = pow(clamp(color, 0.0, 1.0), vec3(1.0 / output_gamma));
+    color = pow(clamp(color, 0.0, hdr_picture ? pow(LIGHT_MOST, output_gamma) : 1.0), vec3(1.0 / output_gamma));
+    // (the mask's curve is for light up to white: what is above it is put back over the masked white)
+    vec3 above = max(color, 1.0);
+    color = min(color, 1.0);
 
     vec3 mask = mask_weights(gl_FragCoord.xy - screen.rect.xy, screen.mask_layout);
     color = mask + (1.0 - 2.0 * mask) * pow(abs(mask - color), mask * mask_strength * (mask_gamma - 1.0) + 1.0);
 
     if (screen.curvature > 0.5)
         color *= corner(uv);
-    out_color = vec4(color, 1.0);
+    out_color = shown(hdr_picture ? min(color * above, vec3(LIGHT_MOST)) : color);
 }

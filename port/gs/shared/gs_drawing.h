@@ -119,6 +119,14 @@ public:
     virtual void set_disc(std::string_view disc) {
         (void)disc;
     }
+    // HDR (port/hdr.h), from the next vblank: light above white kept. A drawing without it stays as it is: hdr().
+    virtual void set_hdr(bool on) {
+        (void)on;
+    }
+    // Whether the pictures scanout gives now hold it: 16 bits a channel, colours over PORT_HDR_RANGE
+    virtual bool hdr() const {
+        return false;
+    }
     // The scale last set drawn with from here on, not from the next vblank (a screen the game draws as fields begun
     // before the display shows it: pcr.cpp's field_screen_begins). False when the drawing waits for the vblank.
     virtual bool scale_now() {

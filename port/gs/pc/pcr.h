@@ -115,6 +115,9 @@ int pcr_set_aniso(int taps);
 void pcr_set_2d(int mode);
 /* The game's font, GSN_FONT_* (gsn.h), from the next vblank */
 void pcr_set_font(int font);
+/* HDR (port/hdr.h), from the next vblank: the pictures 16 bits a channel, light above white kept (GsnScanout's hdr).
+   The scene renderer's alone */
+void pcr_set_hdr(int on);
 /* The controller's buttons the menus show (GSN_GLYPHS_* and the keys, gsn.h), from the next vblank (any thread) */
 void pcr_set_glyphs(const GsnGlyphs *glyphs);
 /* The disc and language played, "SLES-50920 de" (port_disc_played): whose word pictures and font sheets are redrawn */

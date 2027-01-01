@@ -35,7 +35,7 @@ void main() {
     vec3 c13 = source(cell + ivec2(2, 0));
 
     vec4 lobes = vec4(fx * fx * fx, fx * fx, fx, 1.0) * inv_x;
-    vec3 color = clamp(mat4x3(c10, c11, c12, c13) * lobes, 0.0, 1.0);
+    vec3 color = clamp(mat4x3(c10, c11, c12, c13) * lobes, 0.0, hdr_picture ? pow(LIGHT_MOST, input_gamma) : 1.0);
 
     // Anti-ringing (CRT_ANTI_RINGING 1).
     vec3 unclamped = color;

@@ -196,6 +196,7 @@ add_library(kf4_port STATIC
     port/platform/frame_interp.c
     port/platform/interp_camera.c
     port/platform/adaptive_sync.c
+    port/platform/hdr.c
     port/platform/field_frames.c
     port/platform/kept_packets.c
     port/platform/video.c
@@ -595,7 +596,8 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
         target_sources(imgui PRIVATE third_party/imgui/backends/imgui_impl_vulkan.cpp)
         target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_NO_PROTOTYPES)
         target_link_libraries(imgui PUBLIC Vulkan::Headers)
-        target_sources(kf4_port PRIVATE port/platform/present_vk.cpp port/platform/present_vk_screen.cpp)
+        target_sources(kf4_port PRIVATE port/platform/present_vk.cpp port/platform/present_vk_hdr.cpp
+            port/platform/present_vk_screen.cpp)
         target_compile_definitions(kf4_port PRIVATE KF4_HAVE_VULKAN_PRESENTER)
         # The player menu (port/ui/, port/include/port/player_ui.h): RmlUi, drawn by the Vulkan presenter
         # (port/platform/present_vk_ui.cpp); its files (port/ui/res/) carried in the game as arrays
@@ -1211,6 +1213,17 @@ if(NOT WIN32)
 endif()
 if(KF4_TESTS)
     add_test(NAME antialias COMMAND antialias_test)
+endif()
+
+# HDR's maths (port/platform/hdr.c)
+add_executable(hdr_test tests/hdr_test.c port/platform/hdr.c)
+target_include_directories(hdr_test PRIVATE port/include)
+if(NOT WIN32)
+    target_compile_options(hdr_test PRIVATE -Wall -Wextra -Wshadow)
+    target_link_libraries(hdr_test PRIVATE m)
+endif()
+if(KF4_TESTS)
+    add_test(NAME hdr COMMAND hdr_test)
 endif()
 
 # The fog: its modes by name and the volumetric fog's maths against the PS2's (port/include/port/fog.h, header only)

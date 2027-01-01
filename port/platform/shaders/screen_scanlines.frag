@@ -15,5 +15,5 @@ void main() {
     // Under 3 window pixels a line, the gaps would only beat against the window's.
     float strength = clamp(screen.rect.w / screen.grid.y - 2.0, 0.0, 1.0);
     vec3 color = to_linear(picture_sharp(uv)) * mix(1.0, beam * beam_boost, strength);
-    out_color = vec4(to_display(color), 1.0);
+    out_color = shown(to_display(color));
 }

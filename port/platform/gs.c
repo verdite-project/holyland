@@ -243,6 +243,7 @@ static int open_pc_renderer(void) {
     port_options.native_aniso = gsr_set_aniso(port_options.native_aniso);
     gsr_set_2d(port_options.native_2d);
     gsr_set_font(port_options.font);
+    gsr_set_hdr(port_options.hdr);
     gsr_set_disc(port_disc_played());
     send_glyphs(port_options.glyphs);
     gsr_set_layer_z(port_options.native_layer_z);

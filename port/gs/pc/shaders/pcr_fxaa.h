@@ -6,7 +6,10 @@
 // the method has it.
 //
 // The includer defines FXAA_SRC (a sampler2D of the picture, read bilinear, clamped) and FXAA_TEXEL (a vec2: 1 / the
-// picture's size).
+// picture's size); and may define FXAA_SHOWN, what edges are found on of a colour read (an HDR picture's cut at white).
+#ifndef FXAA_SHOWN
+#define FXAA_SHOWN(c) (c)
+#endif
 const float EDGE_MIN = 1.0 / 24.0; // (no edge below this contrast, or below EDGE_RATIO of the brightest around)
 const float EDGE_RATIO = 1.0 / 8.0;
 const float SUBPIXEL = 0.75; // (how much a thin feature is blended with its surround)
@@ -19,7 +22,7 @@ float luma(vec3 c) {
 }
 
 float luma_at(vec2 uv) {
-    return luma(textureLod(FXAA_SRC, uv, 0.0).rgb);
+    return luma(FXAA_SHOWN(textureLod(FXAA_SRC, uv, 0.0)).rgb);
 }
 
 float luma_near(vec2 uv, ivec2 offset) {
@@ -28,15 +31,15 @@ float luma_near(vec2 uv, ivec2 offset) {
 
 // FXAA at the pixel whose middle is uv (FXAA_SRC's coordinates), its texel FXAA_TEXEL: the colour to show
 vec3 fxaa_at(vec2 uv) {
-    vec3 centre = textureLod(FXAA_SRC, uv, 0.0).rgb;
-    float m = luma(centre);
+    vec4 centre = textureLod(FXAA_SRC, uv, 0.0);
+    float m = luma(FXAA_SHOWN(centre).rgb);
     float up = luma_near(uv, ivec2(0, -1)), down = luma_near(uv, ivec2(0, 1));
     float left = luma_near(uv, ivec2(-1, 0)), right = luma_near(uv, ivec2(1, 0));
     float lo = min(m, min(min(up, down), min(left, right)));
     float hi = max(m, max(max(up, down), max(left, right)));
     float range = hi - lo;
     if (range < max(EDGE_MIN, hi * EDGE_RATIO)) {
-        return centre;
+        return centre.rgb;
     }
     float up_left = luma_near(uv, ivec2(-1, -1)), up_right = luma_near(uv, ivec2(1, -1));
     float down_left = luma_near(uv, ivec2(-1, 1)), down_right = luma_near(uv, ivec2(1, 1));

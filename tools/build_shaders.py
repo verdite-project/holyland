@@ -89,8 +89,9 @@ SCENE_AGAIN += [(path, symbol + "_xz", defines + ["-DPCR_EXACT_Z"]) for path, sy
                 if not symbol.endswith("_empty")]
 SCENE_AGAIN.append(HOLES)
 # (the scene renderer never traces a pixel: its shaders without the trace, writing no memory, pcr_prim.h's SCN_NO_TRACE;
-# and its world's fog can be volumetric: SCN_FOG_VOLUME, a uniform and a texture more, used where a draw asks)
-SCENE_AGAIN = [(path, symbol, defines + ["-DSCN_NO_TRACE", "-DSCN_FOG_VOLUME"]) for path, symbol, defines in SCENE_AGAIN]
+# and its world's fog can be volumetric: SCN_FOG_VOLUME, a uniform and a texture more, used where a draw asks; and its
+# light kept above white, SCN_HDR, a constant of the pipeline: pcr_common.h)
+SCENE_AGAIN = [(path, symbol, defines + ["-DSCN_NO_TRACE", "-DSCN_FOG_VOLUME", "-DSCN_HDR"]) for path, symbol, defines in SCENE_AGAIN]
 
 
 def main():

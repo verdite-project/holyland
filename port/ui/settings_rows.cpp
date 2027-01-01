@@ -20,6 +20,7 @@ extern "C" {
 #include "port/achievements.h"
 #include "port/antialias.h"
 #include "port/fog.h"
+#include "port/hdr.h"
 #include "port/automap.h"
 #include "port/cheats.h"
 #include "port/cinematic.h"
@@ -36,6 +37,7 @@ extern "C" {
 #include "port/own_text.h"
 #include "port/overlay.h"
 #include "port/platform.h"
+#include "port/present_vk.h"
 #include "port/player_ui.h"
 #include "port/problem_report.h"
 #include "port/quick_history.h"
@@ -547,6 +549,78 @@ bool interlaced_menus_overridden() {
     return port_options.interlaced_menus != port_settings.interlaced_menus;
 }
 
+// HDR (port/hdr.h; the window's side: port/present_vk.h)
+int hdr_window() {
+#ifdef KF4_HAVE_VULKAN_PRESENTER
+    return port_vk_hdr_state();
+#else
+    return PORT_VK_HDR_NOT_OFFERED;
+#endif
+}
+bool hdr_can() {
+    return port_options.renderer == PORT_RENDERER_SCENE && hdr_window() != PORT_VK_HDR_NOT_OFFERED;
+}
+int get_hdr() {
+    return port_options.hdr;
+}
+void set_hdr(int on) {
+    port_live_set(PORT_LIVE_HDR, on);
+}
+bool hdr_overridden() {
+    return port_options.hdr != port_settings.hdr;
+}
+const char *hdr_note() {
+    switch (hdr_window()) {
+    case PORT_VK_HDR_NOT_OFFERED:
+        return "This screen or system doesn't offer HDR.";
+    case PORT_VK_HDR_NO_ROOM:
+        return "Normal white is as bright as this screen gets now, so nothing can shine brighter. Turn Picture "
+               "Brightness down.";
+    case PORT_VK_HDR_SCREEN_OFF:
+        return "No HDR on this screen now. Turn HDR on in your system's display settings. If it is on, turn the SDR "
+               "brightness there down.";
+    default:
+        return "";
+    }
+}
+bool hdr_on() {
+    return port_options.hdr && hdr_can();
+}
+int get_hdr_white() {
+    return port_settings.hdr_white;
+}
+void set_hdr_white(int nits) {
+    port_settings.hdr_white = nits;
+    changed();
+}
+void describe_nits(int nits, char *out, size_t size) {
+    std::snprintf(out, size, port_own_text("%d nits"), nits);
+}
+const Choice hdr_peaks[] = {{"", 0},    {"", 400},  {"", 500},  {"", 600},  {"", 800}, {"", 1000},
+                            {"", 1250}, {"", 1500}, {"", 2000}, {"", 3000}, {"", 4000}};
+int get_hdr_peak() {
+    return port_settings.hdr_peak;
+}
+void set_hdr_peak(int nits) {
+    port_settings.hdr_peak = nits;
+    changed();
+}
+void describe_hdr_peak(int nits, char *out, size_t size) {
+    if (nits > 0) {
+        describe_nits(nits, out, size);
+        return;
+    }
+    std::snprintf(out, size, "%s", port_own_text("Auto"));
+}
+
+const Choice gammas[] = {{"Auto", PORT_GAMMA_AUTO}, {"2.2", PORT_GAMMA_MONITOR}, {"2.4", PORT_GAMMA_CRT}};
+int get_gamma() {
+    return port_settings.gamma;
+}
+void set_gamma(int gamma) {
+    port_live_set(PORT_LIVE_GAMMA, gamma);
+}
+
 const SettingRow display_rows[] = {
     {"Window", "", RowKind::heading},
     {"Fullscreen", "Borderless, at the screen's resolution. F11 also switches it.", RowKind::toggle, on_off, {},
@@ -573,6 +647,10 @@ const SettingRow display_rows[] = {
      "edges, clean downscaling.",
      RowKind::choice, scalings, {}, get_scaling, set_scaling, nullptr, nullptr, nullptr, no_screen_shader,
      scaling_overridden},
+    {"Gamma",
+     "How dark the shadows are. White stays the same.\n2.2: as on PC monitors.\n2.4: darker, as on the CRT TVs the game "
+     "was made for.\nAuto: 2.4 with HDR on, 2.2 with it off.",
+     RowKind::choice, gammas, {}, get_gamma, set_gamma},
     {"Frame Rate", "", RowKind::heading},
     {"Frame Rate",
      "30 FPS is the original. Higher rates add interpolated frames; game logic stays at 30 FPS.\n40 is even on a 120 Hz "
@@ -585,6 +663,15 @@ const SettingRow display_rows[] = {
      RowKind::choice, syncs, {}, get_sync, set_sync, nullptr, nullptr, nullptr, nullptr, sync_overridden},
     {"FPS Counter", "Top right corner. F3 shows and hides it in play.", RowKind::toggle, on_off, {}, get_fps,
      set_fps},
+    {"HDR", "", RowKind::heading},
+    {"HDR",
+     "For HDR screens: fire, lava and magic shine brighter than white, as bright as the game works them out. The PS2 cut "
+     "that light off. HDR must be on in your system's display settings too.",
+     RowKind::toggle, on_off, {}, get_hdr, set_hdr, nullptr, nullptr, nullptr, hdr_can, hdr_overridden, hdr_note},
+    {"Picture Brightness", "How bright normal white is. The rest of the picture follows it.", RowKind::number, {},
+     {PORT_HDR_WHITE_LEAST, PORT_HDR_WHITE_MOST, 20}, get_hdr_white, set_hdr_white, nullptr, describe_nits, hdr_on},
+    {"Peak Brightness", "The brightest your screen can show. Auto: what the screen reports.", RowKind::choice, hdr_peaks,
+     {}, get_hdr_peak, set_hdr_peak, nullptr, describe_hdr_peak, hdr_on},
     {"Screen", "", RowKind::heading},
     {"Screen Shader",
      "Draws the picture the way a CRT TV shows it. Replaces the Scaling Filter.\nScanlines: dark gaps between "

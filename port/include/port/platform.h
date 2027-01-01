@@ -82,6 +82,11 @@ typedef struct {
        from the player menu. */
     int font;
     int font_forced;
+    /* --hdr on|off: light above white kept by the scene renderer and shown on an HDR screen (port/hdr.h). Off by
+       default. Live: the presenter reads it at each picture and has the renderer make HDR pictures while the window is an
+       HDR one; with no window (--headless) the renderer makes them from the start */
+    int hdr;
+    int hdr_forced;
     /* --glyphs: the controller's buttons the menus show (GSN_GLYPHS_*, gsn.h: 0 original, the disc's; 1 playstation,
        drawn again sharper; 2 xbox, the Xbox controller's letters; 3 keyboard, the keys they are bound to;
        4 gamecube, the GameCube controller's letters;

@@ -94,5 +94,5 @@ void main() {
     }
 #endif
     vec3 color = tri(pos) * mask(gl_FragCoord.xy) * bright_boost;
-    out_color = vec4(to_display(color), 1.0);
+    out_color = shown(to_display(color));
 }

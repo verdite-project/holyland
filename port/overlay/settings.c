@@ -81,6 +81,7 @@
 #include "port/antialias.h"
 #include "port/screen_shader.h"
 #include "port/fog.h"
+#include "port/hdr.h"
 #include "port/widescreen.h"
 #include "port/audio.h"
 #include "port/automap.h"
@@ -106,6 +107,7 @@ PortSettings port_settings = {
     .smooth = 1,
     .scaling = PORT_SCALING_BEST,
     .sharpen = 0,
+    .hdr_white = PORT_HDR_WHITE_DEFAULT,
     .screen_shader = PORT_SCREEN_OFF,
     .crt_mask = PORT_CRT_MASK_APERTURE,
     .crt_curvature = 0,
@@ -511,6 +513,18 @@ void port_settings_load(void) {
         }
         s->smooth = s->scaling != PORT_SCALING_SHARP;
         s->sharpen = (float)read_number(display, "sharpen", s->sharpen, 0, 1);
+        s->hdr = read_bool(display, "hdr", s->hdr);
+        s->hdr_white = (int)read_number(display, "hdr_white_nits", s->hdr_white, PORT_HDR_WHITE_LEAST, PORT_HDR_WHITE_MOST);
+        {
+            const char *gamma = read_string(display, "gamma");
+
+            if (gamma != NULL) {
+                s->gamma = strcmp(gamma, "2.4") == 0   ? PORT_GAMMA_CRT
+                           : strcmp(gamma, "2.2") == 0 ? PORT_GAMMA_MONITOR
+                                                       : PORT_GAMMA_AUTO;
+            }
+        }
+        s->hdr_peak = (int)read_number(display, "hdr_peak_nits", s->hdr_peak, 0, PORT_HDR_PEAK_MOST);
     }
     s->deinterlace = read_bool(display, "deinterlace", s->deinterlace);
     s->progressive = read_bool(display, "progressive", s->progressive);
@@ -851,6 +865,9 @@ void port_settings_load(void) {
     if (!port_options.draw_distance_sky_forced) {
         port_options.draw_distance_sky = s->draw_distance_sky;
     }
+    if (!port_options.hdr_forced) {
+        port_options.hdr = s->hdr;
+    }
     if (!port_options.fog_forced) {
         port_options.fog = s->fog;
     }
@@ -1023,6 +1040,13 @@ void port_settings_save(void) {
                                                : s->scaling == PORT_SCALING_SMOOTH ? "smooth"
                                                                                    : "best"));
     put(display, "sharpen", cJSON_CreateNumber(s->sharpen));
+    put(display, "hdr", cJSON_CreateBool(s->hdr));
+    put(display, "hdr_white_nits", cJSON_CreateNumber(s->hdr_white));
+    put(display, "gamma",
+        cJSON_CreateString(s->gamma == PORT_GAMMA_CRT       ? "2.4"
+                           : s->gamma == PORT_GAMMA_MONITOR ? "2.2"
+                                                            : "auto"));
+    put(display, "hdr_peak_nits", cJSON_CreateNumber(s->hdr_peak));
     put(display, "deinterlace", cJSON_CreateBool(s->deinterlace));
     put(display, "progressive", cJSON_CreateBool(s->progressive));
     put(display, "anti_blur", cJSON_CreateBool(s->anti_blur));

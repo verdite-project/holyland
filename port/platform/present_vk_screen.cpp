@@ -131,6 +131,12 @@ struct Slot {
     Lines lines;
 };
 
+// By PORT_SCREEN_
+struct ShaderPipelines {
+    std::array<VkPipeline, PORT_SCREEN_COUNT> window = {};
+    std::array<VkPipeline, PORT_SCREEN_COUNT> lines = {};
+};
+
 struct Drawer {
     bool up = false;
     Functions vk;
@@ -142,8 +148,7 @@ struct Drawer {
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkRenderPass lines_pass = VK_NULL_HANDLE;
-    std::array<VkPipeline, PORT_SCREEN_COUNT> window_pipelines = {};
-    std::array<VkPipeline, PORT_SCREEN_COUNT> lines_pipelines = {};
+    ShaderPipelines ordinary, hdr; // (hdr: of pictures that hold light above white; empty with no pass for them)
     Slot slots[MAX_SLOTS];
     bool failure_logged = false;
 };
@@ -333,8 +338,10 @@ VkShaderModule make_shader(const uint32_t *code, size_t bytes) {
     return d.vk.vkCreateShaderModule(d.device, &info, nullptr, &module) == VK_SUCCESS ? module : VK_NULL_HANDLE;
 }
 
-// A full-screen triangle's pipeline with frag into pass (viewport and scissor set when drawn); null when it fails
-VkPipeline make_pipeline(VkShaderModule vert, const uint32_t *frag_code, size_t frag_bytes, VkRenderPass pass) {
+// A full-screen triangle's pipeline with frag into pass (viewport and scissor set when drawn); null when it fails.
+// hdr_picture: screen.glsl's constant
+VkPipeline make_pipeline(VkShaderModule vert, const uint32_t *frag_code, size_t frag_bytes, VkRenderPass pass,
+                         VkBool32 hdr_picture) {
     VkShaderModule frag = make_shader(frag_code, frag_bytes);
     if (frag == VK_NULL_HANDLE) {
         return VK_NULL_HANDLE;
@@ -347,6 +354,9 @@ VkPipeline make_pipeline(VkShaderModule vert, const uint32_t *frag_code, size_t 
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
     stages[1].module = frag;
     stages[1].pName = "main";
+    const VkSpecializationMapEntry entry = {0, 0, sizeof(hdr_picture)};
+    const VkSpecializationInfo constant = {1, &entry, sizeof(hdr_picture), &hdr_picture};
+    stages[1].pSpecializationInfo = &constant;
     VkPipelineVertexInputStateCreateInfo input = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo assembly = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -390,7 +400,7 @@ VkPipeline make_pipeline(VkShaderModule vert, const uint32_t *frag_code, size_t 
     return pipeline;
 }
 
-bool make_pipelines(VkRenderPass window_pass) {
+bool make_pipelines(ShaderPipelines &made_into, VkRenderPass window_pass, VkBool32 hdr_picture) {
     VkShaderModule vert = make_shader(fullscreen_vert_spirv, sizeof(fullscreen_vert_spirv));
     if (vert == VK_NULL_HANDLE) {
         return false;
@@ -399,12 +409,12 @@ bool make_pipelines(VkRenderPass window_pass) {
     for (size_t s = 0; s < STAGES.size() && made; s++) {
         const Stages &st = STAGES[s];
         if (st.window != nullptr) {
-            d.window_pipelines[s] = make_pipeline(vert, st.window, st.window_bytes, window_pass);
-            made = d.window_pipelines[s] != VK_NULL_HANDLE;
+            made_into.window[s] = make_pipeline(vert, st.window, st.window_bytes, window_pass, hdr_picture);
+            made = made_into.window[s] != VK_NULL_HANDLE;
         }
         if (made && st.lines != nullptr) {
-            d.lines_pipelines[s] = make_pipeline(vert, st.lines, st.lines_bytes, d.lines_pass);
-            made = d.lines_pipelines[s] != VK_NULL_HANDLE;
+            made_into.lines[s] = make_pipeline(vert, st.lines, st.lines_bytes, d.lines_pass, hdr_picture);
+            made = made_into.lines[s] != VK_NULL_HANDLE;
         }
     }
     d.vk.vkDestroyShaderModule(d.device, vert, nullptr);
@@ -465,6 +475,10 @@ void draw_into(VkCommandBuffer cmd, VkPipeline pipeline, VkDescriptorSet set, co
     d.vk.vkCmdDraw(cmd, 3, 1, 0, 0);
 }
 
+const ShaderPipelines &pipelines_for(const ScreenVkDraw &draw) {
+    return draw.hdr ? d.hdr : d.ordinary;
+}
+
 bool known_shader(int shader) {
     return shader > PORT_SCREEN_OFF && shader < PORT_SCREEN_COUNT;
 }
@@ -503,7 +517,8 @@ bool screen_vk_open(const ScreenVkSetup &setup) {
     }
     d.vk.vkGetPhysicalDeviceMemoryProperties(setup.gpu, &d.memory_types);
     d.up = true; // (from here screen_vk_close frees what was made)
-    if (!make_lines_pass() || !make_layouts(setup.frames) || !make_pipelines(setup.pass)) {
+    if (!make_lines_pass() || !make_layouts(setup.frames) || !make_pipelines(d.ordinary, setup.pass, VK_FALSE) ||
+        (setup.hdr_pass != VK_NULL_HANDLE && !make_pipelines(d.hdr, setup.hdr_pass, VK_TRUE))) {
         std::fprintf(stderr, "[screen] the screen shaders' pipelines could not be made: no screen shaders\n");
         screen_vk_close();
         return false;
@@ -518,14 +533,13 @@ void screen_vk_close() {
     for (Slot &slot : d.slots) {
         free_lines(slot.lines);
     }
-    for (VkPipeline p : d.window_pipelines) {
-        if (p != VK_NULL_HANDLE) {
-            d.vk.vkDestroyPipeline(d.device, p, nullptr);
-        }
-    }
-    for (VkPipeline p : d.lines_pipelines) {
-        if (p != VK_NULL_HANDLE) {
-            d.vk.vkDestroyPipeline(d.device, p, nullptr);
+    for (const ShaderPipelines *set : {&d.ordinary, &d.hdr}) {
+        for (const auto *stage : {&set->window, &set->lines}) {
+            for (VkPipeline p : *stage) {
+                if (p != VK_NULL_HANDLE) {
+                    d.vk.vkDestroyPipeline(d.device, p, nullptr);
+                }
+            }
         }
     }
     if (d.layout != VK_NULL_HANDLE) {
@@ -552,7 +566,7 @@ bool screen_vk_up() {
 
 bool screen_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ScreenVkDraw &draw) {
     if (!d.up || slot_index >= d.frames || !known_shader(draw.shader) || draw.picture == VK_NULL_HANDLE ||
-        draw.w <= 0 || draw.h <= 0 || draw.grid.lines < 1 || draw.grid.columns < 1) {
+        pipelines_for(draw).window[size_t(draw.shader)] == VK_NULL_HANDLE || draw.w <= 0 || draw.h <= 0 || draw.grid.lines < 1 || draw.grid.columns < 1) {
         return false;
     }
     Slot &slot = d.slots[slot_index];
@@ -572,7 +586,7 @@ bool screen_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ScreenVkD
     pass.renderArea.extent = {width, height};
     d.vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     const VkRect2D all = {{0, 0}, {width, height}};
-    draw_into(cmd, d.lines_pipelines[s], slot.picture_set, constants_for(draw, 0, 0, float(width), float(height)), all);
+    draw_into(cmd, pipelines_for(draw).lines[s], slot.picture_set, constants_for(draw, 0, 0, float(width), float(height)), all);
     d.vk.vkCmdEndRenderPass(cmd);
     point_at(slot.lines_set, slot.lines.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     return true;
@@ -589,6 +603,6 @@ void screen_vk_draw(VkCommandBuffer cmd, uint32_t slot_index, const ScreenVkDraw
     const int x1 = std::min(draw.x + draw.w, int(width)), y1 = std::min(draw.y + draw.h, int(height));
     const VkRect2D scissor = {{x0, y0}, {uint32_t(std::max(x1 - x0, 0)), uint32_t(std::max(y1 - y0, 0))}};
     const VkDescriptorSet set = STAGES[s].lines != nullptr ? slot.lines_set : slot.picture_set;
-    draw_into(cmd, d.window_pipelines[s], set,
+    draw_into(cmd, pipelines_for(draw).window[s], set,
               constants_for(draw, float(draw.x), float(draw.y), float(draw.w), float(draw.h)), scissor);
 }

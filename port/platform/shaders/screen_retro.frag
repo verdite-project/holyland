@@ -160,6 +160,12 @@ void main() {
         c = sample_block(at, grid, pixels, texels);
     }
 
+    // (an HDR window: the shades below are a small screen's, up to white. Light above it is put back over them last)
+    float above = hdr_picture ? max(max(c.r, max(c.g, c.b)), 1.0) : 1.0;
+    if (hdr_picture) {
+        c /= above;
+    }
+
     // The picture's own colour, then the player's: colour, contrast, gamma, grey, tint
     float luma = dot(c, vec3(0.299, 0.587, 0.114));
     c = mix(vec3(luma), c, screen.retro_saturation);
@@ -209,5 +215,6 @@ void main() {
         vec2 q = (uv - 0.5) * 2.0;
         c *= 1.0 - clamp(screen.retro_vignette, 0.0, 1.0) * smoothstep(0.30, 1.40, dot(q, q));
     }
-    out_color = vec4(clamp(c * screen.retro_brightness, 0.0, 1.0), 1.0);
+    c *= screen.retro_brightness;
+    out_color = shown(clamp(hdr_picture ? c * above : c, 0.0, LIGHT_MOST));
 }
