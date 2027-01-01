@@ -22,6 +22,7 @@ struct ReticleLook {
     Way turn;                              // how fast the view turns
     float fill = 0;                        // how much of the magic gauge shows, 0 to 1
     float flash = 0;                       // 1: just cast, falling to 0
+    float waver = 1;                       // as a flame does, about 1
     std::array<float, 3> tint = {0, 0, 0}; // the magic's colour, as bright as it is shown
 };
 

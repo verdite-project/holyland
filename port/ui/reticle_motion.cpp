@@ -27,6 +27,11 @@ constexpr float ready_flash = 0.4f; // as the gauge comes to be full
 constexpr float held_flash = 0.55f, held_flicker = 0.1f, held_flicker_rate = 23.0f; // (radians a second)
 constexpr float bright_ready = 1.0f, bright_filling = 0.7f, bright_no_mp = 0.3f;
 
+// A flame's unsteadiness: two slow waves that do not keep time with each other
+float waver_at(double now_s) {
+    return 1 + 0.05f * float(std::sin(now_s * 9.1)) + 0.04f * float(std::sin(now_s * 14.7));
+}
+
 float toward(float from, float to, float step_s, float takes_s) {
     return to + (from - to) * std::exp(-step_s / takes_s);
 }
@@ -80,6 +85,7 @@ ReticleLook ReticleMotion::step(const PortPlayerAction &action, Way turn, double
     if (action.held) {
         look_.flash = std::max(look_.flash, held_flash + held_flicker * float(std::sin(now_s * held_flicker_rate)));
     }
+    look_.waver = waver_at(now_s);
     last_s_ = now_s;
     last_ = action;
     was_ready_ = ready;

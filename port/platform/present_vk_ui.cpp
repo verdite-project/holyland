@@ -105,13 +105,11 @@ struct Release {
 
 // The pointer's mark as it is painted now: painted again for another window's height
 struct PointerDrawer {
-    std::optional<ui::HudPicture> frame; // none until the disc is there
     ui::ReticleMotion motion;
     ui::PointerTrail trail;
     ui::PaintedMark painted;
     Texture texture;
     uint32_t height = 0; // the window's it is painted for; 0: not painted
-    bool has_frame = false; // it was painted with the frame there
     uint64_t prepared = 0;
     struct Old {
         Texture texture;
@@ -323,10 +321,10 @@ void free_old_marks(PointerDrawer &pointer) {
 // The mark's sprites made, in cmd, unless they are there already
 bool paint_pointer(VkCommandBuffer cmd, Slot &slot, uint32_t height) {
     PointerDrawer &pointer = d.pointer;
-    if (pointer.height == height && pointer.has_frame == pointer.frame.has_value()) {
+    if (pointer.height == height) {
         return true;
     }
-    ui::PaintedMark painted = ui::paint_mark(pointer.frame.value_or(ui::HudPicture()), height);
+    ui::PaintedMark painted = ui::paint_mark(height);
     const uint32_t across = uint32_t(painted.width), down = uint32_t(painted.height);
     Texture texture;
     if (!make_texture(across, down, texture)) {
@@ -342,7 +340,6 @@ bool paint_pointer(VkCommandBuffer cmd, Slot &slot, uint32_t height) {
     pointer.texture = texture;
     pointer.painted = std::move(painted);
     pointer.height = height;
-    pointer.has_frame = pointer.frame.has_value();
     return true;
 }
 
@@ -543,9 +540,6 @@ void ui_vk_close() {
 void ui_vk_keep(const ui::Frame *frame) {
     if (d.up) {
         d.kept.keep(frame);
-        if (!d.pointer.frame && port_wii_remote_connected()) {
-            d.pointer.frame = ui::load_hud_frame();
-        }
     }
 }
 

@@ -624,7 +624,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
                     port/ui/setting_row.cpp port/ui/rows_rml.cpp port/ui/setup_pages.cpp port/ui/setup_model.cpp
                     port/ui/setup_view.cpp port/ui/ui_render.cpp port/ui/ui_ties.cpp port/ui/game_menu_art.cpp
                     port/ui/pad_glyphs.cpp port/ui/key_glyphs.cpp port/ui/emulator_saves.cpp
-                    port/ui/pointer_marks.cpp port/ui/reticle_motion.cpp port/ui/pointer_trail.cpp port/ui/hud_art.cpp
+                    port/ui/pointer_marks.cpp port/ui/reticle_motion.cpp port/ui/pointer_trail.cpp
                     # the profiler (Shift+P, port/ui/profiler_overlay.hpp)
                     port/ui/profiler_overlay.cpp port/ui/profiler_charts.cpp port/ui/frame_snapshot.cpp
                     port/ui/run_snapshot.cpp
@@ -1421,12 +1421,11 @@ if(KF4_TESTS)
 endif()
 
 # a Wii Remote's reticle: what is drawn (port/ui/pointer_marks.cpp, pointer_trail.cpp), how it moves with the play
-# (reticle_motion.cpp, told by port/platform/player_action.c), and the HUD's picture its stone is from (hud_art.cpp)
-add_executable(pointer_marks_test tests/pointer_marks_test.cpp port/ui/pointer_marks.cpp port/ui/hud_art.cpp)
-add_executable(hud_art_test tests/hud_art_test.cpp port/ui/hud_art.cpp)
+# (reticle_motion.cpp, told by port/platform/player_action.c)
+add_executable(pointer_marks_test tests/pointer_marks_test.cpp port/ui/pointer_marks.cpp)
 add_executable(pointer_trail_test tests/pointer_trail_test.cpp port/ui/pointer_trail.cpp)
 add_executable(reticle_motion_test tests/reticle_motion_test.cpp port/ui/reticle_motion.cpp port/platform/player_action.c)
-foreach(KF4_MARK_TEST pointer_marks pointer_trail hud_art reticle_motion)
+foreach(KF4_MARK_TEST pointer_marks pointer_trail reticle_motion)
     target_include_directories(${KF4_MARK_TEST}_test PRIVATE port/ui port/include)
     set_target_properties(${KF4_MARK_TEST}_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     if(NOT WIN32)

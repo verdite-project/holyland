@@ -6,16 +6,6 @@
 #include <cmath>
 #include <cstdio>
 
-extern "C" {
-// (hud_art.cpp's; the disc is not read here)
-int port_disc_find_member(const char *, uint32_t *, uint32_t *) {
-    return 0;
-}
-int port_disc_read(uint32_t, uint32_t, void *) {
-    return 0;
-}
-}
-
 namespace {
 int failures = 0;
 #define CHECK(cond)                                                                                                    \
@@ -76,32 +66,34 @@ ui::ReticleLook magic(float fill, float flash) {
     return look;
 }
 
-void stud(const ui::PaintedMark &mark) {
+void ember(const ui::PaintedMark &mark) {
     const ui::MarkShape rest = ui::lay_out_mark(mark, {}, {});
+    CHECK(seen_at(mark, rest, 0.1f, 0.1f).red > 0.8f);
+    CHECK(seen_at(mark, rest, 5, 0.1f).red < 0.1f && seen_at(mark, rest, 5, 0.1f).alpha < 0.25f); // (what is aimed at shows)
+    CHECK(seen_at(mark, rest, 3, 0.1f).alpha > 0.2f);                                             // (dim round it)
     ui::ReticleLook turning;
     turning.turn = {0, 0.8f};
     const ui::MarkShape down = ui::lay_out_mark(mark, turning, {});
-    CHECK(seen_at(mark, rest, 0.1f, -4.9f).red > 0.5f);                                       // (the gold)
-    CHECK(seen_at(mark, rest, 1.95f, 0.1f).alpha < 0.3f && seen_at(mark, rest, 0.1f, 10.2f).alpha == 0); // (what is aimed at shows)
-    CHECK(seen_at(mark, down, 0.1f, 10.2f).alpha > 0.5f && seen_at(mark, down, 0.1f, -10.2f).alpha == 0);
+    CHECK(seen_at(mark, down, 0.1f, 5).red > seen_at(mark, rest, 0.1f, 5).red + 0.15f);
+    CHECK(seen_at(mark, down, 0.1f, -6).red < seen_at(mark, rest, 0.1f, -6).red + 0.01f);
 }
 
 void struck(const ui::PaintedMark &mark) {
     ui::ReticleLook look;
     look.strike = 1;
-    const ui::MarkShape rest = ui::lay_out_mark(mark, {}, {}), struck = ui::lay_out_mark(mark, look, {});
-    CHECK(seen_at(mark, struck, 0.1f, -7).red > 0.5f && seen_at(mark, rest, 0.1f, -7).red < 0.1f); // (larger, and lit)
+    const ui::MarkShape rest = ui::lay_out_mark(mark, {}, {});
+    CHECK(seen_at(mark, ui::lay_out_mark(mark, look, {}), 3, 0.1f).red > seen_at(mark, rest, 3, 0.1f).red + 0.3f);
     look.strike = 0;
     look.power = 0;
-    CHECK(seen_at(mark, ui::lay_out_mark(mark, look, {}), 0.1f, -4.9f).red < seen_at(mark, rest, 0.1f, -4.9f).red * 0.8f);
+    CHECK(seen_at(mark, ui::lay_out_mark(mark, look, {}), 2, 0.1f).red < seen_at(mark, rest, 2, 0.1f).red * 0.8f);
 }
 
 void magic_shows(const ui::PaintedMark &mark) {
-    const ui::MarkShape empty = ui::lay_out_mark(mark, magic(0, 0), {}), full = ui::lay_out_mark(mark, magic(1, 0), {});
-    const ui::MarkShape cast = ui::lay_out_mark(mark, magic(0, 1), {});
-    CHECK(seen_at(mark, full, 0.1f, 0.1f).blue > 0.8f && seen_at(mark, full, 0.1f, 0.1f).red < 0.2f); // (the bead)
-    CHECK(seen_at(mark, empty, 0.1f, 0.1f).red > 0.5f);
-    CHECK(seen_at(mark, cast, 7, 0.1f).blue > seen_at(mark, empty, 7, 0.1f).blue + 0.3f); // (a cast's light reaches past it)
+    const auto blue = [&mark](float fill, float flash, float x) {
+        return seen_at(mark, ui::lay_out_mark(mark, magic(fill, flash), {}), x, 0.1f).blue;
+    };
+    CHECK(blue(1, 0, 2.5f) > blue(0.5f, 0, 2.5f) + 0.1f && blue(0.5f, 0, 2.5f) > blue(0, 0, 2.5f) + 0.1f);
+    CHECK(blue(0, 1, 5) > blue(1, 0, 5) + 0.1f); // (a cast's light reaches further)
 }
 
 void ghosts(const ui::PaintedMark &mark) {
@@ -127,9 +119,8 @@ void gone(const ui::PaintedMark &mark) {
 } // namespace
 
 int main() {
-    const ui::HudPicture plain;
     for (uint32_t height : {1u, 240u, 1080u, 4320u}) {
-        const ui::PaintedMark mark = ui::paint_mark(plain, height);
+        const ui::PaintedMark mark = ui::paint_mark(height);
         for (float part : {0.0f, 0.001f, 0.5f, 1.0f}) {
             const ui::MarkShape shape = ui::lay_out_mark(mark, magic(part, part), {});
             sound(mark, shape);
@@ -137,8 +128,8 @@ int main() {
         }
     }
     for (uint32_t height : {720u, 2160u}) {
-        const ui::PaintedMark mark = ui::paint_mark(plain, height);
-        stud(mark);
+        const ui::PaintedMark mark = ui::paint_mark(height);
+        ember(mark);
         struck(mark);
         magic_shows(mark);
         ghosts(mark);

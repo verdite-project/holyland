@@ -1,4 +1,4 @@
-// The ghosts a moving pointer leaves behind it: where it was a moment ago, fainter the longer ago. A still pointer has
+// The ghosts a moving pointer leaves behind it: where it was a moment ago, fainter the longer ago and the further, a few at most. A still pointer has
 // none. Unit tested (tests/pointer_trail_test.cpp).
 #pragma once
 

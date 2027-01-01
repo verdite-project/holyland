@@ -61,9 +61,8 @@ is not borrowed.
   4). SDL has no pointer for it, so the port reads the adapter itself on a thread (`wii_link.h`; the bytes:
   `wii_protocol.h`) and hands it on as a virtual gamepad; a swing is a button. In play the pointer is the right stick
   and a reticle the spells fly to (`game/magic_aim.h`; bows keep to the middle); no menu has it, they are the d-pad's.
-  The reticle is painted with the stone of the HUD's own picture on the disc (`hud_art.hpp`, `pointer_marks.hpp`),
-  leaves ghosts as it moves (`pointer_trail.hpp`) and follows the play (`game/player_action.c`, `reticle_motion.hpp`):
-  it shows attacks, the way the view turns and, in its bead, the magic gauge in the spell's colour. Swing, Pointer Calm
+  The reticle is a small ember (`pointer_marks.hpp`); it leaves sparks as it moves (`pointer_trail.hpp`) and follows the play (`game/player_action.c`, `reticle_motion.hpp`):
+  it flares at attacks, leans the way the view turns and glows in the spell's colour as the magic gauge fills. Swing, Pointer Calm
   Zone and Sensor Bar show on Controls while one is connected. `KF4_WII_RECORD=FILE` writes its reports and
   `KF4_WII_REPLAY=FILE` plays them back.
 - **Controller Preset** (Key Bindings): fills the controller's slots, on any controller. Default, GameCube or Wii Remote; the last two also

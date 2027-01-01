@@ -7,10 +7,10 @@
 namespace ui {
 namespace {
 
-constexpr double trail_s = 0.20;     // how long ago the last ghost was
+constexpr double trail_s = 0.11;     // how long ago the last ghost was
 constexpr double break_s = 0.10;     // not shown for so long: a new trail
-constexpr float apart = 6.5f;    // from ghost to ghost, in HUD pixels
-constexpr size_t ghosts_most = 64;
+constexpr float apart = 7.0f;        // from ghost to ghost, in HUD pixels
+constexpr float trail_longest = 39;  // (a fast sweep leaves no more than a slower one: five ghosts)
 
 } // namespace
 
@@ -26,14 +26,14 @@ std::vector<Ghost> PointerTrail::step(float x, float y, double now_s) {
     // back along the way it came, a ghost each time it is far enough from the last
     std::vector<Ghost> ghosts;
     float next = apart, gone = 0;
-    for (size_t i = places_.size() - 1; i > 0 && ghosts.size() < ghosts_most; i--) {
+    for (size_t i = places_.size() - 1; i > 0 && next < trail_longest; i--) {
         const Place &to = places_[i], &from = places_[i - 1];
         const float length = std::hypot(to.x - from.x, to.y - from.y);
-        while (gone + length >= next && ghosts.size() < ghosts_most) {
+        while (gone + length >= next && next < trail_longest) {
             const float part = (next - gone) / length;
             const double age_s = now_s - (to.when_s + (from.when_s - to.when_s) * part);
             ghosts.push_back({to.x + (from.x - to.x) * part - x, to.y + (from.y - to.y) * part - y,
-                              std::max(float(1 - age_s / trail_s), 0.0f)});
+                              std::clamp(float(1 - age_s / trail_s), 0.0f, 1 - next / trail_longest)});
             next += apart;
         }
         gone += length;

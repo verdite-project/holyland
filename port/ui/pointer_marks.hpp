@@ -1,6 +1,6 @@
-// What is drawn for a Wii Remote's pointer (port/include/port/wii_remote.h), in the look of the game's HUD, its stone
-// from the HUD's own picture (hud_art.hpp): a small gold stud, which turns as the player strikes, with a gold point that
-// shows the way the view turns and a bead in the magic's colour; and the ghosts it leaves as it moves.
+// What is drawn for a Wii Remote's pointer (port/include/port/wii_remote.h), a small ember, as a light of the
+// game's world and no part of its interface. It glows in the magic's colour as far as the gauge is full, flares as the
+// player strikes, leans the way the view turns, and leaves a few dying sparks as it moves.
 //
 // A mark is painted once for a window's height (paint_mark: sprites in one texture), then laid out as triangles for each
 // picture (lay_out_mark), for the player menu's pipeline (port/platform/present_vk_ui.hpp): the sprites stay, and the
@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "hud_art.hpp"
 #include "pointer_trail.hpp"
 #include "reticle_motion.hpp"
 #include "ui_frame.hpp"
@@ -28,7 +27,7 @@ struct PaintedMark {
     float pixels = 1;          // the window's to one of the HUD's
     int width = 0, height = 0; // the texture's
     std::vector<uint8_t> rgba; // premultiplied
-    MarkSprite body, bead, halo, way;
+    MarkSprite shade, glow, core, tongue;
 };
 
 struct MarkShape {
@@ -36,8 +35,8 @@ struct MarkShape {
     std::vector<uint32_t> indices;
 };
 
-// For a window of that height. `frame` is the HUD's (hud_art.hpp); an empty one leaves it in plain colours
-PaintedMark paint_mark(const HudPicture &frame, uint32_t window_height);
+// For a window of that height
+PaintedMark paint_mark(uint32_t window_height);
 
 MarkShape lay_out_mark(const PaintedMark &mark, const ReticleLook &look, const std::vector<Ghost> &ghosts);
 
