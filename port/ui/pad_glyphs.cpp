@@ -127,7 +127,7 @@ constexpr FamilyGlyphs families[] = {
          0xE011, // back: wii_button_minus_outline
          0xE013, // start: wii_button_plus_outline
          0xE03D, // left_stick: wii_stick
-         0,      // right_stick
+         0xE029, // right_stick: wii_controller_outline (its pointer)
          0xE00B, // left_shoulder: wii_button_c_outline
          0xE01D, // right_shoulder: wii_button_z_outline
          0,      // left_trigger

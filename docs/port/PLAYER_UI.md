@@ -2,7 +2,7 @@
 
 The menu players use: Holyland's settings in King's Field IV's look, drawn with
 [RmlUi](https://github.com/mikke89/RmlUi) over the game. **F1** (or a controller's **L3 + R3**, or
-**Start + Select**: Start + Z on a GameCube controller, which has no L3 or R3) opens and closes it. The
+**Start + Select**: Start + Z on a GameCube controller, which has no L3 or R3, and Home on a Wii Remote) opens and closes it. The
 developers' Dear ImGui window (Shift+F1) was removed on 2026-11-24; ImGui still draws the automap and the extended
 stats, and the goal is to retire it entirely (the plan is below).
 
@@ -57,13 +57,19 @@ is not borrowed.
   (the equipment figure, the map's zoom). A GameCube's trigger clicks can be bound apart from the pulls: the preset
   has L's keep the run going until the player stops.
   A trigger bound to Run runs, and drains the power and magic gauges, by how far it is pulled (`port/include/port/run_pull.h`).
-- **Controller Preset** (Key Bindings): fills the controller's slots, on any controller. Default, or GameCube, which also
-  turns on Twin-Stick Controls and sets the original Controller Layout. Each sets Trigger Press Point to its default.
+- **Wii Remote** (2026-12-31, `port/include/port/wii_remote.h`): with a Nunchuk, through a USB adapter (DolphinBar mode
+  4). SDL has no pointer for it, so the port reads the adapter itself on a thread (`wii_link.h`; the bytes:
+  `wii_protocol.h`) and hands it on as a virtual gamepad; a swing is a button. In play the pointer is the right stick
+  and a reticle the spells fly to (`game/magic_aim.h`; bows keep to the middle); in menus it is an arrow, which the d-pad
+  puts away. Swing, Pointer Calm Zone and Sensor Bar show on Controls while one is connected. `KF4_WII_RECORD=FILE`
+  writes its reports and `KF4_WII_REPLAY=FILE` plays them back.
+- **Controller Preset** (Key Bindings): fills the controller's slots, on any controller. Default, GameCube or Wii Remote; the last two also
+  turn on Twin-Stick Controls and set the original Controller Layout. Each sets Trigger Press Point to its default.
   "Custom" once a slot differs (`port/include/port/controller_presets.h`).
 - **Controller pictures** (2026-11-21): once a controller was used, the prompts along the bottom, the section keys
   in the sidebar and the controller slot of each key binding show its buttons as pictures, in its own family's look:
   PlayStation's (Cross, Circle, L1), Xbox's (A, B, LB; also Steam Deck and other controllers), a Switch's (B, A, L,
-  where SDL's south, east and left shoulder sit) or a GameCube's (A, X, Z on the right shoulder; 2026-12-31). The family comes from SDL's type of the controller that was pressed
+  where SDL's south, east and left shoulder sit) a GameCube's (A, X, Z on the right shoulder; 2026-12-31) or a Wii Remote's. The family comes from SDL's type of the controller that was pressed
   (`SDL_GetGamepadTypeForID`), and of the first one open when the menu opens. Pictures from Kenney's Input Prompts
   fonts (CC0), outlined; `port/ui/pad_glyphs.hpp` holds each family's table. Keyboard keys keep their boxes.
 - **Mouse**: over a row focuses it; a click is Enter; the arrows either side of a value step it; a click on a list's

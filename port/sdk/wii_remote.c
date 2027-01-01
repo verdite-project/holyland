@@ -85,6 +85,27 @@ static bool SDLCALL rumble(void *unused, Uint16 low, Uint16 high) {
     return true;
 }
 
+static uint32_t button_mask(void) {
+    uint32_t mask = 1u << SDL_GAMEPAD_BUTTON_SOUTH | 1u << SDL_GAMEPAD_BUTTON_LEFT_SHOULDER |
+                    1u << SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER | 1u << SDL_GAMEPAD_BUTTON_MISC2;
+
+    for (size_t i = 0; i < SDL_arraysize(buttons); i++) {
+        mask |= 1u << buttons[i].pad;
+    }
+    return mask;
+}
+
+/* SDL numbers a virtual gamepad's buttons by those it has, in its own order with no gaps */
+static Uint16 button_index(SDL_GamepadButton button) {
+    const uint32_t before = button_mask() & ((1u << button) - 1);
+    Uint16 count = 0;
+
+    for (uint32_t left = before; left != 0; left &= left - 1) {
+        count++;
+    }
+    return count;
+}
+
 static void connect(void) {
     SDL_VirtualJoystickDesc desc;
 
@@ -94,12 +115,8 @@ static void connect(void) {
     desc.product_id = 0x0306;
     desc.naxes = 4;
     desc.axis_mask = 0xF;
-    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    desc.button_mask = 1u << SDL_GAMEPAD_BUTTON_SOUTH | 1u << SDL_GAMEPAD_BUTTON_LEFT_SHOULDER |
-                       1u << SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER | 1u << SDL_GAMEPAD_BUTTON_MISC2;
-    for (size_t i = 0; i < SDL_arraysize(buttons); i++) {
-        desc.button_mask |= 1u << buttons[i].pad;
-    }
+    desc.nbuttons = button_index(SDL_GAMEPAD_BUTTON_COUNT);
+    desc.button_mask = button_mask();
     desc.name = "Wii Remote";
     desc.Rumble = rumble;
     wii.id = SDL_AttachVirtualJoystick(&desc);
@@ -125,7 +142,7 @@ static Sint16 axis_value(float way) {
 }
 
 static void press(SDL_GamepadButton button, int down) {
-    SDL_SetJoystickVirtualButton(wii.joystick, button, down != 0);
+    SDL_SetJoystickVirtualButton(wii.joystick, button_index(button), down != 0);
 }
 
 static void send_to_gamepad(void) {

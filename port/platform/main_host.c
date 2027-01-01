@@ -62,7 +62,7 @@
                          was used last, the keyboard and mouse or a controller), original (the
                          disc's), playstation (drawn again sharper), xbox (the Xbox controller's
                          letters: A for cross, B circle, X square, Y triangle), gamecube (the GameCube
-                         controller's: A, X, B, Y) or keyboard (the keys they are bound to)
+                         controller's: A, X, B, Y), wii (the Wii Remote's) or keyboard (the keys they are bound to)
        --scene-depth MODE the scene renderer's depth, the player menu's Depth: high (the default: the GS's
                          whole Z at each pixel, the layers over a surface settled by the stencil;
                          also exact), low (the GPU's own, interpolated; also gpu) or unsettled
