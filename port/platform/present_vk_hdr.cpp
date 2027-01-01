@@ -98,6 +98,7 @@ struct Drawer {
     VkPipeline window_pipeline = VK_NULL_HANDLE;
     uint32_t width = 0, height = 0;
     OwnImage overlay, ordinary, shaded;
+    bool ordinary_failed = false; // (hdr_vk_fit_ordinary: not tried again in this window)
 };
 Drawer d;
 
@@ -388,10 +389,11 @@ void free_window() {
     d.window_format = VK_FORMAT_UNDEFINED;
 }
 
-void draw_shown(VkCommandBuffer cmd, VkPipeline pipeline, uint32_t slot, const HdrVkDraw &draw, uint32_t shown,
+// range: what the picture is over
+void draw_shown(VkCommandBuffer cmd, VkPipeline pipeline, uint32_t slot, const HdrVkDraw &draw, uint32_t shown, float range,
                 const VkRect2D &scissor, uint32_t width, uint32_t height) {
     const Constants constants = {{float(draw.x), float(draw.y), float(draw.w), float(draw.h)},
-                                 float(PORT_HDR_RANGE),
+                                 range,
                                  draw.white_nits,
                                  draw.peak_nits,
                                  draw.gamma,
@@ -552,6 +554,46 @@ HdrVkShaded hdr_vk_shaded() {
     return {d.shaded.view, d.shaded.shown.framebuffer};
 }
 
+bool hdr_vk_fit_ordinary(uint32_t width, uint32_t height) {
+    if (d.ordinary.shown.framebuffer != VK_NULL_HANDLE) {
+        return d.width == width && d.height == height;
+    }
+    if (!d.up || d.ordinary_failed) {
+        return false;
+    }
+    if (!make_image(d.ordinary, d.ordinary_format, d.ordinary_pass, width, height)) {
+        free_image(d.ordinary);
+        d.ordinary_failed = true;
+        std::fprintf(stderr, "[hdr] no image for a gamma other than a monitor's\n");
+        return false;
+    }
+    d.width = width;
+    d.height = height;
+    return true;
+}
+
+void hdr_vk_let_go_images() {
+    if (d.up) {
+        free_images();
+        d.ordinary_failed = false;
+    }
+}
+
+void hdr_vk_draw_gamma(VkCommandBuffer cmd, uint32_t slot, float gamma, uint32_t width, uint32_t height) {
+    HdrVkDraw draw;
+    draw.picture = d.ordinary.view;
+    draw.w = int(width);
+    draw.h = int(height);
+    draw.filter = VK_FILTER_NEAREST;
+    draw.gamma = gamma;
+    if (!d.up || slot >= d.frames || draw.picture == VK_NULL_HANDLE) {
+        return;
+    }
+    hdr_vk_point(slot, draw);
+    const VkRect2D all = {{0, 0}, {width, height}};
+    draw_shown(cmd, d.ordinary_pipeline, slot, draw, SHOWN_PICTURE, 1.0f, all, width, height);
+}
+
 const HdrVkImage &hdr_vk_overlay() {
     return d.overlay.shown;
 }
@@ -589,7 +631,7 @@ void hdr_vk_draw_window(VkCommandBuffer cmd, uint32_t slot, const HdrVkDraw &dra
     pass.framebuffer = framebuffer;
     pass.renderArea.extent = {d.width, d.height};
     d.vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
-    draw_shown(cmd, d.window_pipeline, slot, draw, picture_bit(draw) | SHOWN_OVERLAY, pass.renderArea, d.width, d.height);
+    draw_shown(cmd, d.window_pipeline, slot, draw, picture_bit(draw) | SHOWN_OVERLAY, PORT_HDR_RANGE, pass.renderArea, d.width, d.height);
     d.vk.vkCmdEndRenderPass(cmd);
 }
 
@@ -600,7 +642,7 @@ void hdr_vk_draw_ordinary(VkCommandBuffer cmd, uint32_t slot, const HdrVkDraw &d
     const int x0 = std::max(draw.x, 0), y0 = std::max(draw.y, 0);
     const int x1 = std::min(draw.x + draw.w, int(width)), y1 = std::min(draw.y + draw.h, int(height));
     const VkRect2D scissor = {{x0, y0}, {uint32_t(std::max(x1 - x0, 0)), uint32_t(std::max(y1 - y0, 0))}};
-    draw_shown(cmd, d.ordinary_pipeline, slot, draw, SHOWN_PICTURE, scissor, width, height);
+    draw_shown(cmd, d.ordinary_pipeline, slot, draw, SHOWN_PICTURE, PORT_HDR_RANGE, scissor, width, height);
 }
 
 void hdr_vk_draw_ordinary_window(VkCommandBuffer cmd, uint32_t slot, const HdrVkDraw &draw, uint32_t width,
@@ -609,5 +651,5 @@ void hdr_vk_draw_ordinary_window(VkCommandBuffer cmd, uint32_t slot, const HdrVk
         return;
     }
     const VkRect2D all = {{0, 0}, {width, height}};
-    draw_shown(cmd, d.ordinary_pipeline, slot, draw, picture_bit(draw) | SHOWN_OVERLAY, all, width, height);
+    draw_shown(cmd, d.ordinary_pipeline, slot, draw, picture_bit(draw) | SHOWN_OVERLAY, PORT_HDR_RANGE, all, width, height);
 }

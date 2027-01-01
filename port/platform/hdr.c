@@ -3,8 +3,11 @@
 
 #include <math.h>
 
-float port_hdr_gamma(int tone) {
-    return tone == PORT_HDR_TONE_CRT ? 2.4f : 2.2f;
+float port_gamma(int choice, int automatic) {
+    if (choice != PORT_GAMMA_MONITOR && choice != PORT_GAMMA_CRT) {
+        choice = automatic;
+    }
+    return choice == PORT_GAMMA_CRT ? 2.4f : 2.2f;
 }
 
 float port_hdr_light(float channel, float gamma) {

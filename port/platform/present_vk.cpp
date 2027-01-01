@@ -721,6 +721,9 @@ bool make_swapchain() {
                     std::memory_order_relaxed);
     const bool hdr = pr.hdr_wanted && offered.format != VK_FORMAT_UNDEFINED &&
                      hdr_vk_fit(offered.format, extent.width, extent.height);
+    if (!hdr) {
+        hdr_vk_let_go_images(); // (the window's before, of its size; an ordinary one's is made when it is wanted)
+    }
     const VkSurfaceFormatKHR format = hdr ? offered : pr.format;
     VkSwapchainCreateInfoKHR info = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     info.surface = pr.surface;
@@ -2175,11 +2178,20 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     }
     under.white_nits = pr.hdr_white;
     under.peak_nits = pr.hdr_peak;
-    under.gamma = port_hdr_gamma(port_settings.hdr_tone);
+    under.gamma = port_gamma(port_settings.gamma, pr.hdr_made ? PORT_GAMMA_CRT : PORT_GAMMA_MONITOR);
     if (pr.hdr_made || cut_here) {
         hdr_vk_point(pr.frame, under);
     }
-    const HdrVkImage canvas = pr.hdr_made ? hdr_vk_overlay() : HdrVkImage{target.image, target.framebuffer};
+    // (an ordinary window with a gamma other than a monitor's: the picture goes through the curve first)
+    const bool curved = !pr.hdr_made && pictured && !cut_here && under.gamma != port_gamma(PORT_GAMMA_MONITOR, PORT_GAMMA_MONITOR) &&
+                        hdr_vk_fit_ordinary(pr.extent.width, pr.extent.height);
+    HdrVkImage canvas = pr.hdr_made ? hdr_vk_overlay()
+                        : curved    ? hdr_vk_ordinary()
+                                    : HdrVkImage{target.image, target.framebuffer};
+    // (what came before in the canvas: a swapchain's image's acquire; an image of our own, the frame before's last read too)
+    const VkPipelineStageFlags canvas_before =
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+        (curved || pr.hdr_made ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VkPipelineStageFlags(0));
     const bool inside = x >= 0 && y >= 0 && x + w <= int(pr.extent.width) && y + h <= int(pr.extent.height);
     bool pass_open = false;
     auto begin_pass = [&] {
@@ -2205,7 +2217,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         }
         own_timer_mark(cmd, f, 1);
         image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      canvas_before, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                       VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
         begin_pass();
         const VkClearAttachment clear = {VK_IMAGE_ASPECT_COLOR_BIT, 0, {}}; // (see-through)
@@ -2213,7 +2225,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         vk.vkCmdClearAttachments(cmd, 1, &clear, 1, &all);
     } else if (screen_here || sharpen_here || cut_here) {
         image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      canvas_before, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                       VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
         // (the PC renderer's picture written before, read by the fragment shader)
         VkMemoryBarrier read = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -2266,7 +2278,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         own_timer_mark(cmd, f, 1);
     } else {
         image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                      VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+                      VK_PIPELINE_STAGE_TRANSFER_BIT | canvas_before, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         if (!pictured) {
             VkClearColorValue black = {};
             black.float32[3] = 1.0f;
@@ -2294,6 +2306,21 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                       VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+    }
+    if (curved) {
+        // (on into the swapchain's image, which what is over the picture is drawn into as it is)
+        if (pass_open) {
+            vk.vkCmdEndRenderPass(cmd);
+        }
+        image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
+                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        canvas = {target.image, target.framebuffer};
+        image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                      canvas_before, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        begin_pass();
+        hdr_vk_draw_gamma(cmd, pr.frame, under.gamma, pr.extent.width, pr.extent.height);
     }
     // the frame-rate counter (either thread), then the overlay over it (the game's thread)
     static Squares squares; // (under the window's present lock, port/platform/video.c)

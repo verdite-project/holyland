@@ -108,7 +108,6 @@ PortSettings port_settings = {
     .scaling = PORT_SCALING_BEST,
     .sharpen = 0,
     .hdr_white = PORT_HDR_WHITE_DEFAULT,
-    .hdr_tone = PORT_HDR_TONE_CRT,
     .screen_shader = PORT_SCREEN_OFF,
     .crt_mask = PORT_CRT_MASK_APERTURE,
     .crt_curvature = 0,
@@ -517,10 +516,12 @@ void port_settings_load(void) {
         s->hdr = read_bool(display, "hdr", s->hdr);
         s->hdr_white = (int)read_number(display, "hdr_white_nits", s->hdr_white, PORT_HDR_WHITE_LEAST, PORT_HDR_WHITE_MOST);
         {
-            const char *tone = read_string(display, "hdr_dark_tones");
+            const char *gamma = read_string(display, "gamma");
 
-            if (tone != NULL) {
-                s->hdr_tone = strcmp(tone, "crt") == 0 ? PORT_HDR_TONE_CRT : PORT_HDR_TONE_MONITOR;
+            if (gamma != NULL) {
+                s->gamma = strcmp(gamma, "2.4") == 0   ? PORT_GAMMA_CRT
+                           : strcmp(gamma, "2.2") == 0 ? PORT_GAMMA_MONITOR
+                                                       : PORT_GAMMA_AUTO;
             }
         }
         s->hdr_peak = (int)read_number(display, "hdr_peak_nits", s->hdr_peak, 0, PORT_HDR_PEAK_MOST);
@@ -1041,7 +1042,10 @@ void port_settings_save(void) {
     put(display, "sharpen", cJSON_CreateNumber(s->sharpen));
     put(display, "hdr", cJSON_CreateBool(s->hdr));
     put(display, "hdr_white_nits", cJSON_CreateNumber(s->hdr_white));
-    put(display, "hdr_dark_tones", cJSON_CreateString(s->hdr_tone == PORT_HDR_TONE_CRT ? "crt" : "monitor"));
+    put(display, "gamma",
+        cJSON_CreateString(s->gamma == PORT_GAMMA_CRT       ? "2.4"
+                           : s->gamma == PORT_GAMMA_MONITOR ? "2.2"
+                                                            : "auto"));
     put(display, "hdr_peak_nits", cJSON_CreateNumber(s->hdr_peak));
     put(display, "deinterlace", cJSON_CreateBool(s->deinterlace));
     put(display, "progressive", cJSON_CreateBool(s->progressive));

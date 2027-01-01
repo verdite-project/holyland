@@ -122,9 +122,10 @@ static double set_hdr(double on) {
     return port_options.hdr;
 }
 
-static double set_hdr_tone(double tone) {
-    port_settings.hdr_tone = (int)tone == PORT_HDR_TONE_CRT ? PORT_HDR_TONE_CRT : PORT_HDR_TONE_MONITOR;
-    return port_settings.hdr_tone;
+static double set_gamma(double gamma) {
+    int whole = (int)gamma;
+    port_settings.gamma = whole > PORT_GAMMA_AUTO && whole < PORT_GAMMA_COUNT ? whole : PORT_GAMMA_AUTO;
+    return port_settings.gamma;
 }
 
 typedef struct {
@@ -147,7 +148,7 @@ static const LiveSetting live_settings[PORT_LIVE_COUNT] = {
     [PORT_LIVE_GLYPHS] = {"glyphs", set_glyphs},
     [PORT_LIVE_GAME_SPEED] = {"game_speed", set_game_speed},
     [PORT_LIVE_HDR] = {"hdr", set_hdr},
-    [PORT_LIVE_HDR_TONE] = {"hdr_tone", set_hdr_tone},
+    [PORT_LIVE_GAMMA] = {"gamma", set_gamma},
     [PORT_LIVE_ARACHNOPHOBIA] = {"arachnophobia", set_arachnophobia},
 };
 

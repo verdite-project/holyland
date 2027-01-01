@@ -32,9 +32,9 @@ typedef struct {
     int smooth;            /* scale the picture with bilinear filtering (else nearest) */
     int scaling;           /* PORT_SCALING_: sharp (nearest), smooth (bilinear) or best (port_video_scaling) */
     float sharpen;         /* the sharpening after the scaling, 0 (none) to 1 */
+    int gamma;             /* PORT_GAMMA_ (port/hdr.h), HDR or not: how dark the shadows are */
     int hdr;               /* light above white shown on an HDR screen (port_options.hdr, port/hdr.h; off) */
     int hdr_white;         /* normal white, in nits (PORT_HDR_WHITE_) */
-    int hdr_tone;          /* PORT_HDR_TONE_: the curve of its dark tones (a CRT TV's) */
     int hdr_peak;          /* the screen's most light, in nits (PORT_HDR_PEAK_); 0: as the screen says */
     int deinterlace;       /* the ways the PC picture differs from the GS's (port_options) */
     int progressive;

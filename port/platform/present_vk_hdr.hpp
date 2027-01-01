@@ -36,7 +36,7 @@ struct HdrVkDraw {
     int x = 0, y = 0, w = 0, h = 0;       // its place in the window's pixels
     VkFilter filter = VK_FILTER_LINEAR;   // (read a pixel a pixel where it is made at that size)
     float white_nits = 0, peak_nits = 0;
-    float gamma = 2.2f; // port_hdr_gamma's
+    float gamma = 2.2f; // port_gamma's
 };
 
 // Makes what every window needs; false (logged) when it cannot, and the window is then never an HDR one
@@ -50,6 +50,16 @@ VkSurfaceFormatKHR hdr_vk_format(const VkSurfaceFormatKHR *offered, uint32_t cou
 
 // (after vkQueueWaitIdle) For a swapchain of that format and size: its pass, pipeline and images. False (logged): none.
 bool hdr_vk_fit(VkFormat swapchain, uint32_t width, uint32_t height);
+// An ordinary window's gamma (port_gamma's, other than a monitor's): its picture is drawn into hdr_vk_ordinary's image in
+// place of the swapchain's, and from there through the curve.
+// For a window of that size: that image; false (logged once): none, and the gamma is a monitor's. Called in every frame that
+// wants it: it makes the image once, and at another size only after hdr_vk_let_go_images.
+bool hdr_vk_fit_ordinary(uint32_t width, uint32_t height);
+// (after vkQueueWaitIdle) The images of a window that is made again
+void hdr_vk_let_go_images();
+// Inside the presenter's pass on the swapchain's image, width x height; hdr_vk_ordinary's image in GENERAL
+void hdr_vk_draw_gamma(VkCommandBuffer cmd, uint32_t slot, float gamma, uint32_t width, uint32_t height);
+
 // The pass the swapchain's framebuffers are made for (its image in COLOR_ATTACHMENT_OPTIMAL before and after)
 VkRenderPass hdr_vk_window_pass();
 // What the screen is told of the picture, where the driver takes it (VK_EXT_hdr_metadata): its most light

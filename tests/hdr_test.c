@@ -33,17 +33,21 @@ int main(void) {
                                  port_hdr_light(0, 2.2f) == 0 && port_hdr_light(-1, 2.2f) == 0);
     int darker = 1;
     for (int i = 1; i < 255; i++) {
-        darker = darker && port_hdr_light(i / 255.0f, port_hdr_gamma(PORT_HDR_TONE_CRT)) <
-                               port_hdr_light(i / 255.0f, port_hdr_gamma(PORT_HDR_TONE_MONITOR));
+        darker = darker && port_hdr_light(i / 255.0f, port_gamma(PORT_GAMMA_CRT, PORT_GAMMA_MONITOR)) <
+                               port_hdr_light(i / 255.0f, port_gamma(PORT_GAMMA_MONITOR, PORT_GAMMA_MONITOR));
     }
     check("a CRT's tones are darker under white", darker);
-    check("an unknown tone is the monitor's", port_hdr_gamma(99) == port_hdr_gamma(PORT_HDR_TONE_MONITOR));
+    check("automatic gamma, or an unknown one, is the window's own",
+          port_gamma(PORT_GAMMA_AUTO, PORT_GAMMA_CRT) == 2.4f && port_gamma(PORT_GAMMA_AUTO, PORT_GAMMA_MONITOR) == 2.2f &&
+              port_gamma(99, PORT_GAMMA_MONITOR) == 2.2f);
+    check("a chosen gamma is that one in any window", port_gamma(PORT_GAMMA_MONITOR, PORT_GAMMA_CRT) == 2.2f &&
+                                                          port_gamma(PORT_GAMMA_CRT, PORT_GAMMA_MONITOR) == 2.4f);
 
     const float whites[] = {80, 200, 400}, peaks[] = {400, 436, 800, 4000};
     int under = 1, exact = 1, rising = 1, above = 1;
     for (int w = 0; w < 3; w++) {
         for (int p = 0; p < 4; p++) {
-            float before = -1, most = whites[w] * port_hdr_light(PORT_HDR_RANGE, port_hdr_gamma(PORT_HDR_TONE_CRT));
+            float before = -1, most = whites[w] * port_hdr_light(PORT_HDR_RANGE, port_gamma(PORT_GAMMA_CRT, PORT_GAMMA_MONITOR));
             for (float nits = 0; nits <= most; nits += most / 2000) {
                 float out = port_hdr_roll_off(nits, whites[w], peaks[p]);
                 under &= out <= peaks[p];

@@ -596,13 +596,6 @@ void set_hdr_white(int nits) {
 void describe_nits(int nits, char *out, size_t size) {
     std::snprintf(out, size, port_own_text("%d nits"), nits);
 }
-const Choice hdr_tones[] = {{"Monitor", PORT_HDR_TONE_MONITOR}, {"CRT TV", PORT_HDR_TONE_CRT}};
-int get_hdr_tone() {
-    return port_settings.hdr_tone;
-}
-void set_hdr_tone(int tone) {
-    port_live_set(PORT_LIVE_HDR_TONE, tone);
-}
 const Choice hdr_peaks[] = {{"", 0},    {"", 400},  {"", 500},  {"", 600},  {"", 800}, {"", 1000},
                             {"", 1250}, {"", 1500}, {"", 2000}, {"", 3000}, {"", 4000}};
 int get_hdr_peak() {
@@ -618,6 +611,14 @@ void describe_hdr_peak(int nits, char *out, size_t size) {
         return;
     }
     std::snprintf(out, size, "%s", port_own_text("Auto"));
+}
+
+const Choice gammas[] = {{"Auto", PORT_GAMMA_AUTO}, {"2.2", PORT_GAMMA_MONITOR}, {"2.4", PORT_GAMMA_CRT}};
+int get_gamma() {
+    return port_settings.gamma;
+}
+void set_gamma(int gamma) {
+    port_live_set(PORT_LIVE_GAMMA, gamma);
 }
 
 const SettingRow display_rows[] = {
@@ -646,6 +647,10 @@ const SettingRow display_rows[] = {
      "edges, clean downscaling.",
      RowKind::choice, scalings, {}, get_scaling, set_scaling, nullptr, nullptr, nullptr, no_screen_shader,
      scaling_overridden},
+    {"Gamma",
+     "How dark the shadows are. White stays the same.\n2.2: as on PC monitors.\n2.4: darker, as on the CRT TVs the game "
+     "was made for.\nAuto: 2.4 with HDR on, 2.2 with it off.",
+     RowKind::choice, gammas, {}, get_gamma, set_gamma},
     {"Frame Rate", "", RowKind::heading},
     {"Frame Rate",
      "30 FPS is the original. Higher rates add interpolated frames; game logic stays at 30 FPS.\n40 is even on a 120 Hz "
@@ -667,10 +672,6 @@ const SettingRow display_rows[] = {
      {PORT_HDR_WHITE_LEAST, PORT_HDR_WHITE_MOST, 20}, get_hdr_white, set_hdr_white, nullptr, describe_nits, hdr_on},
     {"Peak Brightness", "The brightest your screen can show. Auto: what the screen reports.", RowKind::choice, hdr_peaks,
      {}, get_hdr_peak, set_hdr_peak, nullptr, describe_hdr_peak, hdr_on},
-    {"Dark Tones",
-     "Monitor: the same as with HDR off.\nCRT TV: darker shadows, as on the TVs the game was made for. White stays the "
-     "same.",
-     RowKind::choice, hdr_tones, {}, get_hdr_tone, set_hdr_tone, nullptr, nullptr, hdr_on},
     {"Screen", "", RowKind::heading},
     {"Screen Shader",
      "Draws the picture the way a CRT TV shows it. Replaces the Scaling Filter.\nScanlines: dark gaps between "

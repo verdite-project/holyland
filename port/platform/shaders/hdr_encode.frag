@@ -9,7 +9,7 @@ layout(push_constant) uniform Push {
     float range;      // PORT_HDR_RANGE
     float white_nits; // normal white's
     float peak_nits;  // the screen's most
-    float gamma;      // port_hdr_gamma's
+    float gamma;      // port_gamma's
     uint shown;       // SHOWN_*
 } pc;
 layout(location = 0) out vec4 o_color;
@@ -37,10 +37,10 @@ vec3 pq(vec3 nits) {
     return pow((c1 + c2 * p) / (1.0 + c3 * p), vec3(m2));
 }
 
-// Less than a step of 10 bits either way, a different one at each pixel (interleaved gradient noise): dark slopes, whose
+// Less than a step of the target's bits either way, a different one at each pixel (interleaved gradient noise): dark slopes, whose
 // steps PQ makes few, without bands
-float dither() {
-    return (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 1023.0;
+float dither(float steps) {
+    return (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / steps;
 }
 
 void main() {
@@ -55,12 +55,18 @@ void main() {
         c = (pc.shown & SHOWN_PICTURE) != 0u ? over.rgb + (1.0 - over.a) * c : over.rgb;
     }
     if (!hdr10) {
-        o_color = vec4(min(c, vec3(1.0)), 1.0);
+        c = min(c, vec3(1.0));
+        // (an ordinary window's values are shown with a monitor's 2.2: another gamma is what is left of it over that)
+        if (abs(pc.gamma - 2.2) > 0.01) {
+            vec3 curved = pow(max(c, vec3(0.0)), vec3(pc.gamma / 2.2));
+            c = curved + dither(255.0) * step(vec3(0.5 / 255.0), curved) * step(curved, vec3(254.5 / 255.0));
+        }
+        o_color = vec4(c, 1.0);
         return;
     }
     vec3 nits = pow(max(c, vec3(0.0)), vec3(pc.gamma)) * pc.white_nits;
     // (by the brightest channel, the others with it: the colour kept)
     float most = max(nits.r, max(nits.g, nits.b));
     nits *= most > pc.white_nits ? roll_off(most) / most : 1.0;
-    o_color = vec4(pq(WIDE * nits) + dither(), 1.0);
+    o_color = vec4(pq(WIDE * nits) + dither(1023.0), 1.0);
 }

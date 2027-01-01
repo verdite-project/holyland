@@ -29,14 +29,15 @@ enum {
     PORT_HDR_PEAK_DEFAULT = 800 /* (a screen that does not say) */
 };
 
-/* Which screen's curve makes light of the picture's values (the player menu's Dark Tones). White is the same with each. */
+/* The curve that makes light of the picture's values (the player menu's Gamma), HDR or not. White is the same with each. */
 enum {
-    PORT_HDR_TONE_MONITOR, /* a PC monitor's gamma, 2.2: as the window looks with HDR off */
-    PORT_HDR_TONE_CRT,     /* 2.4, a CRT's as standardised (ITU-R BT.1886), which the game was made on: darker shadows */
-    PORT_HDR_TONE_COUNT
+    PORT_GAMMA_AUTO,    /* a CRT's in an HDR window, a monitor's in an ordinary one */
+    PORT_GAMMA_MONITOR, /* 2.2: what a PC monitor does with an ordinary window's values */
+    PORT_GAMMA_CRT,     /* 2.4, a CRT's as standardised (ITU-R BT.1886), which the game was made on: darker shadows */
+    PORT_GAMMA_COUNT
 };
-/* The curve's gamma; one not known: the monitor's */
-float port_hdr_gamma(int tone);
+/* The gamma of a choice; PORT_GAMMA_AUTO, or one not known: that of automatic, the window's own */
+float port_gamma(int choice, int automatic);
 
 /* A picture's channel (1 is white, up to PORT_HDR_RANGE) as light, in times white's */
 float port_hdr_light(float channel, float gamma);
