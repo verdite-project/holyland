@@ -34,4 +34,8 @@ size_t CoopFigure_Room(const CoopPieceFile pieces[COOP_PIECE_COUNT]);
    (ModelInstance.texture_data) at *textures_at. Returns the bytes written, 0 when a piece is malformed or does not fit. */
 size_t CoopFigure_Build(const CoopPieceFile pieces[COOP_PIECE_COUNT], uint8_t *out, size_t room, size_t *textures_at);
 
+/* The points of one thing of a weapon's piece, 16 bytes each, 3 floats first: `part` 0 is in the right hand, 1 in the left (a bow).
+   Returns how many; 0 when there is no such thing, or the file is malformed */
+uint32_t CoopFigure_WeaponPoints(const CoopPieceFile *weapon, int part, const uint8_t **points);
+
 #endif

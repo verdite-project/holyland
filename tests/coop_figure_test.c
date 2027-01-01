@@ -164,6 +164,34 @@ static void try_folder(const char *folder) {
     printf("%d pieces\n", count);
 }
 
+/* a weapon's points are found in its file; in one cut short or with other bytes nothing outside is read (the sanitizer's part) */
+static void weapon_points(const uint8_t *file, size_t size) {
+    CoopPieceFile weapon = {file, size};
+    const uint8_t *points = NULL;
+    int round;
+
+    CHECK(CoopFigure_WeaponPoints(&weapon, 0, &points) == 4 && points > file && points + 4 * 16 <= file + size);
+    CHECK(CoopFigure_WeaponPoints(&weapon, 2, &points) == 0 && CoopFigure_WeaponPoints(&weapon, -1, &points) == 0);
+    srand(2);
+    for (round = 0; round < 5000; round++) {
+        size_t cut = round % 2 == 0 ? (size_t)rand() % size : size;
+        uint8_t *copy = malloc(cut + 1);
+        uint32_t count, i, sum = 0;
+        CHECK(copy != NULL);
+        memcpy(copy, file, cut);
+        if (round % 2 == 1) {
+            copy[(size_t)rand() % 0x200] = (uint8_t)rand();
+        }
+        weapon = (CoopPieceFile){copy, cut};
+        count = CoopFigure_WeaponPoints(&weapon, round % 4 / 2, &points);
+        for (i = 0; i < count * 16; i++) {
+            sum += points[i];
+        }
+        CHECK(sum < 0xFFFFFFFFu);
+        free(copy);
+    }
+}
+
 int main(int argc, char **argv) {
     static uint8_t head[PIECE_BYTES];
     CoopPieceFile pieces[COOP_PIECE_COUNT] = {{0}};
@@ -174,6 +202,7 @@ int main(int argc, char **argv) {
     pieces[COOP_PIECE_HEAD].data = NULL;
     CHECK(CoopFigure_Room(pieces) > 0); /* nothing worn: bones alone */
     try_changed(head, pieces[COOP_PIECE_HEAD].size);
+    weapon_points(head, pieces[COOP_PIECE_HEAD].size);
     if (argc > 1) {
         try_folder(argv[1]);
     }

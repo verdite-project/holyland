@@ -852,7 +852,8 @@ target_sources(game_data PRIVATE game/release_text.c)
 target_sources(game_data PRIVATE game/mod_events.c)
 target_sources(game_data PRIVATE game/arachnophobia.c game/arachnophobia_picture.c game/arachnophobia_billboard.c) # Arachnophobia mode (game/arachnophobia.h)
 # co-op (port/include/port/coop.h): the game's side
-target_sources(game_data PRIVATE game/coop_body.c game/coop_figure.c game/coop_pose.c game/coop_gait.c game/coop_sway.c game/coop_leg.c game/coop_swing.c game/coop_arm.c game/coop_turn.c)
+target_sources(game_data PRIVATE game/coop_body.c game/coop_figure.c game/coop_pose.c game/coop_gait.c game/coop_sway.c game/coop_leg.c game/coop_swing.c game/coop_arm.c game/coop_turn.c
+               game/coop_joints.c game/coop_motions.c game/coop_trunk.c game/coop_clear.c)
 target_sources(game_host PRIVATE game/coop.c game/coop_lying.c) # (its state is the room's, not a save state's)
 if(TARGET verdite_online)
     add_library(kf4_coop_port STATIC port/coop/coop.cpp port/coop/coop_wire.cpp port/platform/root_certificates.cpp) # (C++20, which the rest of kf4_port is not)
@@ -1302,14 +1303,15 @@ foreach(part message world room)
     endif()
 endforeach()
 
-# Co-op's figure: the Equip screen's pieces made into a creature's model, and how it moves, walks and strikes (game/coop_figure.h, coop_pose.h, coop_gait.h, coop_swing.h)
-foreach(module coop_figure coop_pose coop_gait coop_swing)
+# Co-op's figure: the Equip screen's pieces made into a creature's model, and how it moves, walks and strikes (game/coop_figure.h, coop_pose.h, coop_gait.h, coop_swing.h, coop_joints.h, coop_clear.h)
+foreach(module coop_figure coop_pose coop_gait coop_swing coop_joints coop_clear)
     add_executable(${module}_test tests/${module}_test.c game/${module}.c)
-    if(NOT module STREQUAL coop_figure) # the walk, and the legs under it
+    if(module MATCHES "pose|gait|swing") # the walk, and the legs under it
         target_sources(${module}_test PRIVATE game/coop_gait.c game/coop_sway.c game/coop_leg.c)
     endif()
-    if(module STREQUAL coop_pose OR module STREQUAL coop_swing) # and the arms with a weapon
-        target_sources(${module}_test PRIVATE game/coop_swing.c game/coop_arm.c game/coop_turn.c)
+    if(module MATCHES "pose|swing|joints|clear") # and the arms with a weapon
+        target_sources(${module}_test PRIVATE game/coop_swing.c game/coop_arm.c game/coop_turn.c game/coop_joints.c game/coop_motions.c game/coop_trunk.c
+                       game/coop_clear.c)
     endif()
     target_include_directories(${module}_test PRIVATE game)
     if(NOT WIN32)

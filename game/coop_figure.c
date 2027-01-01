@@ -422,3 +422,17 @@ size_t CoopFigure_Build(const CoopPieceFile pieces[COOP_PIECE_COUNT], uint8_t *o
     *textures_at = put_model(&figure, out);
     return *textures_at + put_textures(&figure, out + *textures_at);
 }
+
+uint32_t CoopFigure_WeaponPoints(const CoopPieceFile *weapon, int part, const uint8_t **points) {
+    CoopPieceFile pieces[COOP_PIECE_COUNT] = {{0}};
+    const BoneMesh *mesh;
+    Figure figure;
+
+    pieces[COOP_PIECE_WEAPON] = *weapon;
+    if (part < 0 || part >= piece_bones[COOP_PIECE_WEAPON].count || !read_figure(pieces, &figure)) {
+        return 0;
+    }
+    mesh = &figure.bones[piece_bones[COOP_PIECE_WEAPON].bones[part]];
+    *points = mesh->points;
+    return mesh->point_count;
+}

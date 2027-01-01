@@ -42,7 +42,8 @@ typedef struct {
     } bones[COOP_POSE_BONES]; /* a parent comes before its children */
     uint8_t order[COOP_POSE_BONES];
     uint8_t armed; /* not the file's: whoever reads it says whether a weapon is in the right hand, which then swings less */
-    CoopSwing swing; /* nor is this: what its arms do with that weapon; without frames, one blow made up for all */
+    uint8_t shielded; /* (and whether a shield is on the left) */
+    CoopSwing swing; /* nor is this: what it does with that weapon (CoopSkeleton_Wield); until it is ready, one blow made up for all */
 } CoopSkeleton;
 
 #define COOP_FRAME_NOT_TOLD (-1.0f)
@@ -53,6 +54,7 @@ typedef struct {
     uint8_t act;
     float turn[COOP_POSE_BONES][3]; /* what is added to the stance now, radians; eased towards the act's */
     float lift, pitch;              /* of the whole figure: how far up, and lying on its back at -pi/2 */
+    float carried;                  /* 0 to 1: how far a heavy weapon is up before the chest, out of the way of walking legs */
     float busy;                     /* 0 to 1: its arms are at something other than walking */
     CoopSwingPose swing, swing_from; /* with its weapon now, and when the act began, from which it goes over */
     float swing_frame, struck_frame; /* of the weapon's motion: now, and when it struck something hard */
@@ -64,6 +66,12 @@ typedef struct {
 
 /* Reads a stance. 0: not a skeleton of these bones (every offset and number in it is checked). */
 int CoopSkeleton_Read(const uint8_t *file, size_t size, CoopSkeleton *skeleton);
+/* Gives it a weapon to use: its file (item_arm/iNNNN.arm, whose number this is), the hands weapon_defs says it takes (either of a
+   bow's two kinds: which, the file tells) and when it strikes. 0: the file has no motion, and there is none for the figure */
+int CoopSkeleton_Wield(CoopSkeleton *skeleton, const uint8_t *file, size_t size, int number, CoopHands hands, CoopSwingHit hit);
+
+/* The weapon as its model has it, when that is known: what is in the right hand, and a bow in the left (coop_clear.h). After CoopSkeleton_Wield */
+void CoopSkeleton_Outline(CoopSkeleton *skeleton, const CoopOutline *right_holds, const CoopOutline *left_holds);
 
 void CoopMove_Begin(CoopMove *move, uint8_t act);
 /* Before a step: how far its player's own motion is, which the figure's keeps to without a jump (it stands still while the

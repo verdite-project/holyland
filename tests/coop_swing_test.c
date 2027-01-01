@@ -1,13 +1,9 @@
-/* coop_swing_test: a co-op figure's blows with its weapon (game/coop_swing.h, coop_arm.h, coop_turn.h): a made-up weapon's
-   motions, the same with bytes changed and cut short, and, given them, the disc's own item_arm/iNNNN.arm */
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
+/* coop_swing_test: a co-op figure's blows with its weapon (game/coop_swing.h, coop_motions.h, coop_trunk.h, coop_arm.h, coop_turn.h): every
+   motion there is, played on a figure; a made-up weapon's file, the same with bytes changed and cut short, and, given them,
+   the disc's own item_arm/iNNNN.arm */
 #include "coop_arm.h"
-
-#define CHECK(x) ((x) ? (void)0 : (printf("%s:%d: %s\n", __FILE__, __LINE__, #x), exit(1)))
+#include "coop_stand.h"
+#include "coop_trunk.h"
 
 enum { PARTS = 9, KEYS = 3, VECTORS = 5 + PARTS * KEYS, LAST_FRAME = 30, MODEL_AT = 0x20, MODEL_SIZE = 0x30 };
 enum { MOTION_SIZE = 0x10 + PARTS * 0x10 + PARTS * KEYS * 0x14 + VECTORS * 12 };
@@ -71,124 +67,188 @@ static void make_file(uint8_t *file, int left_holds) {
     make_motion(file + MOTIONS_AT + 0x30 + MOTION_SIZE, left_holds, -1.2f);
 }
 
-static int turn_sound(CoopTurn t) {
-    return fabsf(t.x * t.x + t.y * t.y + t.z * t.z + t.w * t.w - 1.0f) < 0.01f;
-}
-
-/* a figure that stands straight, its arms down and a weapon in the right hand */
-static void stand(float bones[COOP_POSE_BONES][16]) {
-    static const float places[COOP_POSE_BONES][3] = {
-        {0, -90, 0}, {-10, -88, 0}, {-10, -48, 0}, {-10, -8, 0}, {10, -88, 0}, {10, -48, 0}, {10, -8, 0}, {0, -95, 0}, {0, -110, 0}, {0, -145, 0}, {0, -155, 0},
-        {-18, -138, 0}, {-18, -138, 0}, {-18, -110, 3}, {-18, -84, 0}, {-18, -72, 0}, {18, -138, 0}, {18, -138, 0}, {18, -110, 3}, {18, -84, 0}, {18, -72, 0}};
-    int i;
-
-    memset(bones, 0, COOP_POSE_BONES * sizeof(bones[0]));
-    for (i = 0; i < COOP_POSE_BONES; i++) {
-        bones[i][0] = bones[i][5] = bones[i][10] = bones[i][15] = 1.0f;
-        memcpy(bones[i] + 12, places[i], sizeof(places[i]));
-    }
-}
-
-static float between(const float *a, const float *b) {
-    return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
-}
-
-/* Every part of it played through on the figure: finite, no limb longer or shorter, no hand further in half a frame than
-   `jump_most`, and the stance again in the end */
-static void play(const CoopSwing *swing, float look, float jump_most) {
-    static const int limbs[][2] = {{RIGHT_ARM, RIGHT_FOREARM}, {RIGHT_FOREARM, RIGHT_HAND}, {LEFT_ARM, LEFT_FOREARM}, {LEFT_FOREARM, LEFT_HAND}};
-    const int shoots = swing->grip == COOP_GRIP_BOW || swing->grip == COOP_GRIP_CROSSBOW;
-    int part;
-
-    for (part = shoots ? COOP_SWING_AIM : COOP_SWING_STRIKE; part <= (shoots ? COOP_SWING_LOOSE : COOP_SWING_STRIKE); part++) {
-        float end = part == COOP_SWING_AIM ? 60.0f : CoopSwing_Length(swing, (CoopSwingPart)part), last[COOP_POSE_BONES][16] = {{0}}, rest[COOP_POSE_BONES][16];
-        int half; /* frames */
-
-        stand(rest);
-        for (half = 0; half <= (int)(2.0f * end); half++) {
-            float bones[COOP_POSE_BONES][16], frame = 0.5f * (float)half;
-            CoopSwingPose pose;
-            int i, j;
-
-            CoopSwing_Pose(swing, (CoopSwingPart)part, frame, &pose);
-            CHECK(pose.weight >= 0.0f && pose.weight <= 1.0f);
-            CHECK(turn_sound(pose.arms[0].upper) && turn_sound(pose.arms[1].hand) && turn_sound(pose.arms[0].held));
-            stand(bones);
-            CoopArms_Place(swing, &pose, look, 1.0f, bones);
-            for (i = 0; i < COOP_POSE_BONES; i++) {
-                for (j = 0; j < 16; j++) {
-                    CHECK(fabsf(bones[i][j]) < 600.0f); /* (not a NaN) */
-                }
-            }
-            for (i = 0; i < 4; i++) {
-                CHECK(fabsf(between(bones[limbs[i][0]] + 12, bones[limbs[i][1]] + 12) - between(rest[limbs[i][0]] + 12, rest[limbs[i][1]] + 12)) < 0.05f);
-            }
-            if (half > 0) {
-                CHECK(between(bones[RIGHT_HAND] + 12, last[RIGHT_HAND] + 12) < jump_most && between(bones[LEFT_HAND] + 12, last[LEFT_HAND] + 12) < jump_most);
-            }
-            memcpy(last, bones, sizeof(last));
-        }
-        if (part != COOP_SWING_AIM) {
-            CHECK(between(last[RIGHT_HAND] + 12, rest[RIGHT_HAND] + 12) < 1.0f && between(last[LEFT_HAND] + 12, rest[LEFT_HAND] + 12) < 1.0f);
-        }
-    }
-}
+/* ---- Every motion ------------------------------------------------------------------------------------- */
 
 static const CoopSwingHit hit = {17, 20};
+static const CoopWeaponFile made_file = {{30, 30}, {0, 0, -100}, 0};
 
-static void made_up(void) {
-    static uint8_t file[FILE_SIZE];
-    static CoopSwing swing;
-    const float ahead[3] = {0.0f, 0.0f, -1.0f};
-    int grip;
+/* the whole figure with this pose, as CoopMove_Matrices has it (its legs are left where they are) */
+static void place(const CoopSwing *swing, const CoopSwingPose *pose, float look, float stance[COOP_POSE_BONES][16], float bones[COOP_POSE_BONES][16]) {
+    const float part = fminf(pose->at[COOP_WEIGHT], 1.0f);
+    const CoopTrunkWay trunk = {.look = look, .part = part};
+    const CoopArmsWay arms = {.look = look, .part = part};
 
-    for (grip = COOP_GRIP_ONE_HAND; grip <= COOP_GRIP_BOW; grip++) {
-        make_file(file, 1);
-        CHECK(CoopSwing_Read(file, FILE_SIZE, (CoopGrip)grip, hit, &swing) && swing.grip == (CoopGrip)grip && swing.motions[0].frames == LAST_FRAME + 1);
-        play(&swing, 0.0f, 30.0f);
-        play(&swing, -1.0f, 30.0f);
-    }
-    CHECK(swing.motions[1].frames == LAST_FRAME + 1);
-    make_file(file, 0); /* nothing in the left hand: a crossbow */
-    CHECK(CoopSwing_Read(file, FILE_SIZE, COOP_GRIP_BOW, hit, &swing) && swing.grip == COOP_GRIP_CROSSBOW);
-    play(&swing, 0.5f, 30.0f);
+    memcpy(bones, stance, COOP_POSE_BONES * sizeof(bones[0]));
+    CoopTrunk_Turn(pose, &swing->stance, &trunk, bones);
+    CoopArms_Place(swing, pose, &arms, stance, bones);
+}
 
-    CHECK(CoopSwing_Read(file, FILE_SIZE, COOP_GRIP_ONE_HAND, hit, &swing));
-    CHECK(swing.tip[2] == -100.0f);
-    { /* looking up lifts what it holds */
-        float level[COOP_POSE_BONES][16], up[COOP_POSE_BONES][16], a[3], b[3];
+/* how far the left palm is from where the stance has it on the haft, along which alone it may go */
+static float off_haft(float bones[COOP_POSE_BONES][16], float stance[COOP_POSE_BONES][16]) {
+    float palm[3], now[3], was[3];
+
+    CoopBone_Point(bones[LEFT_HAND], coop_arm_bones[COOP_ARM_LEFT].palm, palm);
+    CoopBone_Inside(bones[RIGHT_HELD], palm, now);
+    CoopBone_Point(stance[LEFT_HAND], coop_arm_bones[COOP_ARM_LEFT].palm, palm);
+    CoopBone_Inside(stance[RIGHT_HELD], palm, was);
+    return hypotf(now[0] - was[0], now[1] - was[1]);
+}
+
+/* One part of it from its first frame to its last: sound, no limb longer or shorter, no hand further in half a frame than JUMP_MOST,
+   a second hand on the haft, and the stance again in the end */
+static void play_part(const CoopSwing *swing, CoopSwingPart part, float look, float stance[COOP_POSE_BONES][16]) {
+    const float JUMP_MOST = 45.0f, end = part == COOP_SWING_AIM ? 60.0f : CoopSwing_Length(swing, part);
+    float last[COOP_POSE_BONES][16];
+    int half; /* frames */
+
+    for (half = 0; half <= (int)ceilf(2.0f * end); half++) {
+        float bones[COOP_POSE_BONES][16];
         CoopSwingPose pose;
-        CoopSwing_Pose(&swing, COOP_SWING_STRIKE, 17.0f, &pose);
-        pose.arms[COOP_ARM_RIGHT].upper = CoopTurn_FromTo((const float[3]){0, 1, 0}, ahead);
-        pose.weight = pose.body.looks = 1.0f;
-        stand(level);
-        stand(up);
-        CoopArms_Place(&swing, &pose, 0.0f, 1.0f, level);
-        CoopArms_Place(&swing, &pose, 0.7f, 1.0f, up);
-        memcpy(a, level[RIGHT_FOREARM] + 12, sizeof(a));
-        memcpy(b, up[RIGHT_FOREARM] + 12, sizeof(b));
-        CHECK(b[1] < a[1] - 5.0f);
+
+        CoopSwing_Pose(swing, part, 0.5f * (float)half, &pose);
+        CHECK(pose.at[COOP_WEIGHT] >= -0.001f && pose.at[COOP_WEIGHT] <= 1.001f);
+        place(swing, &pose, look, stance, bones);
+        check_sound(bones);
+        check_limbs(bones, stance);
+        if (half > 0) {
+            const int comes_to_rest = part != COOP_SWING_AIM && 0.5f * (float)half > end - 1.0f; /* (into the stance, not onto it) */
+            const float most = comes_to_rest ? 6.0f : JUMP_MOST;
+            CHECK(between(bones[RIGHT_HAND] + 12, last[RIGHT_HAND] + 12) < most && between(bones[LEFT_HAND] + 12, last[LEFT_HAND] + 12) < most);
+        }
+        CHECK(swing->hands != COOP_HANDS_TWO || off_haft(bones, stance) < 8.0f);
+        memcpy(last, bones, sizeof(last));
+    }
+    if (part != COOP_SWING_AIM) {
+        CHECK(between(last[RIGHT_HAND] + 12, stance[RIGHT_HAND] + 12) < 3.0f && between(last[LEFT_HAND] + 12, stance[LEFT_HAND] + 12) < 3.0f);
     }
 }
 
-/* What the reader must not do with a file that is not one: read past it (the sanitizer's part) or give what cannot be drawn */
+static void play(int number, CoopHands hands, CoopSwingHit at, const CoopWeaponFile *file) {
+    static const float looks[] = {0.0f, 0.8f, -0.8f};
+    const CoopMotions motions = CoopMotions_Of(number, hands);
+    float stance[COOP_POSE_BONES][16];
+    static CoopSwing swing;
+    int i;
+
+    if (hands == COOP_HANDS_ONE) {
+        stand(stance);
+    } else {
+        stand_with_two_hands(stance);
+    }
+    CHECK((motions.strike != NULL) != (motions.aim != NULL && motions.loose != NULL));
+    CoopSwing_Make(&swing, &motions, hands, at, file, stance);
+    CHECK(swing.ready && swing.hands == hands);
+    for (i = 0; i < 3; i++) {
+        if (motions.strike != NULL) {
+            play_part(&swing, COOP_SWING_STRIKE, looks[i], stance);
+        } else {
+            play_part(&swing, COOP_SWING_AIM, looks[i], stance);
+            play_part(&swing, COOP_SWING_LOOSE, looks[i], stance);
+        }
+    }
+}
+
+static void every_motion(void) {
+    static const int one_hand[] = {1000, 1002, 1004, 1005, 1010, 1037}, two_hands[] = {1013, 1014, 1015, 1018, 1024, 1060};
+    int hands;
+    size_t i;
+
+    for (i = 0; i < sizeof(one_hand) / sizeof(one_hand[0]); i++) {
+        play(one_hand[i], COOP_HANDS_ONE, hit, &made_file);
+    }
+    for (i = 0; i < sizeof(two_hands) / sizeof(two_hands[0]); i++) {
+        play(two_hands[i], COOP_HANDS_TWO, hit, &made_file);
+    }
+    for (hands = COOP_HANDS_BOW; hands <= COOP_HANDS_CROSSBOW; hands++) {
+        play(1050, (CoopHands)hands, hit, &made_file);
+    }
+}
+
+/* times no weapon has, but a file changed by a mod may: they still play */
+static void odd_times(void) {
+    static const CoopSwingHit odd[] = {{0, 0}, {20, 3}, {29, 30}, {200, 255}};
+    size_t i;
+
+    for (i = 0; i < sizeof(odd) / sizeof(odd[0]); i++) {
+        const CoopMotions motions = CoopMotions_Of(1005, COOP_HANDS_ONE);
+        float stance[COOP_POSE_BONES][16], bones[COOP_POSE_BONES][16];
+        CoopSwing swing;
+        int frame;
+
+        stand(stance);
+        CoopSwing_Make(&swing, &motions, COOP_HANDS_ONE, odd[i], &made_file, stance);
+        for (frame = -5; frame < 320; frame++) {
+            CoopSwingPose pose;
+            CoopSwing_Pose(&swing, COOP_SWING_STRIKE, (float)frame, &pose);
+            place(&swing, &pose, 0.0f, stance, bones);
+            check_sound(bones);
+        }
+    }
+}
+
+/* the hand is higher looking up than down, when the blade strikes */
+static void looking(void) {
+    const CoopMotions motions = CoopMotions_Of(1005, COOP_HANDS_ONE);
+    float stance[COOP_POSE_BONES][16], up[COOP_POSE_BONES][16], down[COOP_POSE_BONES][16];
+    CoopSwingPose pose;
+    CoopSwing swing;
+
+    stand(stance);
+    CoopSwing_Make(&swing, &motions, COOP_HANDS_ONE, hit, &made_file, stance);
+    CoopSwing_Pose(&swing, COOP_SWING_STRIKE, hit.from, &pose);
+    place(&swing, &pose, 0.7f, stance, up);
+    place(&swing, &pose, -0.7f, stance, down);
+    CHECK(up[RIGHT_HAND][13] < down[RIGHT_HAND][13] - 5.0f);
+}
+
+/* only a weapon for two hands is carried up, and no part of the way is the stance */
+static void carried(void) {
+    const CoopMotions motions = CoopMotions_Of(1042, COOP_HANDS_TWO);
+    const CoopSwingPose none = {{0}};
+    float stance[COOP_POSE_BONES][16];
+    CoopSwingPose pose = none;
+    CoopSwing swing;
+
+    stand_with_two_hands(stance);
+    CoopSwing_Make(&swing, &motions, COOP_HANDS_TWO, hit, &made_file, stance);
+    CoopSwing_Carry(&swing, 0.0f, &pose);
+    CHECK(memcmp(&pose, &none, sizeof(pose)) == 0);
+    CoopSwing_Carry(&swing, 1.0f, &pose);
+    CHECK(memcmp(&pose, &none, sizeof(pose)) != 0);
+    pose = none;
+    CoopSwing_Make(&swing, &motions, COOP_HANDS_ONE, hit, &made_file, stance);
+    CoopSwing_Carry(&swing, 1.0f, &pose);
+    CHECK(memcmp(&pose, &none, sizeof(pose)) == 0);
+}
+
+/* ---- A weapon's file ------------------------------------------------------------------------------------ */
+
+static void good_file(void) {
+    static uint8_t file[FILE_SIZE];
+    CoopWeaponFile read;
+
+    make_file(file, 1);
+    CHECK(CoopWeaponFile_Read(file, FILE_SIZE, 2, &read));
+    CHECK(read.last_frame[0] == LAST_FRAME && read.last_frame[1] == LAST_FRAME && read.left_holds && read.tip[2] == -100.0f);
+    CHECK(!CoopWeaponFile_Read(file, FILE_SIZE, 3, &read));
+    make_file(file, 0); /* nothing in the left hand: a crossbow */
+    CHECK(CoopWeaponFile_Read(file, FILE_SIZE, 2, &read) && !read.left_holds);
+}
+
+/* What the reader must not do with a file that is not one: read past it (the sanitizer's part) or give what cannot be played */
 static void bad_files(void) {
     static uint8_t good[FILE_SIZE];
-    static CoopSwing swing;
+    CoopWeaponFile read;
     unsigned seed = 1;
-    int i, k, grip;
+    int i, k;
 
     make_file(good, 1);
-    CHECK(!CoopSwing_Read(NULL, 0, COOP_GRIP_ONE_HAND, hit, &swing));
+    CHECK(!CoopWeaponFile_Read(NULL, 0, 1, &read));
     for (i = 0; i < FILE_SIZE; i += i < 0x200 ? 1 : 37) { /* (a copy as long as it is, so that the sanitizer sees a byte past it) */
         uint8_t *cut = malloc((size_t)i + 1);
         CHECK(cut != NULL);
         memcpy(cut, good, (size_t)i);
-        for (grip = COOP_GRIP_ONE_HAND; grip <= COOP_GRIP_BOW; grip++) {
-            if (!CoopSwing_Read(cut, (size_t)i, (CoopGrip)grip, hit, &swing)) {
-                CHECK(swing.motions[0].frames == 0);
-            }
-        }
+        (void)CoopWeaponFile_Read(cut, (size_t)i, 2, &read);
         free(cut);
     }
     for (i = 0; i < 6000; i++) {
@@ -202,15 +262,9 @@ static void bad_files(void) {
             seed = seed * 1103515245u + 12345u;
             bad[at] = (uint8_t)(seed >> 16);
         }
-        if (CoopSwing_Read(bad, FILE_SIZE, (CoopGrip)(i % 3), hit, &swing)) {
-            CoopSwingPose pose;
-            float bones[COOP_POSE_BONES][16];
-            CoopSwing_Pose(&swing, i % 3 == COOP_GRIP_BOW ? COOP_SWING_AIM : COOP_SWING_STRIKE, (float)(i % 31), &pose);
-            stand(bones);
-            CoopArms_Place(&swing, &pose, 0.3f, 1.0f, bones);
-            for (k = 0; k < COOP_POSE_BONES * 16; k++) {
-                CHECK(isfinite(bones[k / 16][k % 16]));
-            }
+        if (CoopWeaponFile_Read(bad, FILE_SIZE, 2, &read)) {
+            CHECK(read.last_frame[0] >= 1.0f && read.last_frame[0] <= 300.0f && read.last_frame[1] >= 1.0f && read.last_frame[1] <= 300.0f);
+            CHECK(fabsf(read.tip[0]) < 400.0f && fabsf(read.tip[1]) < 400.0f && fabsf(read.tip[2]) < 400.0f);
         }
         free(bad);
     }
@@ -231,32 +285,33 @@ static void turns(void) {
     CHECK(fabsf(out[1] + 1.0f) < 1e-4f);
 }
 
-/* "grip,from,to,file": a weapon's, as weapon_defs has it */
+/* "hands,from,to,number,file": a weapon's, as weapon_defs has it (hands: CoopHands) */
 static void disc_file(const char *what) {
     static uint8_t data[0x100000];
-    static CoopSwing swing;
-    int grip, from, to, at = 0;
+    int hands, from, to, number, at = 0;
+    CoopWeaponFile read;
     FILE *file;
     size_t size;
 
-    CHECK(sscanf(what, "%d,%d,%d,%n", &grip, &from, &to, &at) == 3 && at > 0);
+    CHECK(sscanf(what, "%d,%d,%d,%d,%n", &hands, &from, &to, &number, &at) == 4 && at > 0);
     file = fopen(what + at, "rb");
     CHECK(file != NULL);
     size = fread(data, 1, sizeof(data), file);
     fclose(file);
-    CHECK(CoopSwing_Read(data, size, (CoopGrip)grip, (CoopSwingHit){(float)from, (float)to}, &swing));
-    /* (from this plain stance, not the weapon's own, a hand has further to go) */
-    play(&swing, 0.0f, 45.0f);
-    play(&swing, 0.8f, 45.0f);
-    play(&swing, -0.8f, 45.0f);
+    CHECK(CoopWeaponFile_Read(data, size, hands >= COOP_HANDS_BOW ? 2 : 1, &read));
+    play(number, (CoopHands)hands, (CoopSwingHit){(float)from, (float)to}, &read);
 }
 
 int main(int count, char **names) {
     int i;
 
     turns();
-    made_up();
+    good_file();
     bad_files();
+    every_motion();
+    odd_times();
+    looking();
+    carried();
     for (i = 1; i < count; i++) {
         disc_file(names[i]);
     }

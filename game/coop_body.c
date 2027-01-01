@@ -115,25 +115,52 @@ static int read_stance(CoopSkeleton *skeleton, const CoopWorn *worn) {
     return ok;
 }
 
-/* How its arms go with the weapon, from the player's own motions of it. Without, they have one blow made up for all */
-static void read_swing(CoopSwing *swing, int weapon) {
-    static const CoopGrip grips[] = {COOP_GRIP_ONE_HAND, COOP_GRIP_TWO_HANDS, COOP_GRIP_BOW}; /* by action_handler_index */
-    const PlayerItemDef *def = &weapon_defs[weapon];
+/* The weapon's edges as its model has them, for it to be kept clear of the figure's own body */
+static void outline(CoopSkeleton *skeleton, int number) {
+    CoopOutline holds[2]; /* in the right hand, and a bow in the left */
+    CoopPieceFile file = {0};
+    char name[32];
+    uint8_t *data;
+    int i;
+
+    snprintf(name, sizeof(name), "menu/equip/i%04d.mod", number);
+    data = read_member(name, &file.size);
+    file.data = data;
+    if (data == NULL) {
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        const uint8_t *points = NULL;
+        uint32_t count = CoopFigure_WeaponPoints(&file, i, &points);
+        (void)CoopOutline_Of(points, count, &holds[i]); /* (none: that hand is empty) */
+    }
+    CoopSkeleton_Outline(skeleton, &holds[0], &holds[1]);
+    free(data);
+}
+
+/* What it does with the weapon, at the times of the player's own motions of it. Without, it has one blow made up for all */
+static void wield(CoopSkeleton *skeleton, const CoopWorn *worn) {
+    static const CoopHands hands[] = {COOP_HANDS_ONE, COOP_HANDS_TWO, COOP_HANDS_BOW}; /* by action_handler_index */
+    const PlayerItemDef *def = &weapon_defs[worn->weapon];
     const CoopSwingHit hit = {def->draw_ready_frame, def->draw_last_frame};
+    const int number = item_name_defs[ITEM_WEAPON_FIRST + worn->weapon].file_number;
     char name[32];
     uint8_t *data;
     size_t size;
 
-    memset(swing, 0, sizeof(*swing));
-    if (def->action_handler_index >= sizeof(grips) / sizeof(grips[0])) {
+    if (def->action_handler_index >= sizeof(hands) / sizeof(hands[0])) {
         return;
     }
-    snprintf(name, sizeof(name), "item_arm/i%04d.arm", (int)item_name_defs[ITEM_WEAPON_FIRST + weapon].file_number);
+    skeleton->shielded = def->action_handler_index == 0 && worn->shield != ITEM_WORN_INDEX(ITEM_SHIELD_NONE);
+    snprintf(name, sizeof(name), "item_arm/i%04d.arm", number);
     data = read_member(name, &size);
-    if (data != NULL && !CoopSwing_Read(data, size, grips[def->action_handler_index], hit, swing)) {
+    if (data != NULL && !CoopSkeleton_Wield(skeleton, data, size, number, hands[def->action_handler_index], hit)) {
         port_event("co-op: no motion to attack with in %s", name);
     }
     free(data);
+    if (worn->weapon != 0) {
+        outline(skeleton, number);
+    }
 }
 
 /* the model file and its textures of these things worn, at out; where the textures start, 0: not made */
@@ -179,7 +206,7 @@ static void make_figure(Body *body, int index, const CoopWorn *worn) {
     if (!read_stance(&body->skeleton, worn) || (textures_at = make_model(worn, models[index])) == 0) {
         return;
     }
-    read_swing(&body->skeleton.swing, worn->weapon);
+    wield(&body->skeleton, worn);
     memset(&body->model, 0, sizeof(body->model));
     memset(&body->entity, 0, sizeof(body->entity));
     memset(parts[index], 0, sizeof(parts[index]));
