@@ -1115,15 +1115,6 @@ void port_gs_set_native_2d(int mode) {
 #endif
 }
 
-void port_gs_set_hdr(int on) {
-    port_options.hdr = on != 0;
-#ifdef KF4_HAVE_PARALLEL_GS
-    if (have_pc) {
-        gsr_set_hdr(port_options.hdr);
-    }
-#endif
-}
-
 void port_gs_set_font(int font) {
     port_options.font = font;
 #ifdef KF4_HAVE_PARALLEL_GS

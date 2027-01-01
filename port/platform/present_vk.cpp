@@ -35,6 +35,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "backends/imgui_impl_vulkan.h"
@@ -42,6 +43,7 @@
 #include "flash_ring.h"
 #include "kept_overlay.hpp"
 #include "port/zone_scope.hpp"
+#include "present_vk_hdr.hpp"
 #include "present_vk_screen.hpp"
 #ifdef KF4_HAVE_PLAYER_UI
 #include "present_vk_ui.hpp"
@@ -57,6 +59,7 @@ extern "C" {
 #include "port/player_ui.h"
 #include "port/present_vk.h"
 #include "port/profile.h"
+#include "port/hdr.h"
 #include "port/settings.h"
 }
 
@@ -225,6 +228,11 @@ struct Presenter {
     // 3 FIFO (--adaptive-sync)
     int mode_made = -1;
     int mode_wanted = 0;
+    // HDR (port/hdr.h, present_vk_hdr.hpp): the swapchain an HDR10 one. format stays the ordinary window's, which the
+    // overlay and every pass but the last are drawn in
+    bool hdr_made = false, hdr_wanted = false;
+    bool hdr_failed = false; // (an HDR swapchain could not be made: not tried again until the setting is turned off)
+    float hdr_white = 0, hdr_peak = 0; // (told to the screen: hdr_vk_tell_screen)
 
     VkRenderPass pass = VK_NULL_HANDLE;
     VkCommandPool pool = VK_NULL_HANDLE;
@@ -545,6 +553,62 @@ void swapchain_failed(const char *why, VkResult result) {
 
 // The swapchain for the window's size and the vsync setting: false if there is none now (the window
 // is minimised, or it failed). Made again at the next picture until it is made.
+// The window's HDR as the player menu shows it (port_vk_hdr_state; written by whichever thread presents)
+std::atomic<int> hdr_state{PORT_VK_HDR_NOT_OFFERED};
+std::atomic<float> hdr_screen_peak{0};
+
+// Whether the surface offers HDR10, asked at each swapchain made
+VkSurfaceFormatKHR hdr_format_offered() {
+    uint32_t count = 0;
+    if (!hdr_vk_up() ||
+        vk.vkGetPhysicalDeviceSurfaceFormatsKHR(pr.gpu, pr.surface, &count, nullptr) != VK_SUCCESS) {
+        return {VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+    }
+    std::vector<VkSurfaceFormatKHR> formats(count);
+    if (vk.vkGetPhysicalDeviceSurfaceFormatsKHR(pr.gpu, pr.surface, &count, formats.data()) != VK_SUCCESS) {
+        return {VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+    }
+    return hdr_vk_format(formats.data(), count);
+}
+
+// What the window's screen can show now. headroom: its most light in times normal white's, 1 none (HDR off in the
+// system's settings, or its normal white turned up to the screen's most); 0 not known: X11 says nothing, gamescope's
+// either, where a surface that offers HDR10 is in HDR.
+struct ScreenLight {
+    float headroom = 0, peak_nits = 0;
+};
+ScreenLight screen_light() {
+    static const bool forced = getenv("KF4_HDR_WINDOW") && std::strcmp(getenv("KF4_HDR_WINDOW"), "1") == 0;
+    const char *driver = SDL_GetCurrentVideoDriver();
+    if (forced || (driver != nullptr && std::strcmp(driver, "x11") == 0)) {
+        return {};
+    }
+    const SDL_PropertiesID window = SDL_GetWindowProperties(pr.window);
+    ScreenLight light;
+    light.headroom = std::max(1.0f, SDL_GetFloatProperty(window, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f));
+    // (normal white in units of 80 nits: what the system shows it as, or what it takes a signal's to be)
+    light.peak_nits = light.headroom * 80.0f * SDL_GetFloatProperty(window, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
+    return light;
+}
+
+// (each picture) Whether the window is to be an HDR one, and how bright its picture is
+bool hdr_asked() {
+    const ScreenLight light = screen_light();
+    const bool no_room = light.headroom > 0 && light.headroom <= 1.01f;
+    hdr_screen_peak.store(no_room ? 0 : light.peak_nits, std::memory_order_relaxed);
+    if (!port_options.hdr) {
+        pr.hdr_failed = false;
+    }
+    if (hdr_state.load(std::memory_order_relaxed) != PORT_VK_HDR_NOT_OFFERED) {
+        hdr_state.store(no_room ? PORT_VK_HDR_NO_ROOM : PORT_VK_HDR_READY, std::memory_order_relaxed);
+    }
+    pr.hdr_white = float(port_settings.hdr_white);
+    pr.hdr_peak = port_settings.hdr_peak > 0 ? float(port_settings.hdr_peak)
+                  : light.peak_nits > 0      ? light.peak_nits
+                                             : float(PORT_HDR_PEAK_DEFAULT);
+    return port_options.hdr && !no_room && !pr.hdr_failed;
+}
+
 bool make_swapchain() {
     pr.stale = true;
     if (pr.surface == VK_NULL_HANDLE && !make_surface()) {
@@ -629,11 +693,18 @@ bool make_swapchain() {
 
     // the old one's images may still be in use: everything finished first
     wait_queue();
+    // (an HDR window, where one is wanted and offered: else, or if it cannot be made, an ordinary one)
+    const VkSurfaceFormatKHR offered = hdr_format_offered();
+    hdr_state.store(offered.format == VK_FORMAT_UNDEFINED ? PORT_VK_HDR_NOT_OFFERED : PORT_VK_HDR_READY,
+                    std::memory_order_relaxed);
+    const bool hdr = pr.hdr_wanted && offered.format != VK_FORMAT_UNDEFINED &&
+                     hdr_vk_fit(offered.format, extent.width, extent.height);
+    const VkSurfaceFormatKHR format = hdr ? offered : pr.format;
     VkSwapchainCreateInfoKHR info = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     info.surface = pr.surface;
     info.minImageCount = images;
-    info.imageFormat = pr.format.format;
-    info.imageColorSpace = pr.format.colorSpace;
+    info.imageFormat = format.format;
+    info.imageColorSpace = format.colorSpace;
     info.imageExtent = extent;
     info.imageArrayLayers = 1;
     info.imageUsage = usage;
@@ -652,6 +723,12 @@ bool make_swapchain() {
     }
     if (result != VK_SUCCESS) {
         check(result, "vkCreateSwapchainKHR");
+        if (hdr) {
+            std::fprintf(stderr, "[present] no HDR swapchain could be made: an ordinary one\n");
+            pr.hdr_failed = true;
+            pr.hdr_wanted = false;
+            return make_swapchain();
+        }
         swapchain_failed("vkCreateSwapchainKHR failed", result);
         return false;
     }
@@ -669,11 +746,11 @@ bool make_swapchain() {
         VkImageViewCreateInfo view = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = image;
         view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        view.format = pr.format.format;
+        view.format = format.format;
         view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vk.vkCreateImageView(pr.device, &view, nullptr, &s.view);
         VkFramebufferCreateInfo fb = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-        fb.renderPass = pr.pass;
+        fb.renderPass = hdr ? hdr_vk_window_pass() : pr.pass;
         fb.attachmentCount = 1;
         fb.pAttachments = &s.view;
         fb.width = extent.width;
@@ -686,10 +763,16 @@ bool make_swapchain() {
     }
     pr.vsync_made = pr.vsync_wanted;
     pr.mode_made = pr.mode_wanted;
+    pr.hdr_made = hdr;
     pr.stale = false;
     static const char *const mode_names[] = {"immediate", "mailbox", "FIFO", "relaxed FIFO"};
-    std::fprintf(stderr, "[present] swapchain %ux%u, %u images, %s\n", extent.width, extent.height, count,
-                 mode <= VK_PRESENT_MODE_FIFO_RELAXED_KHR ? mode_names[mode] : "other");
+    std::fprintf(stderr, "[present] swapchain %ux%u, %u images, %s%s\n", extent.width, extent.height, count,
+                 mode <= VK_PRESENT_MODE_FIFO_RELAXED_KHR ? mode_names[mode] : "other", hdr ? ", HDR10" : "");
+    if (hdr) {
+        std::fprintf(stderr, "[present] HDR: normal white %.0f nits, the most %.0f\n", double(pr.hdr_white),
+                     double(pr.hdr_peak));
+        hdr_vk_tell_screen(pr.swapchain, pr.hdr_white, pr.hdr_peak);
+    }
     return true;
 }
 
@@ -1408,6 +1491,8 @@ void close_all() {
         gsr_present_sharpens(0);
         free_sharpen();
         screen_vk_close();
+        hdr_vk_close();
+        hdr_state.store(PORT_VK_HDR_NOT_OFFERED, std::memory_order_relaxed);
         fold_check_print();
         for (Frame &f : pr.frames) {
             free_buffer(&f.check_a, &f.check_a_memory);
@@ -1506,6 +1591,26 @@ void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkIma
     b.image = image;
     b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vk.vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &b);
+}
+
+// (HDR) The picture cut at white, drawn with the presenter's pass into its own image (hdr_vk_ordinary), which is then
+// read by a copy, in the GENERAL layout
+void begin_ordinary(VkCommandBuffer cmd) {
+    image_barrier(cmd, hdr_vk_ordinary().image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+    VkRenderPassBeginInfo pass = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    pass.renderPass = pr.pass;
+    pass.framebuffer = hdr_vk_ordinary().framebuffer;
+    pass.renderArea.extent = pr.extent;
+    vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
+}
+
+void end_ordinary(VkCommandBuffer cmd) {
+    vk.vkCmdEndRenderPass(cmd);
+    image_barrier(cmd, hdr_vk_ordinary().image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
+                  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 }
 
 // ImGui's textures (the font atlas) are made with a submit of ImGui's own and a wait for the queue:
@@ -1644,7 +1749,14 @@ extern "C" int port_vk_open(void *sdl_window) {
     }
     pr.vsync_wanted = port_settings.vsync;
     pr.mode_wanted = wanted_mode(); // (the first swapchain the one wanted, not made twice)
-    if (!make_render_pass() || !make_frames() || !make_swapchain()) {
+    bool made = make_render_pass() && make_frames();
+    if (made) {
+        HdrVkSetup hdr_setup = {pr.get_instance_proc_addr, pr.instance, pr.gpu, pr.device, pr.pass, pr.format.format, FRAMES};
+        hdr_vk_open(hdr_setup); // (logged: without it no HDR)
+        pr.hdr_wanted = hdr_asked();
+        made = make_swapchain();
+    }
+    if (!made) {
         std::fprintf(stderr, "[present] the swapchain could not be made\n");
         close_all();
         return 0;
@@ -1761,11 +1873,15 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         return 1;
     }
     pr.mode_wanted = wanted_mode();
-    if (pr.stale || pr.vsync_made != pr.vsync_wanted || pr.mode_made != pr.mode_wanted ||
+    const float white_told = pr.hdr_white, peak_told = pr.hdr_peak;
+    const bool hdr_before = std::exchange(pr.hdr_wanted, hdr_asked());
+    if (pr.stale || hdr_before != pr.hdr_wanted || pr.vsync_made != pr.vsync_wanted || pr.mode_made != pr.mode_wanted ||
         pr.made_for_w != drawable_w || pr.made_for_h != drawable_h) {
         if (!make_swapchain()) {
             return 1;
         }
+    } else if (pr.hdr_made && (white_told != pr.hdr_white || peak_told != pr.hdr_peak)) {
+        hdr_vk_tell_screen(pr.swapchain, pr.hdr_white, pr.hdr_peak);
     }
 
     Frame &f = pr.frames[pr.frame];
@@ -1841,6 +1957,9 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     port_video_fit(int(pr.extent.width), int(pr.extent.height), &x, &y, &w, &h);
     // (a screen shader draws from the picture at its own size: the PC renderer need not scale it)
     const int screen_shader = screen_vk_up() ? port_video_screen_shader() : PORT_SCREEN_OFF;
+    // (HDR pictures for an HDR window alone; not for a screen shader, whose maths is a CRT's, of light up to white: its
+    // picture is shown at normal white)
+    gsr_set_hdr(pr.hdr_made && screen_shader == PORT_SCREEN_OFF);
     {
         int scaling = port_video_scaling();
         float sharpen = port_video_sharpen();
@@ -2000,18 +2119,59 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
                                 0, nullptr, 0, nullptr);
         screen_here = screen_vk_prepare(cmd, pr.frame, screen); // (false, logged once: copied instead)
     }
+    // HDR: all but the renderer's HDR picture is drawn into the overlay, as into an ordinary window's image, and the last
+    // pass puts the picture under it (present_vk_hdr.hpp). cut_here: an HDR picture in an ordinary window, the one or two
+    // the renderer had made when the window stopped being HDR: drawn cut at white
+    const bool hdr_picture = pictured && scanout.hdr && (source == VkImage(scanout.scaled) || source == VkImage(scanout.image));
+    const bool hdr_under = hdr_picture && pr.hdr_made, cut_here = hdr_picture && !pr.hdr_made;
+    HdrVkDraw under;
+    if (hdr_picture) {
+        under.picture = VkImageView(scaled ? scanout.scaled_view : scanout.image_view);
+        under.x = x;
+        under.y = y;
+        under.w = w;
+        under.h = h;
+        under.filter = !scaled && port_video_scaling() != PORT_SCALING_SHARP ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    }
+    under.white_nits = pr.hdr_white;
+    under.peak_nits = pr.hdr_peak;
+    if (pr.hdr_made || cut_here) {
+        hdr_vk_point(pr.frame, under);
+    }
+    const HdrVkImage canvas = pr.hdr_made ? hdr_vk_overlay() : HdrVkImage{target.image, target.framebuffer};
     const bool inside = x >= 0 && y >= 0 && x + w <= int(pr.extent.width) && y + h <= int(pr.extent.height);
     bool pass_open = false;
     auto begin_pass = [&] {
         VkRenderPassBeginInfo pass = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         pass.renderPass = pr.pass;
-        pass.framebuffer = target.framebuffer;
+        pass.framebuffer = canvas.framebuffer;
         pass.renderArea.extent = pr.extent;
         vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
         pass_open = true;
     };
-    if (screen_here || sharpen_here) {
-        image_barrier(cmd, target.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    if (hdr_under) {
+        // (the picture read by the last pass and, first, as the flash recorder keeps it: cut at white)
+        VkMemoryBarrier read = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        read.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        read.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vk.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &read,
+                                0, nullptr, 0, nullptr);
+        if (fresh && inside && port_options.flash_seconds > 0) {
+            begin_ordinary(cmd);
+            hdr_vk_draw_ordinary(cmd, pr.frame, under, pr.extent.width, pr.extent.height);
+            end_ordinary(cmd);
+            flash_take(cmd, f, hdr_vk_ordinary().image, x, y, uint32_t(w), uint32_t(h), w, h);
+        }
+        own_timer_mark(cmd, f, 1);
+        image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        begin_pass();
+        const VkClearAttachment clear = {VK_IMAGE_ASPECT_COLOR_BIT, 0, {}}; // (see-through)
+        const VkClearRect all = {{{0, 0}, pr.extent}, 0, 1};
+        vk.vkCmdClearAttachments(cmd, 1, &clear, 1, &all);
+    } else if (screen_here || sharpen_here || cut_here) {
+        image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                       VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
         // (the PC renderer's picture written before, read by the fragment shader)
@@ -2021,29 +2181,31 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         vk.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &read,
                                 0, nullptr, 0, nullptr);
         begin_pass();
-        if (screen_here) {
+        if (cut_here) {
+            hdr_vk_draw_ordinary(cmd, pr.frame, under, pr.extent.width, pr.extent.height);
+        } else if (screen_here) {
             screen_vk_draw(cmd, pr.frame, screen, pr.extent.width, pr.extent.height);
         } else {
             draw_sharpened(cmd, pr.frame, VkImageView(scanout.scaled_view), x, y, w, h, scanout.sharpen);
         }
         const bool readable = inside && pr.can_read;
-        const bool check = !screen_here && readable && fold_check_now(f, scanout, w, h);
+        const bool check = sharpen_here && readable && fold_check_now(f, scanout, w, h);
         if ((fresh && readable) || check) {
             // (the flash recorder's ring: the picture as it is shown, sharpened, from the swapchain's image)
             vk.vkCmdEndRenderPass(cmd);
             pass_open = false;
-            image_barrier(cmd, target.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
+            image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
                           VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
             if (fresh) {
-                flash_take(cmd, f, target.image, x, y, uint32_t(w), uint32_t(h), w, h);
+                flash_take(cmd, f, canvas.image, x, y, uint32_t(w), uint32_t(h), w, h);
             }
             if (check) {
                 VkBufferImageCopy copy = {};
                 copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
                 copy.imageOffset = {x, y, 0};
                 copy.imageExtent = {uint32_t(w), uint32_t(h), 1};
-                vk.vkCmdCopyImageToBuffer(cmd, target.image, VK_IMAGE_LAYOUT_GENERAL, f.check_a, 1, &copy);
+                vk.vkCmdCopyImageToBuffer(cmd, canvas.image, VK_IMAGE_LAYOUT_GENERAL, f.check_a, 1, &copy);
                 copy.imageOffset = {0, 0, 0};
                 vk.vkCmdCopyImageToBuffer(cmd, VkImage(scanout.check), VK_IMAGE_LAYOUT_GENERAL, f.check_b, 1, &copy);
                 VkMemoryBarrier host = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -2053,7 +2215,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
                                         nullptr, 0, nullptr);
                 f.check_pending = true;
             }
-            image_barrier(cmd, target.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                           VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                           VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
@@ -2062,16 +2224,16 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         }
         own_timer_mark(cmd, f, 1);
     } else {
-        image_barrier(cmd, target.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         if (!pictured) {
             VkClearColorValue black = {};
             black.float32[3] = 1.0f;
             VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-            vk.vkCmdClearColorImage(cmd, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+            vk.vkCmdClearColorImage(cmd, canvas.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
         }
         if (pictured) {
-            image_barrier(cmd, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                           VK_ACCESS_TRANSFER_WRITE_BIT);
             VkImageBlit blit = {};
@@ -2080,14 +2242,14 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
             blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
             blit.dstOffsets[0] = {x, y, 0};
             blit.dstOffsets[1] = {x + w, y + h, 1};
-            vk.vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_GENERAL, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+            vk.vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_GENERAL, canvas.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                               &blit, !scaled && port_video_scaling() != PORT_SCALING_SHARP ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
         }
         if (fresh && source != VK_NULL_HANDLE) {
             flash_take(cmd, f, source, 0, 0, source_w, source_h, w, h); // (the flash recorder's ring)
         }
         own_timer_mark(cmd, f, 1);
-        image_barrier(cmd, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                       VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
@@ -2131,8 +2293,32 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     if (pass_open) {
         vk.vkCmdEndRenderPass(cmd);
     }
+    if (pr.hdr_made) {
+        image_barrier(cmd, canvas.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        image_barrier(cmd, target.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        hdr_vk_draw_window(cmd, pr.frame, under, target.framebuffer);
+    }
     own_timer_mark(cmd, f, 2);
-    if (shot) {
+    if (shot && pr.hdr_made) {
+        // (the window as an ordinary one shows it)
+        begin_ordinary(cmd);
+        hdr_vk_draw_ordinary_window(cmd, pr.frame, under, pr.extent.width, pr.extent.height);
+        end_ordinary(cmd);
+        VkBufferImageCopy copy = {};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {pr.extent.width, pr.extent.height, 1};
+        vk.vkCmdCopyImageToBuffer(cmd, hdr_vk_ordinary().image, VK_IMAGE_LAYOUT_GENERAL, pr.readback, 1, &copy);
+        VkMemoryBarrier host = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vk.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, nullptr, 0,
+                                nullptr);
+    }
+    if (shot && !pr.hdr_made) {
         image_barrier(cmd, target.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
@@ -2240,6 +2426,11 @@ extern "C" int port_vk_flash_write_newest(const char *folder, char *why, size_t 
     return 1;
 }
 
+extern "C" int port_vk_hdr_state(float *peak_nits) {
+    *peak_nits = hdr_screen_peak.load(std::memory_order_relaxed);
+    return hdr_state.load(std::memory_order_relaxed);
+}
+
 extern "C" void port_vk_describe(char *out, size_t size) {
     if (!pr.up || pr.gpu == VK_NULL_HANDLE) {
         std::snprintf(out, size, "(the Vulkan presenter is not up)\n");
@@ -2260,11 +2451,11 @@ extern "C" void port_vk_describe(char *out, size_t size) {
                   "GPU: %s (%s; vendor 0x%04x, device 0x%04x)\n"
                   "GPU driver version: 0x%08x; Vulkan %u.%u.%u\n"
                   "GPU memory (device-local heaps): %.0f MB\n"
-                  "Presenting: %u x %u\n",
+                  "Presenting: %u x %u%s\n",
                   props.deviceName, props.deviceType < 5 ? kinds[props.deviceType] : "?", props.vendorID,
                   props.deviceID, props.driverVersion, VK_API_VERSION_MAJOR(props.apiVersion),
                   VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion), local_mb,
-                  pr.extent.width, pr.extent.height);
+                  pr.extent.width, pr.extent.height, pr.hdr_made ? ", HDR10" : "");
 }
 
 extern "C" int port_vk_flash_info(int *pictures, int *width, int *height, double *megabytes) {

@@ -3430,6 +3430,7 @@ private:
         if (!instance_ext.empty()) {
             if (make_instance(instance_ext.data(), uint32_t(instance_ext.size()), context_flags)) {
                 VkSurfaceKHR window = window_surface(make_surface);
+                hdr_metadata_extension(device_ext);
                 bool made = context_->init_device(VK_NULL_HANDLE, window, device_ext.data(), uint32_t(device_ext.size()),
                                                   context_flags);
                 if (window != VK_NULL_HANDLE) {
@@ -3493,6 +3494,33 @@ private:
         return reinterpret_cast<VkSurfaceKHR>(surface);
     }
 
+    // VK_EXT_hdr_metadata (an HDR window's most light told to the screen) where every GPU there has it: a device asked for
+    // an extension it lacks is not made, and which GPU it will be is Granite's choice
+    void hdr_metadata_extension(std::vector<const char *> &device_ext) {
+        uint32_t gpus = 0;
+        if (vkEnumeratePhysicalDevices(context_->get_instance(), &gpus, nullptr) != VK_SUCCESS || gpus == 0) {
+            return;
+        }
+        std::vector<VkPhysicalDevice> list(gpus);
+        if (vkEnumeratePhysicalDevices(context_->get_instance(), &gpus, list.data()) != VK_SUCCESS) {
+            return;
+        }
+        for (VkPhysicalDevice gpu : list) {
+            uint32_t count = 0;
+            if (vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr) != VK_SUCCESS) {
+                return;
+            }
+            std::vector<VkExtensionProperties> have(count);
+            if (vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, have.data()) != VK_SUCCESS ||
+                std::none_of(have.begin(), have.end(), [](const VkExtensionProperties &e) {
+                    return strcmp(e.extensionName, VK_EXT_HDR_METADATA_EXTENSION_NAME) == 0;
+                })) {
+                return;
+            }
+        }
+        device_ext.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
+    }
+
     // The surface extensions the Vulkan loader has (VK_KHR_surface and each platform's: SDL picks one;
     // VK_EXT_headless_surface for SDL's offscreen driver), and the swapchain's
     static void present_extensions(std::vector<const char *> &instance_ext, std::vector<const char *> &device_ext) {
@@ -3527,6 +3555,9 @@ private:
             return;
         }
         instance_ext.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+        if (has(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) {
+            instance_ext.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME); // (an HDR window: port/hdr.h)
+        }
         device_ext.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     }
 

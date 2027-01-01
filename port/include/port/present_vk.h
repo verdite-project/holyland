@@ -46,6 +46,16 @@ int port_vk_flash_write(const char *folder, char *why, size_t size);
 int port_vk_flash_write_newest(const char *folder, char *why, size_t size);
 /* The presenter's GPU, its driver, memory and picture size, a fact a line ("GPU: ...\n"). Any thread. */
 void port_vk_describe(char *out, size_t size);
+
+/* (any thread) HDR (port/hdr.h) in this window: whether it can be had, as last asked of the system; *peak_nits: the
+   screen's most light, 0 not known */
+enum {
+    PORT_VK_HDR_NOT_OFFERED, /* no: not by this GPU, system or screen (X11 never does) */
+    PORT_VK_HDR_NO_ROOM,     /* offered, but the screen shows nothing above normal white now: HDR off in the system's display
+                                settings, or its normal (SDR) white turned up to the screen's most */
+    PORT_VK_HDR_READY        /* yes: the window is HDR while port_options.hdr is on */
+};
+int port_vk_hdr_state(float *peak_nits);
 /* What the ring holds now: pictures, their size, and the GPU memory it takes (MB); 1 while writing */
 int port_vk_flash_info(int *pictures, int *width, int *height, double *megabytes);
 #endif
