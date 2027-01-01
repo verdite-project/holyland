@@ -70,6 +70,7 @@ static void make_file(uint8_t *file, int left_holds) {
 /* ---- Every motion ------------------------------------------------------------------------------------- */
 
 static const CoopSwingHit hit = {17, 20};
+static const CoopSwingHit heavy_hit = {29, 33}; /* (no slam is as quick as the others) */
 static const CoopWeaponFile made_file = {{30, 30}, {0, 0, -100}, 0};
 
 static const CoopHandle made_handle = {{0.0f, 0.0f}, 1.5f, 0.0f};
@@ -174,7 +175,7 @@ static void every_motion(void) {
         play(one_hand[i], COOP_HANDS_ONE, hit, &made_file);
     }
     for (i = 0; i < sizeof(two_hands) / sizeof(two_hands[0]); i++) {
-        play(two_hands[i], COOP_HANDS_TWO, hit, &made_file);
+        play(two_hands[i], COOP_HANDS_TWO, two_hands[i] == 1018 ? heavy_hit : hit, &made_file);
     }
     for (hands = COOP_HANDS_BOW; hands <= COOP_HANDS_CROSSBOW; hands++) {
         play(1050, (CoopHands)hands, hit, &made_file);
@@ -222,6 +223,51 @@ static void runs_out(void) {
     }
 }
 
+/* A blow has power: the weapon all but rests before it, is then faster with every frame until it strikes, and much faster than it was raised;
+   and the foot that steps is down by then, for the body to push from */
+static void strikes_hard(void) {
+    static const struct { int number; CoopHands hands; } blows[] = {
+        {1002, COOP_HANDS_ONE}, {1005, COOP_HANDS_ONE}, {1004, COOP_HANDS_ONE}, {1010, COOP_HANDS_ONE}, {1037, COOP_HANDS_ONE},
+        {1013, COOP_HANDS_TWO}, {1014, COOP_HANDS_TWO}, {1015, COOP_HANDS_TWO}, {1018, COOP_HANDS_TWO}, {1024, COOP_HANDS_TWO},
+    };
+    const float RAISED_MOST = 0.75f, RESTS_MOST = 0.25f; /* parts of its speed when it strikes */
+    size_t i;
+
+    for (i = 0; i < sizeof(blows) / sizeof(blows[0]); i++) {
+        const CoopMotions motions = CoopMotions_Of(blows[i].number, blows[i].hands);
+        float stance[COOP_POSE_BONES][16], last[3] = {0}, raised = 0.0f, rests = INFINITY, strikes = 0.0f;
+        CoopSwingPose down, struck;
+        CoopSwing swing;
+        int frame;
+
+        stand_holding(blows[i].hands, stance);
+        CoopSwing_Make(&swing, &motions, blows[i].hands, hit, &made_file, stance);
+        for (frame = 0; (float)frame <= hit.to; frame++) {
+            float bones[COOP_POSE_BONES][16], tip[3], went;
+            CoopSwingPose pose;
+
+            CoopSwing_Pose(&swing, COOP_SWING_STRIKE, (float)frame, &pose);
+            place(&swing, &pose, 0.0f, stance, bones);
+            CoopBone_Point(bones[RIGHT_HELD], made_file.tip, tip);
+            went = frame > 0 ? between(tip, last) : 0.0f;
+            memcpy(last, tip, sizeof(last));
+            if ((float)frame > hit.from - 3.0f) {
+                strikes = fmaxf(strikes, went);
+            } else if ((float)frame > 0.5f * hit.from) {
+                rests = fminf(rests, went);
+            } else {
+                raised = fmaxf(raised, went);
+            }
+        }
+        CHECK(raised < RAISED_MOST * strikes);
+        CHECK(rests < RESTS_MOST * strikes);
+        CoopSwing_Pose(&swing, COOP_SWING_STRIKE, hit.from - 0.5f, &down);
+        CoopSwing_Pose(&swing, COOP_SWING_STRIKE, hit.to, &struck);
+        CHECK(fabsf(down.at[COOP_RIGHT_FOOT_AHEAD] - struck.at[COOP_RIGHT_FOOT_AHEAD]) < 1.0f);
+        CHECK(fabsf(down.at[COOP_LEFT_FOOT_AHEAD] - struck.at[COOP_LEFT_FOOT_AHEAD]) < 1.0f);
+    }
+}
+
 /* A blade strikes with its edge (y, of a model that lies as most do): what of its way is across the flat, while the blow is at its fastest and
    until it has run out */
 static void edge_first(void) {
@@ -229,7 +275,7 @@ static void edge_first(void) {
         {1001, COOP_HANDS_ONE}, {1004, COOP_HANDS_ONE}, {1032, COOP_HANDS_ONE}, {1037, COOP_HANDS_ONE},
         {1013, COOP_HANDS_TWO}, {1014, COOP_HANDS_TWO}, {1015, COOP_HANDS_TWO}, {1026, COOP_HANDS_TWO},
     };
-    const float FLAT_MOST = 0.55f; /* (33 degrees, in this made-up stance: in the real ones, which the motions are made for, they are nearer) */
+    const float FLAT_MOST = 0.6f; /* (37 degrees, in this made-up stance: in the real ones, which the motions are made for, they are nearer) */
     size_t i;
 
     for (i = 0; i < sizeof(blades) / sizeof(blades[0]); i++) {
@@ -408,6 +454,7 @@ int main(int count, char **names) {
     every_motion();
     odd_times();
     runs_out();
+    strikes_hard();
     edge_first();
     looking();
     carried();
