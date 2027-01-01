@@ -44,7 +44,11 @@ static Table defaults(void) {
                 [ACTION_START] = {KEY(RETURN), 0, PAD(START)},
                 [ACTION_SELECT] = {0, 0, PAD(BACK)},
                 [ACTION_RUN] = {KEY(LSHIFT)},
-                [ACTION_MAP] = {KEY(M)}}};
+                [ACTION_MAP] = {KEY(M)},
+                [ACTION_WEAPON_SWAP] = {KEY(1), KEY(R), PAD(DPAD_RIGHT)},
+                [ACTION_SPELL_SWAP] = {KEY(2), KEY(T), PAD(DPAD_LEFT)},
+                [ACTION_HOTKEY_NEXT] = {KEY(3), KEY(G), PAD(DPAD_DOWN)},
+                [ACTION_HOTKEY_PREVIOUS] = {KEY(4), 0, PAD(DPAD_UP)}}};
 
     return t;
 }
@@ -129,8 +133,6 @@ static void test_default_preset(void) {
     Table usual = defaults(), t = with_preset(CONTROLLER_PRESET_DEFAULT);
 
     check("the default preset is the default table", memcmp(&usual, &t, sizeof(t)) == 0);
-    check("with the default trigger press",
-          controller_preset_trigger_press(CONTROLLER_PRESET_DEFAULT) == PORT_TRIGGER_PRESS_DEFAULT);
 }
 
 static void test_gamecube(void) {
@@ -142,21 +144,24 @@ static void test_gamecube(void) {
         {"B attacks and goes back", PAD(WEST), ACTION_SQUARE, ACTION_CIRCLE},
         {"X opens the menu and closes it", PAD(EAST), ACTION_CIRCLE, ACTION_CIRCLE},
         {"Y uses the shortcut and is Square in menus", PAD(NORTH), ACTION_SELECT, ACTION_SQUARE},
-        {"Z is Triangle in both", PAD(RIGHT_SHOULDER), ACTION_TRIANGLE, ACTION_TRIANGLE},
+        {"Z opens the map and is Triangle in menus", PAD(RIGHT_SHOULDER), ACTION_MAP, ACTION_TRIANGLE},
         {"L runs and turns the page back", TRIGGER(LEFT), ACTION_RUN, ACTION_L1},
         {"L's click keeps running", PAD(MISC3), ACTION_TOGGLE_RUN, ACTION_TOGGLE_RUN},
-        {"R attacks and turns the page", TRIGGER(RIGHT), ACTION_SQUARE, ACTION_R1},
+        {"R casts and turns the page", TRIGGER(RIGHT), ACTION_TRIANGLE, ACTION_R1},
+        {"R's click does nothing more than the pull", PAD(MISC4), -1, -1},
         {"Start pauses", PAD(START), ACTION_START, ACTION_START},
     };
     Table usual = defaults(), t = with_preset(CONTROLLER_PRESET_GAMECUBE);
-    int keys_kept = 1;
+    int keys_kept = 1, hands_kept = 1;
 
     for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
         check(lines[i].what, presses(&t, BUTTONS_IN_PLAY, lines[i].binding) == lines[i].in_play &&
                                  presses(&t, BUTTONS_IN_MENUS, lines[i].binding) == lines[i].in_menus);
     }
-    check("d-pad up is the map's and the cursor's", t.of[ACTION_MAP][BINDING_PAD_SLOT] == PAD(DPAD_UP) &&
-                                                        t.of[ACTION_UP][BINDING_PAD_SLOT] == PAD(DPAD_UP));
+    for (int action = ACTION_WEAPON_SWAP; action <= ACTION_HOTKEY_PREVIOUS; action++) {
+        hands_kept = hands_kept && memcmp(usual.of[action], t.of[action], sizeof(t.of[action])) == 0;
+    }
+    check("the d-pad stays the hands'", hands_kept && t.of[ACTION_HOTKEY_PREVIOUS][BINDING_PAD_SLOT] == PAD(DPAD_UP));
     for (int action = 0; action < ACTION_COUNT; action++) {
         keys_kept = keys_kept && memcmp(usual.of[action], t.of[action], sizeof(int) * BINDING_PAD_SLOT) == 0;
     }
@@ -169,9 +174,6 @@ static void test_gamecube(void) {
               menu_buttons_row(t.of, PAD(EAST)) == ACTION_MENU_BACK);
     check("Z does nothing in the PC's menus' own: Start + Z closes them",
           menu_buttons_row(t.of, PAD(RIGHT_SHOULDER)) == ACTION_MENU_TRIANGLE);
-    check("its trigger press is one the setting can hold",
-          controller_preset_trigger_press(CONTROLLER_PRESET_GAMECUBE) >= PORT_TRIGGER_PRESS_MIN &&
-              controller_preset_trigger_press(CONTROLLER_PRESET_GAMECUBE) <= PORT_TRIGGER_PRESS_MAX);
 }
 
 #define BIT(name) (1u << SDL_GAMEPAD_BUTTON_##name)

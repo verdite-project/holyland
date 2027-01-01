@@ -21,7 +21,7 @@
    --record-input FILE writes what the pad and keyboard send as such a script, a line per run of vblanks
    with the same buttons and sticks, so a played session can be replayed with --input. The PC's own
    controls stay on while recording (mouse look, the Run key, twin-stick), and what they hand the game is written too, so that the replay gives the game the same:
-       <vblank> <buttons> rx=.. ry=.. lx=.. ly=.. ts=<0|1> run=<0|1> <vblanks>
+       <vblank> <buttons> rx=.. ry=.. lx=.. ly=.. ts=<0|1> run=<0|1> [pull=<percent>] <vblanks>
    ts= is whether twin-stick shaped the sticks (port_twin_stick_on), run= whether the player ran (the
    Run key or a controller's action button held; left out in scripts from before, where the action button runs), and
        <vblank> look <yaw> <pitch>       the mouse's turn one port_mouse_look call gave (C99 hex floats)
@@ -47,6 +47,7 @@
 #include "port/host.h"
 #include "port/overlay.h"
 #include "port/platform.h"
+#include "port/run_pull.h"
 #include "port/quicksave.h"
 #include "port/savestate.h"
 #include "port/hands.h"
@@ -89,6 +90,7 @@ typedef struct {
     int axis[4]; /* rx, ry, lx, ly: -1 where the line does not set it */
     int twin;    /* ts=: twin-stick on (1) or off (0); -1 not set (a pad script's own rule) */
     int run;     /* run=: running (1) or not (0); -1 not set (the action button runs) */
+    int pull;    /* pull=: how much of the run, in percent (port/include/port/run_pull.h); -1 not set (all of it) */
 } PadInput;
 
 typedef struct {
@@ -148,6 +150,9 @@ static void record_flush(void) {
     }
     if (record_run.run >= 0) {
         fprintf(record_file, " run=%d", record_run.run);
+    }
+    if (record_run.pull >= 0) {
+        fprintf(record_file, " pull=%d", record_run.pull);
     }
     fprintf(record_file, " %llu\n", (unsigned long long)record_count);
     fflush(record_file); /* (a crash keeps what was played) */
@@ -310,7 +315,7 @@ static void load_script(const char *path) {
         memset(&line, 0, sizeof(line));
         line.count = 6;
         line.input.axis[0] = line.input.axis[1] = line.input.axis[2] = line.input.axis[3] = -1;
-        line.input.twin = line.input.run = -1;
+        line.input.twin = line.input.run = line.input.pull = -1;
         for (word = strtok(text, " \t\r\n"); word != NULL; word = strtok(NULL, " \t\r\n")) {
             static const char *const axis_names[4] = {"rx=", "ry=", "lx=", "ly="};
             int axis;
@@ -332,6 +337,13 @@ static void load_script(const char *path) {
             }
             if (strncmp(word, "run=", 4) == 0) {
                 line.input.run = (int)strtol(word + 4, NULL, 0) != 0;
+                words++;
+                continue;
+            }
+            if (strncmp(word, "pull=", 5) == 0) {
+                const long percent = strtol(word + 5, NULL, 0);
+
+                line.input.pull = percent < 0 ? 0 : percent > RUN_PULL_FULL ? RUN_PULL_FULL : (int)percent;
                 words++;
                 continue;
             }
@@ -376,7 +388,7 @@ static PadInput script_input(uint64_t vblank) {
 
     memset(&input, 0, sizeof(input));
     input.axis[0] = input.axis[1] = input.axis[2] = input.axis[3] = 0x80;
-    input.twin = input.run = -1;
+    input.twin = input.run = input.pull = -1;
     for (i = 0; i < script_lines; i++) {
         const ScriptLine *line = &script[i];
         int axis;
@@ -396,6 +408,9 @@ static PadInput script_input(uint64_t vblank) {
         if (line->input.run >= 0) {
             input.run = line->input.run;
         }
+        if (line->input.pull >= 0) {
+            input.pull = line->input.pull;
+        }
     }
     return input;
 }
@@ -403,6 +418,10 @@ static PadInput script_input(uint64_t vblank) {
 /* ---- What a recording hands the PC's controls (port/include/port/controls.h) ------------------- */
 int port_pad_script_run(void) {
     return port_options.input ? script_input(port_vblank_count()).run : -1;
+}
+
+int port_pad_script_pull(void) {
+    return port_options.input ? script_input(port_vblank_count()).pull : -1;
 }
 
 int port_pad_replay_look(float *yaw, float *pitch) {
@@ -481,7 +500,7 @@ static void sdl_read(void) {
 
     memset(&live, 0, sizeof(live));
     live.axis[0] = live.axis[1] = live.axis[2] = live.axis[3] = 0x80;
-    live.twin = live.run = -1;
+    live.twin = live.run = live.pull = -1;
     /* the buttons, and the sticks' keys; nothing while a layer over the game (a menu, the full map) has the input */
     port_controls_read(&live.buttons, live.axis, controller);
     if (controller == NULL || port_overlay_holds_input()) {
@@ -543,13 +562,16 @@ static void record_poll(void) {
 
         recorded.twin = port_twin_stick_on();
         recorded.run = port_controls_run_state();
+        if (recorded.run == 1 && port_controls_run_percent() < RUN_PULL_FULL) {
+            recorded.pull = port_controls_run_percent();
+        }
         record_vblank(&recorded, port_vblank_count());
     }
 }
 
 void port_pad_init(void) {
     live.axis[0] = live.axis[1] = live.axis[2] = live.axis[3] = 0x80;
-    live.twin = live.run = -1;
+    live.twin = live.run = live.pull = -1;
     if (port_options.record_input != NULL) {
         if (port_options.input != NULL) {
             PORT_FATAL("--record-input records the live pad: it cannot be used with --input");

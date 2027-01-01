@@ -54,6 +54,7 @@
 #include "port/overlay.h"
 #include "port/player_ui.h"
 #include "port/platform.h"
+#include "port/run_pull.h"
 #include "port/present_vk.h"
 #include "port/savestate.h"
 #include "port/quicksave.h"
@@ -103,6 +104,7 @@ static struct {
     uint32_t tap_until[16];      /* a short press is held this long, so the game's frame sees it */
     uint32_t wheel_until[2];
     int run;                     /* Run held or toggled */
+    int run_percent;             /* how much of the run it asks for (port/include/port/run_pull.h) */
     WalkToggles toggles;
     StartPress start;            /* the controller's Start */
     unsigned int pad_buttons;    /* libpad's buttons held on the controller, at the last read */
@@ -370,7 +372,7 @@ void port_controls_apply_preset(int preset) {
             memcpy(&bindings[action][BINDING_PAD_SLOT], slots.slot, sizeof(slots.slot));
         }
     }
-    port_controls_set_trigger_press(controller_preset_trigger_press((ControllerPreset)preset));
+    port_controls_set_trigger_press(PORT_TRIGGER_PRESS_DEFAULT);
     port_gs_glyph_keys_changed();
 }
 
@@ -690,6 +692,23 @@ int port_controls_run_state(void) {
     return pc.run || (pc.pad_buttons & pc.action_bit) != 0;
 }
 
+int port_controls_run_percent(void) {
+    if (port_options.input != NULL) {
+        const int pull = port_pad_script_pull();
+
+        return pull < 0 ? RUN_PULL_FULL : pull;
+    }
+    return !pc.run || (pc.pad_buttons & pc.action_bit) != 0 ? RUN_PULL_FULL : pc.run_percent;
+}
+
+float port_controls_run_speed(float full) {
+    return run_pull_speed(port_controls_run_percent(), full);
+}
+
+int port_controls_run_drain(int full) {
+    return run_pull_drain(port_controls_run_percent(), full);
+}
+
 /* Running is Run's or the controller's action button's; under a pad script, what its recording says (run=) */
 unsigned int port_controls_run_held(unsigned int held, unsigned int action_bit) {
     int run;
@@ -717,6 +736,8 @@ PortPadButton port_controls_pad_button(int action) {
         {PAD(RIGHT_SHOULDER), PORT_PAD_RIGHT_SHOULDER},
         {TRIGGER(LEFT), PORT_PAD_LEFT_TRIGGER},
         {TRIGGER(RIGHT), PORT_PAD_RIGHT_TRIGGER},
+        {PAD(MISC3), PORT_PAD_LEFT_TRIGGER}, /* (a GameCube's trigger clicks) */
+        {PAD(MISC4), PORT_PAD_RIGHT_TRIGGER},
     };
     int binding = BINDING_NONE;
     int slot;
@@ -1375,6 +1396,15 @@ static int binding_down(int binding, const bool *keys, unsigned int mouse, SDL_G
     }
 }
 
+/* How much of the run `binding`, one of Run's, asks for: a trigger by its pull, anything else all or nothing */
+static int run_binding_percent(int binding, const bool *keys, unsigned int mouse, SDL_Gamepad *controller) {
+    if (BINDING_KIND(binding) == BINDING_TRIGGER) {
+        return controller != NULL ? run_pull_percent(SDL_GetGamepadAxis(controller, (SDL_GamepadAxis)BINDING_CODE(binding)))
+                                  : 0;
+    }
+    return binding_down(binding, keys, mouse, controller) ? RUN_PULL_FULL : 0;
+}
+
 /* Whether a controller layout presses `action` in play: one of the buttons it gives the action is down (0 for an
    action it leaves to the player's binding) */
 static int layout_held(ControllerLayout play_layout, int action, SDL_Gamepad *controller) {
@@ -1619,7 +1649,8 @@ static HeldActions held_actions(const InputsDown *down, ButtonsUse use) {
             if (shared_with_map(action, binding) && (action == ACTION_MAP) != (use == BUTTONS_IN_PLAY)) {
                 continue;
             }
-            if (binding_down(binding, down->keys, down->mouse, down->controller)) {
+            if (action == ACTION_RUN ? run_binding_percent(binding, down->keys, down->mouse, down->controller) > 0
+                                     : binding_down(binding, down->keys, down->mouse, down->controller)) {
                 if (BINDING_KIND(binding) >= BINDING_PAD) {
                     held.pad |= (uint64_t)1 << pressed;
                 } else {
@@ -1629,6 +1660,18 @@ static HeldActions held_actions(const InputsDown *down, ButtonsUse use) {
         }
     }
     return held;
+}
+
+/* How much of the run is asked for, Run being held: the most of its bindings */
+static int run_held_percent(const InputsDown *down) {
+    int most = 0;
+
+    for (int slot = 0; slot < BINDING_SLOTS; slot++) {
+        const int percent = run_binding_percent(bindings[ACTION_RUN][slot], down->keys, down->mouse, down->controller);
+
+        most = percent > most ? percent : most;
+    }
+    return most;
 }
 
 /* The actions a button already down has come to press because play stopped or went on, until now something else's: they
@@ -1643,6 +1686,33 @@ static uint64_t changed_meaning(const InputsDown *down, ButtonsUse use, HeldActi
     before = held_actions(down, pc.previous_use);
     pc.previous_use = use;
     return (now.keys | now.pad) & ~(before.keys | before.pad);
+}
+
+/* The actions of a button that opens the player menu together with Start, both being down: they wait until it is let go.
+   Start alone closes that menu, so the other button would come to the game behind it (a GameCube's Z: the map). */
+static uint64_t start_pair_actions(SDL_Gamepad *controller) {
+    uint32_t has = 0, down = 0;
+    uint64_t actions_of_pair = 0;
+
+    if (controller == NULL || !SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_START)) {
+        return 0;
+    }
+    for (int button = 0; button < SDL_GAMEPAD_BUTTON_COUNT && button < 32; button++) {
+        has |= (uint32_t)SDL_GamepadHasButton(controller, (SDL_GamepadButton)button) << button;
+        down |= (uint32_t)SDL_GetGamepadButton(controller, (SDL_GamepadButton)button) << button;
+    }
+    for (int button = 0; button < SDL_GAMEPAD_BUTTON_COUNT && button < 32; button++) {
+        if (button == SDL_GAMEPAD_BUTTON_START || !(down >> button & 1u) ||
+            !menu_buttons_open_menu(has, 1u << SDL_GAMEPAD_BUTTON_START, button)) {
+            continue;
+        }
+        for (int action = 0; action < ACTION_HELD_COUNT; action++) {
+            if (on_controller_slots(action, port_controls_on_controller(BINDING_PAD | button))) {
+                actions_of_pair |= (uint64_t)1 << action;
+            }
+        }
+    }
+    return actions_of_pair;
 }
 
 /* The player walks back, by any means: the key, a button the game walks back with (the d-pad's down), or the
@@ -1783,6 +1853,9 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         pc.swallowed_actions = held;
         pc.unblocked = 0;
     }
+    if (use == BUTTONS_IN_PLAY) {
+        pc.swallowed_actions |= start_pair_actions(controller);
+    }
     pc.swallowed_actions &= held;
     held_keys &= ~pc.swallowed_actions;
     held_pad &= ~pc.swallowed_actions;
@@ -1819,6 +1892,7 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         held |= (uint64_t)1 << ACTION_LEFT_STICK_UP;
     }
     pc.run = pc.toggles.run || (held >> ACTION_RUN & 1u) != 0;
+    pc.run_percent = pc.toggles.run ? RUN_PULL_FULL : run_held_percent(&down);
     pc.pad_buttons = pad;
 
     /* the PC's own keys */

@@ -56,9 +56,10 @@ is not borrowed.
   (`port/include/port/menu_buttons.h`). In the game's menus with twin-stick controls on, the right stick is L1 and R1
   (the equipment figure, the map's zoom). A GameCube's trigger clicks can be bound apart from the pulls: the preset
   has L's keep the run going until the player stops.
+  A trigger bound to Run runs, and drains the power and magic gauges, by how far it is pulled (`port/include/port/run_pull.h`).
 - **Controller Preset** (Key Bindings): fills the controller's slots, on any controller. Default, or GameCube, which also
-  turns on Twin-Stick Controls, sets the original Controller Layout and makes the triggers press sooner. "Custom" once a
-  slot differs (`port/include/port/controller_presets.h`).
+  turns on Twin-Stick Controls and sets the original Controller Layout. Each sets Trigger Press Point to its default.
+  "Custom" once a slot differs (`port/include/port/controller_presets.h`).
 - **Controller pictures** (2026-11-21): once a controller was used, the prompts along the bottom, the section keys
   in the sidebar and the controller slot of each key binding show its buttons as pictures, in its own family's look:
   PlayStation's (Cross, Circle, L1), Xbox's (A, B, LB; also Steam Deck and other controllers), a Switch's (B, A, L,

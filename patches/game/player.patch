@@ -1451,7 +1451,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..a338aa986f8c55383bbefb2d098748e2
      }
  }
 diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
-index 0bb4b0efa70e9591ff4b71939f79236f831481a0..f2f5cb17f01dcb5d0bb78040e29be399c760c460 100644
+index 0bb4b0efa70e9591ff4b71939f79236f831481a0..5c983b48a3872b39086ac8f8b0bd14a588bc15f5 100644
 --- a/src/game/player/player_update.c
 +++ b/src/game/player/player_update.c
 @@ -8,9 +8,20 @@
@@ -1644,6 +1644,15 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..f2f5cb17f01dcb5d0bb78040e29be399
  
  #define STEP_LENGTH 25.0f
  
+@@ -1165,7 +1202,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+         level_step *= 0.5f;
+     }
+     if ((s32)(player_state.status_bits >> 35) & 1) {
+-        top_speed *= 1.6f;
++        top_speed *= port_controls_run_speed(1.6f); /* PC: less with a trigger part pulled */
+     }
+     if ((s32)(player_state.status_bits >> 36) & 1) {
+         buttons &= look_down_button | look_up_button;
 @@ -1348,6 +1385,30 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
@@ -1751,6 +1760,24 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..f2f5cb17f01dcb5d0bb78040e29be399
      is_set = (player->status_bits >> 39) & 1;
      if (is_set != was_set) {
          if (is_set != 0) {
+@@ -1830,7 +1906,7 @@ void Player_UpdateStatus(void) {
+ 
+     if (player_state.death_timer == 0 && player_state.item_action_step == 0) {
+         if ((s32)(player_state.status_bits >> 35) & 1) {
+-            player_state.power_gauge -= 83;
++            player_state.power_gauge -= port_controls_run_drain(83); /* PC: less with a trigger part pulled */
+             if (player_state.power_gauge < 0) {
+                 player_state.power_gauge = 0;
+             }
+@@ -1857,7 +1933,7 @@ void Player_UpdateStatus(void) {
+     }
+     if (player_state.death_timer == 0 && player_state.charging_magic != 0) {
+         if ((s32)(player_state.status_bits >> 35) & 1) {
+-            player_state.magic_gauge -= 83;
++            player_state.magic_gauge -= port_controls_run_drain(83); /* PC: less with a trigger part pulled */
+             if (player_state.magic_gauge < 0) {
+                 player_state.magic_gauge = 0;
+             }
 @@ -1962,7 +2038,7 @@ void Player_RecomputeStats(void) {
      player_state.magic = player_state.magic_base;
      Player_SumWornBonuses();

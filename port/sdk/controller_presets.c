@@ -20,16 +20,16 @@ typedef struct {
 } PresetLine;
 
 /* SDL's places for a GameCube controller's buttons: south A, west B, east X, north Y, the right shoulder Z, the
-   triggers L and R, and misc3 the click at the end of L */
+   triggers L and R, and misc3 the click at the end of L. The d-pad is the hands' in play (their default buttons). */
 static const PresetLine preset_lines[] = {
     {CONTROLLER_PRESET_GAMECUBE, ACTION_CROSS, {{PAD(SOUTH), BINDING_NONE}}},
     {CONTROLLER_PRESET_GAMECUBE, ACTION_CIRCLE, {{PAD(EAST), BINDING_NONE}}},
-    {CONTROLLER_PRESET_GAMECUBE, ACTION_SQUARE, {{TRIGGER(RIGHT), PAD(WEST)}}},
-    {CONTROLLER_PRESET_GAMECUBE, ACTION_TRIANGLE, {{PAD(RIGHT_SHOULDER), BINDING_NONE}}},
+    {CONTROLLER_PRESET_GAMECUBE, ACTION_SQUARE, {{PAD(WEST), BINDING_NONE}}},
+    {CONTROLLER_PRESET_GAMECUBE, ACTION_TRIANGLE, {{TRIGGER(RIGHT), BINDING_NONE}}},
     {CONTROLLER_PRESET_GAMECUBE, ACTION_SELECT, {{PAD(NORTH), BINDING_NONE}}},
     {CONTROLLER_PRESET_GAMECUBE, ACTION_RUN, {{TRIGGER(LEFT), BINDING_NONE}}},
     {CONTROLLER_PRESET_GAMECUBE, ACTION_TOGGLE_RUN, {{PAD(MISC3), BINDING_NONE}}},
-    {CONTROLLER_PRESET_GAMECUBE, ACTION_MAP, {{PAD(DPAD_UP), BINDING_NONE}}},
+    {CONTROLLER_PRESET_GAMECUBE, ACTION_MAP, {{PAD(RIGHT_SHOULDER), BINDING_NONE}}},
     /* side steps and looking are the sticks' */
     {CONTROLLER_PRESET_GAMECUBE, ACTION_L1, {{BINDING_NONE, BINDING_NONE}}},
     {CONTROLLER_PRESET_GAMECUBE, ACTION_R1, {{BINDING_NONE, BINDING_NONE}}},
@@ -52,9 +52,4 @@ ControllerSlots controller_preset_slots(ControllerPreset preset, int action, con
         }
     }
     return usual;
-}
-
-int controller_preset_trigger_press(ControllerPreset preset) {
-    /* (a GameCube's triggers travel far before their click: attacking and running should not need all of it) */
-    return preset == CONTROLLER_PRESET_GAMECUBE ? 30 : PORT_TRIGGER_PRESS_DEFAULT;
 }

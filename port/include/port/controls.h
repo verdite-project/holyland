@@ -29,8 +29,17 @@ int port_mouse_turning(void);
 unsigned int port_controls_run_held(unsigned int held, unsigned int action_bit);
 int port_controls_run_state(void); /* running (1) or not (0); -1 under a pad script */
 
+/* How much of the run is asked for while running, in percent (port/include/port/run_pull.h): 100 but for a trigger bound
+   to Run and part pulled; under a pad script, what its recording held (pull=). */
+int port_controls_run_percent(void);
+/* (Player_Move) The top speed's multiplier while running, `full` being the game's own */
+float port_controls_run_speed(float full);
+/* (Player_Update) What running takes from the power and magic gauges this frame, `full` being the game's own */
+int port_controls_run_drain(int full);
+
 /* ---- Recording and replaying the PC's controls (port/sdk/libpad.c, --record-input and --input) ---- */
 int port_pad_script_run(void);                      /* the script's run= at this vblank; -1 none */
+int port_pad_script_pull(void);                     /* the script's pull= at this vblank, percent; -1 none */
 int port_pad_replay_look(float *yaw, float *pitch); /* the recorded turn of this call (1) or none (0); -1 no turns */
 void port_pad_record_look(float yaw, float pitch);  /* (recording) a turn port_mouse_look gave */
 void port_pad_record_event(const char *name, int slot); /* (recording) a PC key the game sees */
@@ -212,7 +221,7 @@ void port_controls_set_layout(int layout);
 int port_controls_japanese_buttons(void);
 void port_controls_set_japanese_buttons(int on);
 /* How far a trigger bound as a button (LT, RT) is pulled before it presses, in percent of its travel: 50 by
-   default, as before 2026-12 */
+   default, as before 2026-12. Not for Run, which goes by the pull (port/include/port/run_pull.h). */
 #define PORT_TRIGGER_PRESS_MIN 5
 #define PORT_TRIGGER_PRESS_MAX 95
 #define PORT_TRIGGER_PRESS_DEFAULT 50

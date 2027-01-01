@@ -233,6 +233,7 @@ add_library(kf4_port STATIC
     port/sdk/gamecube_pad.c
     port/sdk/menu_buttons.c
     port/sdk/twin_stick.c
+    port/sdk/run_pull.c
     port/sdk/walk_keys.c
     port/sdk/wheel_presses.c
     port/sdk/libsdr.c
@@ -1466,6 +1467,16 @@ if(TARGET SDL3::SDL3)
     if(KF4_TESTS)
         add_test(NAME menu_buttons COMMAND menu_buttons_test)
     endif()
+endif()
+
+# Running by how far a trigger is pulled (port/sdk/run_pull.c)
+add_executable(run_pull_test tests/run_pull_test.c port/sdk/run_pull.c)
+target_include_directories(run_pull_test PRIVATE port/include)
+if(NOT WIN32)
+    target_compile_options(run_pull_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME run_pull COMMAND run_pull_test)
 endif()
 
 # The keyboard's walking: W A S D as the game's walking buttons, twin-stick on or off (port/sdk/walk_keys.c)

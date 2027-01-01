@@ -57,6 +57,7 @@
 
 extern "C" {
 #include "port/controls.h"
+#include "port/automap.h"
 #include "port/menu_buttons.h"
 #include "port/menu_sounds.h"
 #include "port/opening_voice.h"
@@ -991,6 +992,18 @@ void track_pad_down(const SDL_Event &event) {
     }
 }
 
+// Whether one of the controller's buttons now down is the map's
+bool map_button_down() {
+    for (int slot = BINDING_PAD_SLOT; slot < BINDING_SLOTS; slot++) {
+        const int binding = port_controls_on_controller(port_controls_binding(ACTION_MAP, slot));
+        if (BINDING_KIND(binding) == BINDING_PAD && BINDING_CODE(binding) < 32 &&
+            (menu.pad_down >> BINDING_CODE(binding) & 1u)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The controller's two buttons that open and close the menu (port/include/port/menu_buttons.h)
 bool pad_pair(const SDL_Event &event) {
     if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == SDL_GAMEPAD_BUTTON_START) {
@@ -1004,6 +1017,9 @@ bool pad_pair(const SDL_Event &event) {
     }
     use_pad(event.gbutton.which);
     if (!menu.in_setup) {
+        if (!menu.open && map_button_down()) {
+            port_automap_set_full_open(0); // (the pair's first button opened it: a GameCube's Z)
+        }
         toggle_open(!menu.open);
     }
     return true;
