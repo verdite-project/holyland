@@ -306,6 +306,8 @@
 {"Heavy hits jolt the camera down. Flash, rumble and knockback still apply when off.", "Les coups forts secouent la caméra vers le bas. L'éclair, la vibration et le recul s'appliquent toujours si désactivé."},
 {"Auto-Loot Gold", "Ramassage auto de l'or"},
 {"Picks up gold from defeated enemies automatically.", "Ramasse automatiquement l'or des ennemis vaincus."},
+{"Easier Interaction", "Interaction facilitée"},
+{"Pick up items and use keys without aiming right at the spot.", "Ramassez les objets et utilisez les clés sans viser exactement l'endroit."},
 {"Detailed Notices", "Avis détaillés"},
 {"Notices say what changed: the magic learned, the level reached, the weapon and magic levels, the new Physical and Magic Power.", "Les avis disent ce qui a changé : la magie apprise, le niveau atteint, les niveaux d'arme et de magie, la nouvelle Force physique et Puissance magique."},
 {"Instant Smith", "Forgeron instantané"},

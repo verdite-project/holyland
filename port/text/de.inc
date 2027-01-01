@@ -306,6 +306,8 @@
 {"Heavy hits jolt the camera down. Flash, rumble and knockback still apply when off.", "Schwere Treffer rucken die Kamera nach unten. Aufblitzen, Vibration und Rückstoß gelten bei Aus weiterhin."},
 {"Auto-Loot Gold", "Gold automatisch aufsammeln"},
 {"Picks up gold from defeated enemies automatically.", "Sammelt Gold besiegter Gegner automatisch auf."},
+{"Easier Interaction", "Leichtere Interaktion"},
+{"Pick up items and use keys without aiming right at the spot.", "Gegenstände aufheben und Schlüssel benutzen, ohne genau auf die Stelle zu zielen."},
 {"Detailed Notices", "Ausführliche Meldungen"},
 {"Notices say what changed: the magic learned, the level reached, the weapon and magic levels, the new Physical and Magic Power.", "Meldungen sagen, was sich geändert hat: den gelernten Zauber, die erreichte Ebene, die Waffen- und Magiestufen, die neue Stärke und Magie."},
 {"Instant Smith", "Sofort-Schmied"},

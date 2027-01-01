@@ -167,6 +167,7 @@
        --myus-necklace   the opt-in mod: the effect of Myu's Necklace always, worn or not
        --no-hit-jolt     the opt-in mod: a hard hit from an enemy does not throw the view down
        --auto-loot-gold  the opt-in mod: the gold an enemy drops when you kill it is automatically looted
+       --easy-reach      the opt-in mod: items are picked up and used on things without aiming right at them
        --extended-stats  the opt-in mod: the extended stats panel and hit log (F6; docs/port/EXTENDED_STATS.md)
        --automap         the opt-in mod: the automap, a map of where you have been (M; docs/port/AUTOMAP.md)
        --automap-cheats  the automap with all its cheats on (the whole map, items, enemies, secrets, hints)
@@ -349,7 +350,7 @@ static void usage(const char *program) {
             "          [--record-input FILE] [--state-save-at VBLANK[:SLOT|:FILE],...]\n"
             "          [--state-load [VBLANK:]SLOT|FILE] [--quick-save-at VBLANK[:SLOT|:FILE],...]\n"
             "          [--quick-load [VBLANK:]SLOT|FILE,...] [--widescreen[=SHAPE]] [--widescreen-hud-centred] [--fov N]\n"
-            "          [--gs-capture-at VBLANK[:N],...] [--profile-at VBLANK:SECONDS:FILE] [--flash-recorder off|on|SECONDS[,HEIGHT]] [--myus-necklace] [--no-hit-jolt] [--auto-loot-gold] [--extended-stats] [--automap] [--automap-cheats] [--hands] [--show-fps] [--invincible] [--cinematic-camera] [--enemies-ignore] [--cheats LIST] [--fpu-round zero|nearest]\n"
+            "          [--gs-capture-at VBLANK[:N],...] [--profile-at VBLANK:SECONDS:FILE] [--flash-recorder off|on|SECONDS[,HEIGHT]] [--myus-necklace] [--no-hit-jolt] [--auto-loot-gold] [--easy-reach] [--extended-stats] [--automap] [--automap-cheats] [--hands] [--show-fps] [--invincible] [--cinematic-camera] [--enemies-ignore] [--cheats LIST] [--fpu-round zero|nearest]\n"
             "          [--teleport [VBLANK:]MAP[:PLACE]] [--renderer scene|pc|gs]\n"
             "          [--presenter vulkan|sdl] [--native-scale auto|1-4] [--native-widescreen] [--no-native-widescreen]\n"
             "          [--antialias off|fxaa|smaa|smaa_t2x] [--fog ps2|volumetric] [--flicker-filter]\n"
@@ -568,6 +569,10 @@ static void parse_options(int argc, char **argv) {
         }
         if (strcmp(option, "--auto-loot-gold") == 0) {
             port_options.auto_loot_gold = port_options.auto_loot_gold_forced = 1;
+            continue;
+        }
+        if (strcmp(option, "--easy-reach") == 0) {
+            port_options.easy_reach = port_options.easy_reach_forced = 1;
             continue;
         }
         if (strcmp(option, "--extended-stats") == 0) { /* the extended stats mod (port/include/port/stats.h) */

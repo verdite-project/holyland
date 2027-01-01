@@ -1533,6 +1533,16 @@ void set_auto_loot_gold(int on) {
 bool auto_loot_gold_overridden() {
     return port_options.auto_loot_gold != port_settings.auto_loot_gold;
 }
+int get_easy_reach() {
+    return port_options.easy_reach != 0;
+}
+void set_easy_reach(int on) {
+    port_settings.easy_reach = port_options.easy_reach = on;
+    changed();
+}
+bool easy_reach_overridden() {
+    return port_options.easy_reach != port_settings.easy_reach;
+}
 int get_equipped_mark() {
     return port_options.equipped_mark != 0;
 }
@@ -2201,6 +2211,8 @@ const SettingRow gameplay_rows[] = {
      RowKind::toggle, on_off, {}, get_jolt, set_jolt, nullptr, nullptr, nullptr, nullptr, jolt_overridden},
     {"Auto-Loot Gold", "Picks up gold from defeated enemies automatically.", RowKind::toggle, on_off, {},
      get_auto_loot_gold, set_auto_loot_gold, nullptr, nullptr, nullptr, nullptr, auto_loot_gold_overridden},
+    {"Easier Interaction", "Pick up items and use keys without aiming right at the spot.", RowKind::toggle, on_off, {},
+     get_easy_reach, set_easy_reach, nullptr, nullptr, nullptr, nullptr, easy_reach_overridden},
     {"Detailed Notices", "Notices say what changed: the magic learned, the level reached, the weapon and magic levels, "
      "the new Physical and Magic Power.", RowKind::toggle, on_off, {}, get_detailed_notices, set_detailed_notices},
     {"Instant Smith", "Smith repairs and upgrades finish instantly. Also shows the stat changes.",
