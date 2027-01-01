@@ -108,6 +108,7 @@ PortSettings port_settings = {
     .scaling = PORT_SCALING_BEST,
     .sharpen = 0,
     .hdr_white = PORT_HDR_WHITE_DEFAULT,
+    .hdr_tone = PORT_HDR_TONE_CRT,
     .screen_shader = PORT_SCREEN_OFF,
     .crt_mask = PORT_CRT_MASK_APERTURE,
     .crt_curvature = 0,
