@@ -115,6 +115,12 @@ static double set_arachnophobia(double on) {
     return port_options.arachnophobia;
 }
 
+/* (the presenter reads it at its next picture) */
+static double set_hdr(double on) {
+    port_settings.hdr = port_options.hdr = on != 0;
+    return port_options.hdr;
+}
+
 typedef struct {
     const char *name;
     double (*set)(double value); /* the value that took effect, after any clamp */
@@ -134,6 +140,7 @@ static const LiveSetting live_settings[PORT_LIVE_COUNT] = {
     [PORT_LIVE_FONT] = {"font", set_font},
     [PORT_LIVE_GLYPHS] = {"glyphs", set_glyphs},
     [PORT_LIVE_GAME_SPEED] = {"game_speed", set_game_speed},
+    [PORT_LIVE_HDR] = {"hdr", set_hdr},
     [PORT_LIVE_ARACHNOPHOBIA] = {"arachnophobia", set_arachnophobia},
 };
 

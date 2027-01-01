@@ -23,6 +23,7 @@ typedef enum {
     PORT_LIVE_GLYPHS,            /* GSN_GLYPHS_*: the controller's buttons the menus show */
     PORT_LIVE_GAME_SPEED,        /* the whole game's clock, 1x to 2x in quarters (1.25: a quarter faster) */
     PORT_LIVE_ARACHNOPHOBIA,     /* 0 or 1: the spiders drawn without legs, white, smiling and silent */
+    PORT_LIVE_HDR,               /* 0 or 1: light above white shown, where the window can (port/hdr.h) */
     PORT_LIVE_COUNT
 } PortLiveSetting;
 
