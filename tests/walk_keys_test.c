@@ -172,6 +172,26 @@ static void test_instant(void) {
     check("instant, nothing held: the stick at rest", held == 0 && axis[3] == 0x80 && axis[2] == 0x80);
 }
 
+static void test_run_to_rest(void) {
+    WalkToggles t = {0};
+
+    t.run = 1;
+    walk_keys_run_to_rest(&t, 1, 1);
+    walk_keys_run_to_rest(&t, 0, 1);
+    check("a controller's toggled run goes on while walking", t.run);
+    walk_keys_run_to_rest(&t, 0, 0);
+    check("and ends at rest", !t.run && !t.run_until_rest);
+    t.run = 1;
+    walk_keys_run_to_rest(&t, 0, 0);
+    check("a key's outlasts a rest", t.run);
+    walk_keys_run_to_rest(&t, 1, 1);
+    t.run = 0;
+    walk_keys_run_to_rest(&t, 0, 1);
+    t.run = 1;
+    walk_keys_run_to_rest(&t, 0, 0);
+    check("toggled off, the next is judged afresh", t.run);
+}
+
 static void test_toggles(void) {
     WalkToggles t = {0};
     walk_keys_toggle(&t, 1, 1, 0, 0);
@@ -195,6 +215,7 @@ static void test_toggles(void) {
 
 int main(void) {
     test_toggles();
+    test_run_to_rest();
     test_bits();
     test_instant();
     test_twin_stick();

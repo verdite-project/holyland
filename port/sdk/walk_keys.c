@@ -23,6 +23,13 @@ void walk_keys_toggle(WalkToggles *state, int playing, int run_pressed, int forw
     state->forward = playing && !back_held && (state->forward != forward_pressed);
 }
 
+void walk_keys_run_to_rest(WalkToggles *state, int pad_pressed, int walking) {
+    state->run_until_rest = state->run && (state->run_until_rest || pad_pressed);
+    if (state->run_until_rest && !walking) {
+        state->run = state->run_until_rest = 0;
+    }
+}
+
 void port_walk_keys_set_buttons(MoveButtons buttons) {
     game_buttons = buttons;
 }

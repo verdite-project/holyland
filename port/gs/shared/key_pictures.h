@@ -3,6 +3,9 @@
 // shadow under it), its label printed light on it in Barlow (key_letters.h); a mouse button as a black mouse with that
 // button lit ("Mouse" alone: the mouse, none lit). Keys are as wide as on a real (US) keyboard, in U (a letter key's width): key_width_u.
 //
+// A GameCube controller's buttons too ("GameCube A", B, X, Y, Z, ZL, L, R), each in its own shape and colour: a big round A,
+// a smaller B, X and Y curved round A as they sit on the controller, a flat Z, the shoulders round at the top.
+//
 // The menus' buttons draw them (button_pictures.h, the Keyboard style) and so does the player menu (port/ui).
 //
 // Plain data: any thread.
@@ -26,7 +29,7 @@ float key_width_u(std::string_view key_name);
 // What a key says: capitals, five letters at most ("Escape" ESC, "Left Shift" SHIFT, "Up" an arrow, "F" itself)
 std::string key_label_text(std::string_view key_name);
 
-// One key or mouse button drawn a U tall, its corner at a picture's (0, 0): key_width_u wide, or as wide as asked (a
+// One key, mouse button or GameCube button drawn a U tall, its corner at a picture's (0, 0): key_width_u wide, or as wide as asked (a
 // button's cell is 1 U whatever key it shows)
 class KeyDrawing {
 public:

@@ -24,6 +24,7 @@ extern "C" {
 #include "port/cheats.h"
 #include "port/cinematic.h"
 #include "port/controller_layouts.h"
+#include "port/controller_presets.h"
 #include "port/controls.h"
 #include "port/disc_release.h"
 #include "port/game_restart.h"
@@ -748,7 +749,8 @@ bool font_overridden() {
 
 // (gsn.h's GSN_GLYPHS_*, and platform.h's PORT_GLYPHS_AUTO)
 const Choice glyph_styles[] = {
-    {"Auto", PORT_GLYPHS_AUTO}, {"Original", 0}, {"PlayStation", 1}, {"Xbox", 2}, {"Keyboard", 3}};
+    {"Auto", PORT_GLYPHS_AUTO}, {"Original", 0}, {"PlayStation", 1}, {"Xbox", 2}, {"GameCube", 4},
+    {"Keyboard", 3}};
 int get_glyphs() {
     return port_options.glyphs;
 }
@@ -1013,9 +1015,9 @@ const SettingRow graphics_rows[] = {
     {"Font", "IPA Mincho: sharp, in the same style.\nOriginal: blurry at high resolutions.",
      RowKind::choice, fonts, {}, get_font, set_font, nullptr, nullptr, pc_renderer, nullptr, font_overridden},
     {"Glyphs",
-     "The buttons shown in the menus.\nAuto: those of what you used last, sharp: PlayStation, Xbox or Keyboard."
+     "The buttons shown in the menus.\nAuto: those of what you used last, sharp: PlayStation, Xbox, GameCube or Keyboard."
      "\nOriginal: as on the disc; blurry at high resolutions.\nPlayStation: the same "
-     "buttons, sharp.\nXbox: A, B, X and Y.\nKeyboard: the keys and mouse buttons they are bound to.",
+     "buttons, sharp.\nXbox and GameCube: A, B, X and Y.\nKeyboard: the keys and mouse buttons they are bound to.",
      RowKind::choice, glyph_styles, {}, get_glyphs, set_glyphs, nullptr, nullptr, pc_renderer, nullptr,
      glyphs_overridden},
     {"Depth",
@@ -1257,6 +1259,25 @@ void reset_bindings() {
     changed();
 }
 
+// (port/include/port/controller_presets.h's order)
+const Choice controller_presets[] = {{"Default", CONTROLLER_PRESET_DEFAULT}, {"GameCube", CONTROLLER_PRESET_GAMECUBE}};
+static_assert(std::size(controller_presets) == CONTROLLER_PRESET_COUNT);
+int get_controller_preset() {
+    return port_controls_preset();
+}
+// A preset other than the PS2's is made for the original layout, with looking and side steps on the sticks
+void set_controller_preset(int preset) {
+    port_controls_apply_preset(preset);
+    if (preset != CONTROLLER_PRESET_DEFAULT) {
+        port_controls_set_layout(CONTROLLER_LAYOUT_ORIGINAL);
+        port_twin_stick_set(1);
+    }
+    changed();
+}
+void describe_controller_preset(int preset, char *out, size_t size) {
+    std::snprintf(out, size, "%s", preset < 0 ? port_own_text("Custom") : "");
+}
+
 const char binding_help[] =
     "Each action has two slots for keys or mouse buttons and two for controller buttons: a face button or a shoulder, "
     "a trigger, or an extra button such as a paddle when the system shows it.\nLeft and Right choose the slot; Enter "
@@ -1268,24 +1289,48 @@ struct BindingGroup {
     int first_action;
     const char *title;
 };
+// The rows whose help is not the page's own
+struct BindingHelp {
+    int first_action, last_action;
+    const char *help;
+};
+const BindingHelp binding_helps[] = {
+    {ACTION_PLAYER_MENU, ACTION_PLAYER_MENU,
+     "On a controller, L3 + R3 or Start + Select (Start + Z on a GameCube controller) always opens it too."},
+    {ACTION_MENU_CONFIRM, ACTION_MENU_NEXT_PAGE,
+     "In menus, this button does only this. Empty: menus use the same button as play."},
+};
+const char *help_of_binding(int action) {
+    for (const BindingHelp &own : binding_helps) {
+        if (action >= own.first_action && action <= own.last_action) {
+            return own.help;
+        }
+    }
+    return binding_help;
+}
+
 const BindingGroup binding_groups[] = {
     {ACTION_UP, "PS2 buttons"},   {ACTION_LEFT_STICK_UP, "Walking and looking"}, {ACTION_RUN, "Play"},
     {ACTION_QUICK_SAVE, "Saves"}, {ACTION_GS_CAPTURE, "Debugging"}, {ACTION_SHOW_FPS, "Display and mods"},
-    {ACTION_MOD_FIRST, "Mods' keys"},
+    {ACTION_MOD_FIRST, "Mods' keys"}, {ACTION_MENU_CONFIRM, "Menus"},
 };
 
 const auto binding_rows = [] {
-    std::array<SettingRow, 1 + std::size(binding_groups) + ACTION_COUNT> rows = {};
+    std::array<SettingRow, 2 + std::size(binding_groups) + ACTION_COUNT> rows = {};
     size_t at = 0;
     rows[at++] = {"Reset to defaults", "Every key and button back to its default, and the mouse settings too.",
                   RowKind::action,
                   {}, {}, nullptr, nullptr, reset_bindings};
+    rows[at++] = {"Controller Preset",
+                  "Fills the controller's slots below. GameCube also turns on Twin-Stick Controls.",
+                  RowKind::choice, controller_presets, {}, get_controller_preset, set_controller_preset, nullptr,
+                  describe_controller_preset};
     size_t group = 0;
     for (int action = 0; action < ACTION_COUNT; action++) {
         if (group < std::size(binding_groups) && binding_groups[group].first_action == action) {
             rows[at++] = {binding_groups[group++].title, "", RowKind::heading};
         }
-        SettingRow row = {port_controls_action_label(action), binding_help, RowKind::binding};
+        SettingRow row = {port_controls_action_label(action), help_of_binding(action), RowKind::binding};
         row.action = action;
         rows[at++] = row;
     }

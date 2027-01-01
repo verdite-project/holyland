@@ -23,14 +23,23 @@ int port_mouse_turning(void);
 
 /* Called by the game (Player_Update) with the pad's held buttons and the action button's bit (the
    game's button for running and for using what is in front). The action bit of `held` becomes whether the
-   player runs: Run held on the keyboard, or the controller's action button held (a controller has no Run: it
-   runs as on the PS2). So the keyboard's action key only uses things (pressed is the game's own). A pad script
+   player runs: Run held (on the keyboard, or a controller button bound to it), or the controller's action button
+   held, as on the PS2. So the keyboard's action key only uses things (pressed is the game's own). A pad script
    gives what its recording held (run=), or nothing (`held` as it is: the action button runs). */
 unsigned int port_controls_run_held(unsigned int held, unsigned int action_bit);
 int port_controls_run_state(void); /* running (1) or not (0); -1 under a pad script */
 
+/* How much of the run is asked for while running, in percent (port/include/port/run_pull.h): 100 but for a trigger bound
+   to Run and part pulled; under a pad script, what its recording held (pull=). */
+int port_controls_run_percent(void);
+/* (Player_Move) The top speed's multiplier while running, `full` being the game's own */
+float port_controls_run_speed(float full);
+/* (Player_Update) What running takes from the power and magic gauges this frame, `full` being the game's own */
+int port_controls_run_drain(int full);
+
 /* ---- Recording and replaying the PC's controls (port/sdk/libpad.c, --record-input and --input) ---- */
 int port_pad_script_run(void);                      /* the script's run= at this vblank; -1 none */
+int port_pad_script_pull(void);                     /* the script's pull= at this vblank, percent; -1 none */
 int port_pad_replay_look(float *yaw, float *pitch); /* the recorded turn of this call (1) or none (0); -1 no turns */
 void port_pad_record_look(float yaw, float pitch);  /* (recording) a turn port_mouse_look gave */
 void port_pad_record_event(const char *name, int slot); /* (recording) a PC key the game sees */
@@ -40,7 +49,7 @@ void port_controls_init(void);
 
 /* What the player used last, for the buttons the menus show with --glyphs auto (main thread): the keyboard or mouse
    until a controller is used, or one is plugged in before anything is pressed */
-typedef enum { PORT_DEVICE_KEYS, PORT_DEVICE_PLAYSTATION_PAD, PORT_DEVICE_OTHER_PAD } PortDevice;
+typedef enum { PORT_DEVICE_KEYS, PORT_DEVICE_PLAYSTATION_PAD, PORT_DEVICE_GAMECUBE_PAD, PORT_DEVICE_OTHER_PAD } PortDevice;
 PortDevice port_controls_device(void);
 
 /* ---- What can be bound ------------------------------------------------------------------------ */
@@ -69,7 +78,7 @@ typedef enum {
     ACTION_RIGHT_STICK_DOWN,
     ACTION_RIGHT_STICK_LEFT,
     ACTION_RIGHT_STICK_RIGHT,
-    ACTION_RUN,           /* running apart from the action key, keyboard and mouse only (port_controls_run_held) */
+    ACTION_RUN,           /* running apart from the action button (port_controls_run_held) */
     ACTION_TOGGLE_RUN,
     ACTION_AUTO_WALK,
     ACTION_CAPTURE_MOUSE, /* let the mouse go in play, or take it back (unbound by default) */
@@ -85,7 +94,7 @@ typedef enum {
     ACTION_STATS_PANEL,   /* the extended stats mod's panel shown or hidden (port/include/port/stats.h): F6 */
     ACTION_MAP,           /* the automap mod: the full map opened or closed (port/include/port/automap.h): M */
     ACTION_MINIMAP,       /* its minimap shown or hidden: N */
-    ACTION_PLAYER_MENU,   /* the player menu, beside F1 and L3 + R3: a PlayStation controller's touchpad. Taken from the
+    ACTION_PLAYER_MENU,   /* the player menu, beside F1, L3 + R3 and Start + Select: a PlayStation controller's touchpad. Taken from the
                              events (port_controls_event_presses), as the menu open holds the input */
     ACTION_WEAPON_SWAP,   /* the hands mod (port/include/port/hands.h): the other weapon; its d-pad is the hands' in play */
     ACTION_SPELL_SWAP,    /* the other spell */
@@ -97,10 +106,19 @@ typedef enum {
     ACTION_FLY_DOWN,
     ACTION_MOD_FIRST,        /* the mods' keys (mod.json's "keys"): given out at start (port_controls_mod_action) */
     ACTION_MOD_LAST = ACTION_MOD_FIRST + 15,
+    ACTION_MENU_CONFIRM, /* the menus' own buttons, empty by default (port/include/port/menu_buttons.h): each presses the
+                            PS2 button it stands for and is never held itself, so it has no bit of a uint64_t */
+    ACTION_MENU_BACK,
+    ACTION_MENU_SQUARE,
+    ACTION_MENU_TRIANGLE,
+    ACTION_MENU_PREVIOUS_PAGE,
+    ACTION_MENU_NEXT_PAGE,
     ACTION_COUNT
 } PortAction;
+#define ACTION_HELD_COUNT ACTION_MENU_CONFIRM /* those before it can be held */
 
-/* Each action has four slots: two keys or mouse buttons, and two controller buttons */
+/* Each action has four slots: two keys or mouse buttons, and two controller buttons (a button, a trigger or an extra
+   button), so one action can sit on two keys and two buttons at once */
 #define BINDING_SLOTS 4
 #define BINDING_PAD_SLOT 2
 
@@ -131,12 +149,17 @@ int port_controls_event_presses(const void *sdl_event, int action);
 const char *port_controls_action_label(int action); /* "Cross", "Left stick up", "Quick save" */
 const char *port_controls_action_id(int action);    /* "cross", "left_stick_up": settings.json's names */
 int port_controls_action_used(int action); /* the action means something (its mod is on) */
-/* An action's binding slots: all of them, or for Run (keys and mouse buttons only: a controller has no Run) those
-   before the controller's. The two from BINDING_PAD_SLOT take a controller's buttons, triggers and extra buttons;
-   the two before them take keys and mouse buttons, so one action can sit on two keys and two buttons at once. */
-static inline int port_controls_action_slots(int action) {
-    return action == ACTION_RUN ? BINDING_PAD_SLOT : BINDING_SLOTS;
-}
+/* The buttons do now what they do in the game's menus, not in play (port/include/port/menu_buttons.h) */
+int port_controls_in_menus(void);
+
+/* The event presses, in the menus the PC draws, this row of the menus' own buttons (ACTION_MENU_...), or -1: the row's
+   bindings, or its usual controller button while it has none (port/include/port/menu_buttons.h). Not a mouse button's
+   or the wheel's: those are the pointer's. For the event last given to port_controls_event. */
+int port_controls_menu_row_pressed(const void *sdl_event);
+/* The controller binding that presses the row there, as the controller has it: for its picture */
+int port_controls_menu_row_button(int row);
+/* The action whose keys press the PS2 button `action` in the game's menus, for the hints (the row, once it has a key) */
+int port_controls_menu_keys_of(int action);
 /* A mod's key: the action `action` (ACTION_MOD_FIRST ...) named id ("mod.kf4-journal.open"), labelled, bound by
    default to `binding` (port_controls_binding_parse's form, "key:B"; NULL none) */
 void port_controls_mod_action(int action, const char *id, const char *label, const char *binding);
@@ -152,10 +175,15 @@ int port_controls_is_default(int action);
    the player gave to something else alone. Nothing when the player has bound the action. */
 void port_controls_give_way(int action);
 void port_controls_reset(void); /* the defaults, mouse included */
+/* Fills the controller's slots of every action from a ControllerPreset (port/include/port/controller_presets.h; the
+   mods' keys are left alone), and the trigger press point. Keys, the mouse, the layout and twin-stick stay. */
+void port_controls_apply_preset(int preset);
+/* The preset the controller's slots are now, or -1: the player's own */
+int port_controls_preset(void);
 /* For people ("Space", "Mouse left", "Pad A") and for settings.json ("key:Space", "mouse:left",
    "mouse:wheel_up", "pad:a", "trigger:lefttrigger"); 0 when the text is no binding. */
 void port_controls_binding_label(int binding, char *out, size_t size);
-/* The controller button an action is bound to (its controller slot), as the menus' hints show it: a face button
+/* The controller button that presses an action in the game's menus, as their hints show it: a face button
    (SDL's south: cross, A), a shoulder, a trigger, or PORT_PAD_OTHER (unbound, the d-pad, a stick's press) */
 typedef enum {
     PORT_PAD_SOUTH,
@@ -193,7 +221,7 @@ void port_controls_set_layout(int layout);
 int port_controls_japanese_buttons(void);
 void port_controls_set_japanese_buttons(int on);
 /* How far a trigger bound as a button (LT, RT) is pulled before it presses, in percent of its travel: 50 by
-   default, as before 2026-12 */
+   default, as before 2026-12. Not for Run, which goes by the pull (port/include/port/run_pull.h). */
 #define PORT_TRIGGER_PRESS_MIN 5
 #define PORT_TRIGGER_PRESS_MAX 95
 #define PORT_TRIGGER_PRESS_DEFAULT 50

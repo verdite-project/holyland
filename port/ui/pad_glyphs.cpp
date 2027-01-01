@@ -2,6 +2,7 @@
 #include "pad_glyphs.hpp"
 
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_version.h>
 
 #include <cstdio>
 
@@ -13,7 +14,7 @@ namespace ui {
 
 namespace {
 
-constexpr int BUTTON_COUNT = int(PadButton::dpad_horizontal) + 1;
+constexpr int BUTTON_COUNT = int(PadButton::right_click) + 1;
 
 // Each family's font and its pictures, by PadButton, as Kenney's maps name them (fonts/kenney_input_*_map.txt): the
 // outlined ones, which sit better with the menu's thin lines than the filled
@@ -88,15 +89,42 @@ constexpr FamilyGlyphs families[] = {
          0xE03B, // dpad_right: switch_dpad_right_outline
          0xE03F, // dpad_vertical: switch_dpad_vertical_outline
          0xE036, // dpad_horizontal: switch_dpad_horizontal_outline
+         0xE01C, // left_click: switch_button_zl
+         0xE01E, // right_click: switch_button_zr
+     }},
+    // PadFamily::gamecube (0: its font has no picture, the Switch's is shown)
+    {"gamecube",
+     {
+         0xE001, // south: gamecube_button_a_outline
+         0xE00D, // east: gamecube_button_x_tilted_outline (as the button sits)
+         0xE003, // west: gamecube_button_b_outline
+         0xE011, // north: gamecube_button_y_tilted_outline
+         0,      // back
+         0xE009, // start: gamecube_button_start_outline
+         0xE025, // left_stick: gamecube_stick
+         0xE026, // right_stick: gamecube_stick_c
+         0,      // left_shoulder: ZL, which only Nintendo's Switch version of the controller has
+         0xE013, // right_shoulder: gamecube_button_z_outline
+         0xE046, // left_trigger: gamecube_trigger_l_outline
+         0xE048, // right_trigger: gamecube_trigger_r_outline
+         0xE022, // dpad_up: gamecube_dpad_up_outline
+         0xE019, // dpad_down: gamecube_dpad_down_outline
+         0xE01D, // dpad_left: gamecube_dpad_left_outline
+         0xE020, // dpad_right: gamecube_dpad_right_outline
+         0xE024, // dpad_vertical: gamecube_dpad_vertical_outline
+         0xE01B, // dpad_horizontal: gamecube_dpad_horizontal_outline
+         0xE045, // left_click: gamecube_trigger_l (filled: pressed all the way)
+         0xE047, // right_click: gamecube_trigger_r
      }},
 };
 
 } // namespace
 
-const PadFont pad_fonts[3] = {
+const PadFont pad_fonts[4] = {
     {"fonts/kenney_input_xbox_series.ttf", "pad-xbox"},
     {"fonts/kenney_input_playstation_series.ttf", "pad-playstation"},
     {"fonts/kenney_input_nintendo_switch.ttf", "pad-nintendo"},
+    {"fonts/kenney_input_nintendo_gamecube.ttf", "pad-gamecube"},
 };
 
 PadFamily pad_family(int sdl_gamepad_type) {
@@ -110,6 +138,10 @@ PadFamily pad_family(int sdl_gamepad_type) {
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
         return PadFamily::nintendo;
+#if SDL_VERSION_ATLEAST(3, 4, 0) // (an older SDL has no name for it)
+    case SDL_GAMEPAD_TYPE_GAMECUBE:
+        return PadFamily::gamecube;
+#endif
     default:
         return PadFamily::xbox;
     }
@@ -144,15 +176,21 @@ std::optional<PadButton> pad_button_of_binding(int binding) {
     case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return PadButton::dpad_down;
     case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return PadButton::dpad_left;
     case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return PadButton::dpad_right;
+    case SDL_GAMEPAD_BUTTON_MISC3: return PadButton::left_click;
+    case SDL_GAMEPAD_BUTTON_MISC4: return PadButton::right_click;
     default: return std::nullopt; // the guide button and the extra ones: no picture
     }
 }
 
 std::string pad_glyph_rml(PadFamily family, PadButton button) {
-    const FamilyGlyphs &glyphs = families[int(family)];
+    const FamilyGlyphs &own = families[int(family)];
+    // (the Switch's font has every button; its shoulder pair ZL and L sits as the GameCube's ZL and Z do)
+    const bool gamecube_zl = family == PadFamily::gamecube && button == PadButton::left_shoulder;
+    const PadButton shown = gamecube_zl ? PadButton::left_trigger : button;
+    const FamilyGlyphs &glyphs = own.glyph[int(button)] != 0 ? own : families[int(PadFamily::nintendo)];
     char text[64];
     std::snprintf(text, sizeof(text), "<pad class=\"%s\">&#x%X;</pad>", glyphs.css_class,
-                  unsigned(glyphs.glyph[int(button)]));
+                  unsigned(glyphs.glyph[int(shown)]));
     return text;
 }
 

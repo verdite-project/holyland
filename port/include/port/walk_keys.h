@@ -29,8 +29,13 @@
 typedef struct {
     int run;
     int forward;
+    int run_until_rest; /* the run was toggled on a controller: it ends when the player stops */
 } WalkToggles;
 void walk_keys_toggle(WalkToggles *state, int playing, int run_pressed, int forward_pressed, int back_held);
+
+/* (after walk_keys_toggle) Run toggled on a controller ends when the player stops walking, as a stick's click does in
+   other games: the L trigger's click cannot be left on by accident. A key's stays until it is pressed again. */
+void walk_keys_run_to_rest(WalkToggles *state, int pad_pressed, int walking);
 
 /* (Player_Update, each frame) The game's buttons for moving, which the keys hold in play. Until the game first
    says, Input_SetDefaultControls's. */

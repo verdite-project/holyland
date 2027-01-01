@@ -8,8 +8,10 @@
 //   measured on the disc (bars, a ring, an outlined square or triangle) with sharp edges, in the symbol's colour;
 // - Xbox: the same body, the Xbox controller's letter for the button in the same place (A for cross, B circle,
 //   X square, Y triangle: SDL's south, east, west and north) in that letter's colour;
+// - GameCube: that controller's buttons in their own shapes and colours, as key_pictures.h draws them (A for cross, X
+//   circle, B square, Y triangle: where SDL has them);
 //   Each shows the controller button its action is bound to (Key Bindings): a face button's symbol or letter, a
-//   shoulder's or trigger's name (L1 / RB, L2 / RT) on the body, or the body bare when unbound;
+//   shoulder's or trigger's name (L1 / RB / Z, L2 / RT / R) on the body, or the body bare when unbound;
 // - Keyboard: the key or mouse button the button is bound to, as key_pictures.h draws it, in the button's place; on
 //   the hints' sheet a key wider than a letter's is also drawn at its width in a part of the sheet the game leaves
 //   bare, which the game's sprite shows instead (hint_parts).
@@ -37,7 +39,7 @@ constexpr uint32_t button_picture_scale = 4;
 
 // How the buttons are drawn (gsn.h's GSN_GLYPHS_*, the same numbers): as the disc has them (none drawn again), or one
 // of the styles above
-enum class ButtonStyle : uint8_t { disc, playstation, xbox, keyboard };
+enum class ButtonStyle : uint8_t { disc, playstation, xbox, keyboard, gamecube };
 
 // The face buttons, in the order the keys of ButtonLooks are
 enum class FaceButton : uint8_t { cross, circle, square, triangle };

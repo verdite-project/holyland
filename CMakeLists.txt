@@ -229,7 +229,11 @@ add_library(kf4_port STATIC
     port/sdk/libpad.c
     port/sdk/controls.c
     port/sdk/controller_layouts.c
+    port/sdk/controller_presets.c
+    port/sdk/gamecube_pad.c
+    port/sdk/menu_buttons.c
     port/sdk/twin_stick.c
+    port/sdk/run_pull.c
     port/sdk/walk_keys.c
     port/sdk/wheel_presses.c
     port/sdk/libsdr.c
@@ -1447,6 +1451,32 @@ if(TARGET SDL3::SDL3)
     if(KF4_TESTS)
         add_test(NAME controller_layouts COMMAND controller_layouts_test)
     endif()
+endif()
+
+# The menus' own buttons and the controller presets: what each button presses in play and in menus, defaults as before,
+# no button doing two things (port/sdk/menu_buttons.c, port/sdk/controller_presets.c)
+if(TARGET SDL3::SDL3)
+    add_executable(menu_buttons_test tests/menu_buttons_test.c port/sdk/menu_buttons.c port/sdk/controller_presets.c
+                   port/sdk/gamecube_pad.c)
+    target_include_directories(menu_buttons_test PRIVATE port/include)
+    target_compile_definitions(menu_buttons_test PRIVATE KF4_HAVE_SDL)
+    target_link_libraries(menu_buttons_test PRIVATE SDL3::SDL3)
+    if(NOT WIN32)
+        target_compile_options(menu_buttons_test PRIVATE -Wall -Wextra -Wshadow)
+    endif()
+    if(KF4_TESTS)
+        add_test(NAME menu_buttons COMMAND menu_buttons_test)
+    endif()
+endif()
+
+# Running by how far a trigger is pulled (port/sdk/run_pull.c)
+add_executable(run_pull_test tests/run_pull_test.c port/sdk/run_pull.c)
+target_include_directories(run_pull_test PRIVATE port/include)
+if(NOT WIN32)
+    target_compile_options(run_pull_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME run_pull COMMAND run_pull_test)
 endif()
 
 # The keyboard's walking: W A S D as the game's walking buttons, twin-stick on or off (port/sdk/walk_keys.c)

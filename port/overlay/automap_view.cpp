@@ -1772,8 +1772,7 @@ bool automap_view_event(const SDL_Event *event) {
         }
     }
     bool escape = event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat && event->key.scancode == SDL_SCANCODE_ESCAPE;
-    bool back = event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
-                port_controls_on_controller(BINDING_PAD | event->gbutton.button) == (BINDING_PAD | SDL_GAMEPAD_BUTTON_EAST);
+    bool back = port_controls_menu_row_pressed(event) == ACTION_MENU_BACK;
     if (escape || back || port_controls_event_presses(event, ACTION_MAP)) {
         port_automap_set_full_open(0);
         return true;

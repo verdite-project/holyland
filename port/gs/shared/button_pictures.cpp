@@ -491,14 +491,28 @@ void draw_keyboard(const Redraw &r) {
     put_key_at(r.cell, r.cell.x0, r.cell.y0, r.keys.key(r.looks.keys[size_t(r.face)], 1.0f), r.fine, r.fine_width);
 }
 
+// The GameCube's: the bound button in its own shape and colour, or the round body bare
+void draw_gamecube(const Redraw &r) {
+    static constexpr std::array<const char *, size_t(PadButton::unbound)> names = {
+        "GameCube A",  "GameCube X", "GameCube B", "GameCube Y",
+        "GameCube ZL", "GameCube Z", "GameCube L", "GameCube R"}; // (PadButton's order)
+    const PadButton pad = r.looks.pads[size_t(r.face)];
+    if (pad >= PadButton::unbound) {
+        draw_named(r, nullptr);
+        return;
+    }
+    put_key_at(r.cell, r.cell.x0, r.cell.y0, r.keys.key(names[size_t(pad)], 1.0f), r.fine, r.fine_width);
+}
+
 struct Style {
     ButtonStyle style;
     void (*draw)(const Redraw &);
 };
-constexpr std::array<Style, 3> styles = {{
+constexpr std::array<Style, 4> styles = {{
     {ButtonStyle::playstation, draw_playstation},
     {ButtonStyle::xbox, draw_xbox},
     {ButtonStyle::keyboard, draw_keyboard},
+    {ButtonStyle::gamecube, draw_gamecube},
 }};
 
 const Style *style_of(ButtonStyle style) {

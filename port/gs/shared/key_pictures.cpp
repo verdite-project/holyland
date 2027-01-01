@@ -24,6 +24,9 @@ public:
     virtual float legend(float x, float y) const = 0;
     // How high it stands at most
     virtual float tallest() const = 0;
+    // How much light its plastic and its legend give back, red, green and blue (linear)
+    virtual std::array<double, 3> plastic() const;
+    virtual std::array<double, 3> legend_colour() const;
 };
 
 namespace {
@@ -70,6 +73,17 @@ constexpr std::array<double, 3> light_from = {-0.38, -0.62, 0.69}; // (x right, 
 constexpr std::array<double, 3> eye_at = {0.0, 0.42, 0.91};
 constexpr std::array<double, 3> tint = {1.0, 1.0, 1.04}; // (the plastic's: a little cool)
 
+} // namespace
+
+std::array<double, 3> KeyDrawing::Shape::plastic() const {
+    return {material.plastic, material.plastic, material.plastic};
+}
+std::array<double, 3> KeyDrawing::Shape::legend_colour() const {
+    return {material.legend, material.legend, material.legend};
+}
+
+namespace {
+
 std::array<double, 3> normalised(std::array<double, 3> v) {
     double length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     return {v[0] / length, v[1] / length, v[2] / length};
@@ -109,15 +123,19 @@ std::array<double, 3> lit(const Shape &shape, const Lighting &from, float x, flo
     const std::array<double, 3> normal = normalised({-(shape.height(x + e, y) - shape.height(x - e, y)) / (2 * e),
                                                      -(shape.height(x, y + e) - shape.height(x, y - e)) / (2 * e), 1.0});
     const double ink = shape.legend(x, y);
-    const double albedo = material.plastic + (material.legend - material.plastic) * ink;
+    const std::array<double, 3> plastic = shape.plastic(), legend = shape.legend_colour();
     const double facing = std::max(dot(normal, from.light), 0.0), towards_half = std::max(dot(normal, from.half), 0.0);
     // (darker where it meets the board: the light it lets past)
     const double occlusion = 0.45 + 0.55 * std::clamp(double(shape.height(x, y)) / (0.6 * shape.tallest()), 0.0, 1.0);
-    const double diffuse = albedo * (material.ambient * (0.6 + 0.4 * normal[2]) + facing) * occlusion;
+    const double falling = (material.ambient * (0.6 + 0.4 * normal[2]) + facing) * occlusion;
     const double shine = (material.gloss * (1 - ink * 0.7) * to_power(towards_half, material.gloss_power) +
                           material.sheen * to_power(towards_half, material.sheen_power)) *
                          occlusion;
-    return {diffuse * tint[0] + shine, diffuse * tint[1] + shine, diffuse * tint[2] + shine};
+    std::array<double, 3> out;
+    for (size_t i = 0; i < out.size(); i++) {
+        out[i] = (plastic[i] + (legend[i] - plastic[i]) * ink) * falling * tint[i] + shine;
+    }
+    return out;
 }
 
 // A key: its body (where it meets the board), its top face and its label
@@ -256,7 +274,106 @@ bool mouse_button_of(std::string_view key_name, MouseButton &out) {
     return false;
 }
 
+// A GameCube controller's button, seen from above in a U square
+enum class Outline { round, bean, bar, shoulder };
+
+struct GameCubeButton {
+    std::string_view name; // (as the bindings' pictures ask for it: "GameCube A")
+    std::string_view letters;
+    Outline outline;
+    float size;                    // (round: its radius; bean: half its thickness; the others: half its height)
+    float away_x, away_y;          // (bean: which way from A it lies, a unit vector: it curves round A)
+    float letter_height;           // (a capital's, texels)
+    std::array<double, 3> plastic; // (linear)
+    double legend;
+};
+
+constexpr std::array<double, 3> gamecube_green = {0.0, 0.36, 0.25}, gamecube_red = {0.52, 0.02, 0.03},
+                                gamecube_grey = {0.42, 0.42, 0.45}, gamecube_purple = {0.13, 0.09, 0.42};
+constexpr std::array<GameCubeButton, 8> gamecube_buttons = {{
+    {"GameCube A", "A", Outline::round, 10.0f, 0, 0, 11.0f, gamecube_green, 0.8},
+    {"GameCube B", "B", Outline::round, 7.6f, 0, 0, 8.5f, gamecube_red, 0.8},
+    {"GameCube X", "X", Outline::bean, 4.9f, 0.966f, -0.259f, 7.0f, gamecube_grey, 0.01},
+    {"GameCube Y", "Y", Outline::bean, 4.9f, -0.259f, -0.966f, 7.0f, gamecube_grey, 0.01},
+    {"GameCube Z", "Z", Outline::bar, 5.0f, 0, 0, 7.0f, gamecube_purple, 0.8},
+    {"GameCube ZL", "ZL", Outline::bar, 5.0f, 0, 0, 7.0f, gamecube_purple, 0.8},
+    {"GameCube L", "L", Outline::shoulder, 8.0f, 0, 0, 9.5f, gamecube_grey, 0.01},
+    {"GameCube R", "R", Outline::shoulder, 8.0f, 0, 0, 9.5f, gamecube_grey, 0.01},
+}};
+
+constexpr float pad_middle = key_unit / 2, pad_tall = 2.4f, pad_edge = 3.0f; // (its rounded edge is this wide)
+constexpr float bean_arc = 11.0f;                         // (how far a bean's middle line is from the point it curves round)
+constexpr float bean_end_cos = 0.891f, bean_end_sin = 0.454f; // (its ends, 27 degrees either way)
+constexpr float bean_outward = 0.6f;                      // (so its bent ends and its middle fill the square evenly)
+constexpr float bar_half_width = 9.6f, shoulder_half_width = 9.0f;
+
+class PadFace final : public Shape {
+public:
+    explicit PadFace(const GameCubeButton &button)
+        : button_(button), letters_(key_font(), button.letters, letters_x(button), letters_y(button), button.letter_height) {}
+
+    float outside(float x, float y) const override {
+        const float dx = x - pad_middle, dy = y - pad_middle, size = button_.size;
+        switch (button_.outline) {
+        case Outline::round: return std::sqrt(dx * dx + dy * dy) - size;
+        case Outline::bean: return outside_bean(dx, dy);
+        case Outline::bar: return box(bar_half_width, pad_edge).distance(x, y);
+        case Outline::shoulder: return box(shoulder_half_width, dy < 0 ? 7.0f : pad_edge).distance(x, y);
+        }
+        return 0.0f;
+    }
+    float height(float x, float y) const override {
+        const float s = std::clamp(-outside(x, y) / pad_edge, 0.0f, 1.0f);
+        return pad_tall * float(1 - std::pow(1 - s, 2.4));
+    }
+    float legend(float x, float y) const override {
+        return letters_.ink(x, y);
+    }
+    float tallest() const override {
+        return pad_tall;
+    }
+    std::array<double, 3> plastic() const override {
+        return button_.plastic;
+    }
+    std::array<double, 3> legend_colour() const override {
+        return {button_.legend, button_.legend, button_.legend};
+    }
+
+private:
+    static float letters_x(const GameCubeButton &b) {
+        return pad_middle + bean_outward * b.away_x;
+    }
+    static float letters_y(const GameCubeButton &b) {
+        return pad_middle + bean_outward * b.away_y;
+    }
+    // (a radius of pad_edge or more: a RoundedBox's distance inside goes no deeper than its radius)
+    RoundedBox box(float half_width, float radius) const {
+        return {pad_middle - half_width, pad_middle - button_.size, pad_middle + half_width, pad_middle + button_.size,
+                radius};
+    }
+    // A thick arc round a point towards A, its ends round
+    float outside_bean(float dx, float dy) const {
+        // (from the arc's centre: along, away from A; across, along the arc either way alike)
+        const float along = dx * button_.away_x + dy * button_.away_y + bean_arc - bean_outward;
+        const float across = std::abs(dx * button_.away_y - dy * button_.away_x);
+        const float length = std::sqrt(along * along + across * across);
+        if (along >= length * bean_end_cos) {
+            return std::abs(length - bean_arc) - button_.size;
+        }
+        const float ex = along - bean_arc * bean_end_cos, ey = across - bean_arc * bean_end_sin;
+        return std::sqrt(ex * ex + ey * ey) - button_.size;
+    }
+
+    const GameCubeButton &button_; // (one of gamecube_buttons)
+    LetterText letters_;
+};
+
 std::unique_ptr<Shape> shape_of(std::string_view key_name, float width_u) {
+    for (const GameCubeButton &pad : gamecube_buttons) {
+        if (pad.name == key_name) {
+            return std::make_unique<PadFace>(pad);
+        }
+    }
     MouseButton button;
     if (mouse_button_of(key_name, button)) {
         return std::make_unique<Mouse>(button);

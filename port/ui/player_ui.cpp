@@ -57,6 +57,8 @@
 
 extern "C" {
 #include "port/controls.h"
+#include "port/automap.h"
+#include "port/menu_buttons.h"
 #include "port/menu_sounds.h"
 #include "port/opening_voice.h"
 #include "port/platform.h"
@@ -179,7 +181,10 @@ struct Menu {
     int pad_held = -1; // a MenuInput, or -1
     uint64_t pad_next_ms = 0;
     int stick_direction = -1; // the left stick's, as a MenuInput (or -1)
-    bool l3 = false, r3 = false;
+    bool pointer_moving = false;  // an event of the mouse moved by the player is being given to RmlUi
+    bool closed_by_start = false; // Start closed the menu and is still down: with Select it does not open it again
+    uint32_t pad_down = 0; // the controller's buttons whose presses have come and not their releases, a bit each
+    uint32_t pad_buttons = UINT32_MAX; // the buttons of the controller last used (buttons_of): which pair the hint shows
     bool text_input = false; // the window was asked for the keyboard's letters (text_input_follows)
     bool was_listening = false; // a binding's slot waited for a key last picture
     Hint hint;
@@ -225,10 +230,29 @@ SDL_Gamepad *first_pad() {
     return pad;
 }
 
+// The controller's buttons, a bit each, by SDL's mapping of it (one not opened yet has that too); all when it has none
+uint32_t buttons_of(SDL_JoystickID id) {
+    char *mapping = SDL_GetGamepadMappingForID(id);
+    if (mapping == nullptr) {
+        return UINT32_MAX;
+    }
+    const std::string names = mapping;
+    SDL_free(mapping);
+    uint32_t buttons = 0;
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 32; b++) {
+        const char *name = SDL_GetGamepadStringForButton(SDL_GamepadButton(b));
+        if (name != nullptr && names.find(std::string(",") + name + ":") != names.npos) {
+            buttons |= 1u << b;
+        }
+    }
+    return buttons;
+}
+
 // A controller was used: the prompts show its buttons
 void use_pad(SDL_JoystickID id) {
     menu.device = Device::pad;
     menu.pad_family = ui::pad_family(SDL_GetGamepadTypeForID(id));
+    menu.pad_buttons = buttons_of(id);
 }
 
 // The keyboard's letters asked for while a line is typed (on a Steam Deck its own keyboard comes up), and only then
@@ -291,7 +315,7 @@ void play_cue() {
     }
 }
 
-// F1, L3 + R3 or Start: the menu opened or closed, with its sound
+// F1, L3 + R3, Start + Select or Start: the menu opened or closed, with its sound
 void follow_mods_tab(); // (below)
 
 // The menu closing with mod changes waiting for a restart, not yet asked about: Restart Holyland? on the Mods tab
@@ -488,6 +512,9 @@ void setup_pointer(Rml::Element *target) {
 void PointerEvents::ProcessEvent(Rml::Event &event) {
     Rml::Element *target = event.GetTargetElement();
     int value = 0;
+    if (event.GetId() == Rml::EventId::Mouseover && menu.device == Device::pad && !menu.pointer_moving) {
+        return; // (a still pointer with the rows moving under it, as the controller is used)
+    }
     menu.device = Device::keyboard; // (the mouse's prompts are the keyboard's)
     if (event.GetId() == Rml::EventId::Mouseover) {
         if (find_attribute(target, "data-row", value)) {
@@ -548,16 +575,33 @@ std::string input_rml(ui::PadButton button, const char *key) {
     return menu.device == Device::pad ? ui::pad_glyph_rml(menu.pad_family, button) : key_rml(key);
 }
 
+// The same for one of the menus' own buttons (port/include/port/menu_buttons.h): the controller's as it is bound. An
+// extra button has no picture: its name.
+std::string row_input_rml(int row, const char *key) {
+    if (menu.device != Device::pad) {
+        return key_rml(key);
+    }
+    int binding = port_controls_menu_row_button(row);
+    if (std::optional<ui::PadButton> button = ui::pad_button_of_binding(binding)) {
+        return ui::pad_glyph_rml(menu.pad_family, *button);
+    }
+    char label[64];
+    port_controls_binding_label(port_controls_on_controller(binding), label, sizeof(label)); // (it swaps back itself)
+    std::string out;
+    escaped(out, label);
+    return out;
+}
+
 // The sections down the sidebar, with the keys that move between them above and below
 std::string tabs_rml() {
-    std::string out = "<tab class=\"end\">" + input_rml(ui::PadButton::left_shoulder, "Q") + "</tab>";
+    std::string out = "<tab class=\"end\">" + row_input_rml(ACTION_MENU_PREVIOUS_PAGE, "Q") + "</tab>";
     for (int t = 0; t < menu.rows.tab_count(); t++) {
         out += "<tab data-tab=\"" + std::to_string(t) + "\"";
         out += t == menu.model.tab() ? " class=\"selected\">" : ">";
         escaped(out, menu.rows.tab(t).name);
         out += "</tab>";
     }
-    out += "<tab class=\"end\">" + input_rml(ui::PadButton::right_shoulder, "E") + "</tab>";
+    out += "<tab class=\"end\">" + row_input_rml(ACTION_MENU_NEXT_PAGE, "E") + "</tab>";
     return out;
 }
 
@@ -612,14 +656,6 @@ void prompt(std::string &out, const std::string &keys, const char *what) {
     out += "</prompt>";
 }
 
-// The controller's buttons that choose and back out: each other's with Japanese buttons
-ui::PadButton confirm_button() {
-    return port_controls_japanese_buttons() ? ui::PadButton::east : ui::PadButton::south;
-}
-ui::PadButton back_button() {
-    return port_controls_japanese_buttons() ? ui::PadButton::south : ui::PadButton::east;
-}
-
 std::string prompts_rml() {
     using ui::PadButton;
     std::string out;
@@ -631,9 +667,9 @@ std::string prompts_rml() {
     if (menu.device != Device::pad) {
         left_right += key_rml("Right");
     }
-    std::string confirm = input_rml(confirm_button(), "Return");
-    std::string back = input_rml(back_button(), "Escape");
-    std::string sections = input_rml(PadButton::left_shoulder, "Q") + input_rml(PadButton::right_shoulder, "E");
+    std::string confirm = row_input_rml(ACTION_MENU_CONFIRM, "Return");
+    std::string back = row_input_rml(ACTION_MENU_BACK, "Escape");
+    std::string sections = row_input_rml(ACTION_MENU_PREVIOUS_PAGE, "Q") + row_input_rml(ACTION_MENU_NEXT_PAGE, "E");
     if (port_controls_listening(nullptr, nullptr)) {
         prompt(out, "", menu.model.slot() >= BINDING_PAD_SLOT ? "Press a controller button" : "Press a key or mouse button");
         prompt(out, key_rml("Delete"), "Clear");
@@ -650,7 +686,7 @@ std::string prompts_rml() {
         prompt(out, up_down, "Move");
         prompt(out, left_right, "Slot");
         prompt(out, confirm, "Change");
-        prompt(out, input_rml(PadButton::west, "Delete"), "Clear");
+        prompt(out, row_input_rml(ACTION_MENU_SQUARE, "Delete"), "Clear");
         prompt(out, sections, "Sections");
         prompt(out, back, "Close");
         return out;
@@ -679,8 +715,8 @@ std::string setup_prompts_rml() {
         up_down += key_rml("Down");
         left_right += key_rml("Right");
     }
-    std::string confirm = input_rml(confirm_button(), "Return");
-    std::string back = input_rml(back_button(), "Escape");
+    std::string confirm = row_input_rml(ACTION_MENU_CONFIRM, "Return");
+    std::string back = row_input_rml(ACTION_MENU_BACK, "Escape");
     if (menu.setup.model().list_open()) {
         prompt(out, up_down, "Choose");
         prompt(out, confirm, "Pick");
@@ -835,8 +871,26 @@ bool repeats(int input) {
            input == int(ui::MenuInput::left) || input == int(ui::MenuInput::right);
 }
 
-int pad_input(Uint8 button) {
-    switch (BINDING_CODE(port_controls_on_controller(BINDING_PAD | button))) {
+// What the menus' own buttons do here, whatever they are bound to; -1 for the one it has no use for (Triangle's)
+int row_input(int row) {
+    switch (row) {
+    case ACTION_MENU_CONFIRM:
+        return int(ui::MenuInput::confirm);
+    case ACTION_MENU_BACK:
+        return int(ui::MenuInput::back);
+    case ACTION_MENU_SQUARE:
+        return int(ui::MenuInput::clear);
+    case ACTION_MENU_PREVIOUS_PAGE:
+        return int(ui::MenuInput::previous_tab);
+    case ACTION_MENU_NEXT_PAGE:
+        return int(ui::MenuInput::next_tab);
+    default:
+        return -1;
+    }
+}
+
+int dpad_input(Uint8 button) {
+    switch (button) {
     case SDL_GAMEPAD_BUTTON_DPAD_UP:
         return int(ui::MenuInput::up);
     case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
@@ -845,19 +899,18 @@ int pad_input(Uint8 button) {
         return int(ui::MenuInput::left);
     case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
         return int(ui::MenuInput::right);
-    case SDL_GAMEPAD_BUTTON_SOUTH:
-        return int(ui::MenuInput::confirm);
-    case SDL_GAMEPAD_BUTTON_EAST:
-        return int(ui::MenuInput::back);
-    case SDL_GAMEPAD_BUTTON_WEST:
-        return int(ui::MenuInput::clear);
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
-        return int(ui::MenuInput::previous_tab);
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
-        return int(ui::MenuInput::next_tab);
     default:
         return -1;
     }
+}
+
+// What a press on the controller does here (a button, a trigger, an extra button), or -1
+int pad_input(const SDL_Event &event) {
+    int row = port_controls_menu_row_pressed(&event);
+    if (row >= 0) {
+        return row_input(row);
+    }
+    return event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? dpad_input(event.gbutton.button) : -1;
 }
 
 void pad_hold(int input) {
@@ -928,27 +981,48 @@ bool is_input(Uint32 type) {
     }
 }
 
-// L3 + R3 together open and close the menu
-bool pad_chord(const SDL_Event &event) {
-    if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.type != SDL_EVENT_GAMEPAD_BUTTON_UP) {
-        return false;
+// The controller's buttons down, as their events come: two pressed at once are pressed one after the other
+void track_pad_down(const SDL_Event &event) {
+    if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
+        menu.pad_down = 0;
+    } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button < 32) {
+        menu.pad_down |= 1u << event.gbutton.button;
+    } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button < 32) {
+        menu.pad_down &= ~(1u << event.gbutton.button);
     }
-    bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-    if (event.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
-        menu.l3 = down;
-    } else if (event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
-        menu.r3 = down;
-    } else {
-        return false;
-    }
-    if (down && menu.l3 && menu.r3) {
-        use_pad(event.gbutton.which);
-        if (!menu.in_setup) {
-            toggle_open(!menu.open);
+}
+
+// Whether one of the controller's buttons now down is the map's
+bool map_button_down() {
+    for (int slot = BINDING_PAD_SLOT; slot < BINDING_SLOTS; slot++) {
+        const int binding = port_controls_on_controller(port_controls_binding(ACTION_MAP, slot));
+        if (BINDING_KIND(binding) == BINDING_PAD && BINDING_CODE(binding) < 32 &&
+            (menu.pad_down >> BINDING_CODE(binding) & 1u)) {
+            return true;
         }
-        return true;
     }
-    return menu.open;
+    return false;
+}
+
+// The controller's two buttons that open and close the menu (port/include/port/menu_buttons.h)
+bool pad_pair(const SDL_Event &event) {
+    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == SDL_GAMEPAD_BUTTON_START) {
+        menu.closed_by_start = false;
+    }
+    if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN || menu.closed_by_start) {
+        return false;
+    }
+    if (!menu_buttons_open_menu(buttons_of(event.gbutton.which), menu.pad_down, event.gbutton.button)) {
+        return false;
+    }
+    use_pad(event.gbutton.which);
+    if (!menu.in_setup) {
+        if (!menu.open && map_button_down()) {
+            port_automap_set_full_open(0); // (the pair's first button opened it: a GameCube's Z)
+        }
+        toggle_open(!menu.open);
+    }
+    return true;
 }
 
 // The hint: how much of it shows now, 0 to 1
@@ -977,13 +1051,20 @@ void show_hint(uint64_t ms) {
     menu.hint.until_ms = now + ms;
 }
 
-// The hint's keys, for the input in use: F1, or the controller's L3 + R3 as its family's pictures
+std::string pad_button_rml(int sdl_button) {
+    std::optional<ui::PadButton> button = ui::pad_button_of_binding(BINDING_PAD | sdl_button);
+    return button ? ui::pad_glyph_rml(menu.pad_family, *button) : std::string();
+}
+
+// The hint's keys, for the input in use: F1, or the controller's L3 + R3 (Start + Select when it has none) as its family's
+// pictures
 std::string hint_rml() {
     std::string out;
     if (menu.device == Device::pad) {
-        out += ui::pad_glyph_rml(menu.pad_family, ui::PadButton::left_stick);
+        const ButtonPair pair = menu_buttons_open_pair(menu.pad_buttons);
+        out += pad_button_rml(pair.first);
         out += "<plus>+</plus>";
-        out += ui::pad_glyph_rml(menu.pad_family, ui::PadButton::right_stick);
+        out += pad_button_rml(pair.second);
     } else {
         out += key_rml("F1");
     }
@@ -1119,9 +1200,10 @@ bool text_entry_event(const SDL_Event &event) {
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
         return true;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        if (pad_input(event.gbutton.button) == int(ui::MenuInput::confirm)) {
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (pad_input(event) == int(ui::MenuInput::confirm)) {
             entry.accept();
-        } else if (pad_input(event.gbutton.button) == int(ui::MenuInput::back)) {
+        } else if (pad_input(event) == int(ui::MenuInput::back)) {
             entry.cancel();
         }
         return true;
@@ -1281,16 +1363,17 @@ extern "C" void port_player_ui_init(void *sdl_window) {
     // the hint from the start of play (show_hint: not under a pad script)
     menu.hint.waiting = port_options.input == nullptr;
     std::atexit(quit);
-    std::fprintf(stderr, "[ui] F1 (or L3 + R3) opens the menu\n");
+    std::fprintf(stderr, "[ui] F1 (or L3 + R3, or Start + Select) opens the menu\n");
 }
 
 extern "C" int port_player_ui_event(const void *sdl_event) {
     const SDL_Event &event = *static_cast<const SDL_Event *>(sdl_event);
+    track_pad_down(event);
     if (!menu.ready) {
         return 0;
     }
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
-        // a controller connected: its own keys for the menu (L3 + R3), for a while (from the start of play, if
+        // a controller connected: its own keys for the menu (L3 + R3 or Start + Select), for a while (from the start of play, if
         // play has not started: the controllers connected at the start come as these too)
         use_pad(event.gdevice.which);
         if (!menu.hint.waiting) {
@@ -1319,7 +1402,7 @@ extern "C" int port_player_ui_event(const void *sdl_event) {
         }
         return 1;
     }
-    if (pad_chord(event)) {
+    if (pad_pair(event)) {
         return 1;
     }
     if (port_controls_event_presses(&event, ACTION_PLAYER_MENU) && !menu.in_setup) {
@@ -1341,7 +1424,8 @@ extern "C" int port_player_ui_event(const void *sdl_event) {
         if (event.key.scancode == SDL_SCANCODE_F11) {
             return 0; // (full screen: port/overlay/overlay.cpp's key, the menu open or not)
         }
-        int input = key_input(event.key.scancode, event.key.mod);
+        int row = port_controls_menu_row_pressed(&event); // (a key the player gave a menu's button, before its usual use)
+        int input = row >= 0 ? row_input(row) : key_input(event.key.scancode, event.key.mod);
         if (input >= 0 && (!event.key.repeat || repeats(input))) {
             menu.device = Device::keyboard;
             press(ui::MenuInput(input));
@@ -1355,23 +1439,36 @@ extern "C" int port_player_ui_event(const void *sdl_event) {
                 press(ui::MenuInput::next_tab); // (the setup's next page)
             } else {
                 toggle_open(false);
+                menu.closed_by_start = !menu.open;
             }
             break;
         }
-        int input = pad_input(event.gbutton.button);
+        int input = pad_input(event);
         if (input >= 0) {
             press(ui::MenuInput(input));
             pad_hold(input);
         }
         break;
     }
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION: // (a trigger; the sticks: pad_repeat)
+    case SDL_EVENT_JOYSTICK_BUTTON_DOWN: {
+        int input = pad_input(event);
+        if (input >= 0) {
+            use_pad(event.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN ? event.jbutton.which : event.gaxis.which);
+            press(ui::MenuInput(input));
+        }
+        break;
+    }
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        if (pad_input(event.gbutton.button) == menu.pad_held) {
+        if (dpad_input(event.gbutton.button) == menu.pad_held) {
             menu.pad_held = -1;
         }
         break;
     case SDL_EVENT_MOUSE_MOTION:
+        // (the mouse let go as the menu opens moves too, by nothing)
+        menu.pointer_moving = event.motion.xrel != 0.0f || event.motion.yrel != 0.0f;
         menu.context->ProcessMouseMove(mouse_x(event.motion.x), mouse_x(event.motion.y), 0);
+        menu.pointer_moving = false;
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         menu.context->ProcessMouseMove(mouse_x(event.button.x), mouse_x(event.button.y), 0);
@@ -1482,7 +1579,8 @@ extern "C" int port_player_ui_show(const char *tab_id) {
             ui::PadFamily family;
         } pads[] = {{"xbox", ui::PadFamily::xbox},
                     {"playstation", ui::PadFamily::playstation},
-                    {"nintendo", ui::PadFamily::nintendo}};
+                    {"nintendo", ui::PadFamily::nintendo},
+                    {"gamecube", ui::PadFamily::gamecube}};
         for (const auto &pad : pads) {
             if (name == pad.name) {
                 menu.device = Device::pad;
