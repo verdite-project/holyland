@@ -163,8 +163,15 @@ static void send_to_gamepad(void) {
 }
 
 /* ---- The pointer -------------------------------------------------------------------------------- */
+/* SDL keeps a controller's buttons from a window without the focus: the pointer keeps to the same */
+static int window_has_focus(void) {
+    SDL_Window *window = port_video_window();
+
+    return window == NULL || (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+}
+
 static PointsAt what_it_points_at(void) {
-    if (port_controls_device() != PORT_DEVICE_WII_REMOTE || !wii.state.pointer.shown) {
+    if (!window_has_focus() || port_controls_device() != PORT_DEVICE_WII_REMOTE || !wii.state.pointer.shown) {
         return POINTS_AT_NOTHING;
     }
     if (port_overlay_holds_input()) {

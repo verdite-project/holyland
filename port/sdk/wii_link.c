@@ -425,9 +425,10 @@ static void try_slot(const char *path, FILE *record) {
 }
 
 static size_t bytes_of(const char *hex, uint8_t out[WII_REPORT_SIZE]) {
+    const size_t pairs = strlen(hex) / 2;
     size_t n = 0;
 
-    for (unsigned int v; n < WII_REPORT_SIZE && sscanf(hex + n * 2, "%2x", &v) == 1; n++) {
+    for (unsigned int v; n < WII_REPORT_SIZE && n < pairs && sscanf(hex + n * 2, "%2x", &v) == 1; n++) {
         out[n] = (uint8_t)v;
     }
     return n;
@@ -468,10 +469,13 @@ static void replay(const char *path) {
 
 static void *wii_remote_reader(void *unused) {
     const char *replayed = getenv("KF4_WII_REPLAY"), *recorded = getenv("KF4_WII_RECORD");
-    FILE *record = recorded != NULL ? fopen(recorded, "w") : NULL;
+    FILE *record = recorded != NULL && replayed == NULL ? fopen(recorded, "w") : NULL;
     char slots[ADAPTER_SLOTS][PATH_SIZE];
 
     (void)unused;
+    if (recorded != NULL && replayed == NULL && record == NULL) {
+        fprintf(stderr, "[port] KF4_WII_RECORD: cannot write %s\n", recorded);
+    }
     if (replayed != NULL) {
         replay(replayed);
         return NULL;
