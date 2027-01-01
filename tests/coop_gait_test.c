@@ -211,7 +211,7 @@ static void try_body(float speed) {
         float span = fmaxf(most[i][0] - least[i][0], fmaxf(most[i][1] - least[i][1], most[i][2] - least[i][2]));
         CHECK(span > 0.1f);
     }
-    CHECK(fabsf(sway.lean.at) < 0.01f && fabsf(sway.bank.at) < 0.01f && fabsf(sway.trail.at) < 0.01f);
+    CHECK(fabsf(sway.lean[0].at) < 0.01f && fabsf(sway.lean[1].at) < 0.01f && fabsf(sway.trail.at) < 0.01f);
     CHECK(pose.loose < 0.01f && fabsf(pose.forearm[0][0]) < 0.05f);
 }
 

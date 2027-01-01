@@ -123,7 +123,7 @@ static void keep_balance(float speed) {
 
         CoopMove_Step(&move, &fighter, travel, 0.0f, 30.0f);
         CoopMove_Matrices(&move, &fighter, bones);
-        CHECK(frame < STOPS ? move.sway.lean.at > -0.02f : move.sway.lean.at < 0.02f || frame < STOPS + 10);
+        CHECK(frame < STOPS ? move.sway.lean[1].at < 0.02f : move.sway.lean[1].at > -0.02f || frame < STOPS + 10); /* (ahead is -z) */
         yaw = atan2f(bones[CHEST][8], bones[CHEST][10]);
         side = bones[CHEST][4];
         fore = bones[CHEST][6];
@@ -141,6 +141,89 @@ static void keep_balance(float speed) {
     CHECK(fabsf(side_least + side_most) < 0.03f && side_most < 0.12f);
 }
 
+static float part_along(const float from[16], const float to[16], const float axis[3]) {
+    return (to[12] - from[12]) * axis[0] + (to[13] - from[13]) * axis[1] + (to[14] - from[14]) * axis[2];
+}
+
+/* A leg swings ahead and back from the hips, never far to a side; degrees */
+static float splay(const float hips[16], const float thigh[16], const float shin[16]) {
+    float x = shin[12] - thigh[12], y = shin[13] - thigh[13], z = shin[14] - thigh[14];
+    return fabsf(asinf(part_along(thigh, shin, hips) / sqrtf(x * x + y * y + z * z))) * 57.3f;
+}
+
+/* Whichever way it goes, it goes as people do: legs in line with the hips, each arm with the other side's leg, and its
+   face where the player looks */
+static void go_every_way(float speed) {
+    enum { THIGHS = 1, SHINS, FEET, SIDE = 3, HEAD = 10, RIGHT_ARM = 11, RIGHT_HAND = 14, LEFT_ARM = 16, LEFT_HAND = 19, WAYS = 24, BEGINS = 45, ENDS = 240 };
+    CoopSkeleton fighter;
+    int way, frame, side;
+
+    make_fighter(&fighter);
+    for (way = 0; way < WAYS; way++) {
+        float angle = (float)way * 2.0f * 3.14159265f / (float)WAYS, together = 0.0f;
+        const float travel[3] = {-sinf(angle) * speed / 30.0f, 0.0f, -cosf(angle) * speed / 30.0f};
+        CoopMove move = {0};
+
+        for (frame = 0; frame < ENDS; frame++) {
+            float bones[COOP_POSE_BONES][16], stride, reach;
+
+            CoopMove_Step(&move, &fighter, travel, 0.0f, 30.0f);
+            CoopMove_Matrices(&move, &fighter, bones);
+            if (frame < BEGINS) {
+                continue;
+            }
+            for (side = 0; side < 2; side++) {
+                CHECK(splay(bones[0], bones[THIGHS + side * SIDE], bones[SHINS + side * SIDE]) < 38.0f);
+            }
+            CHECK(fabsf(atan2f(bones[HEAD][8], bones[HEAD][10])) < 0.2f);
+            stride = part_along(bones[FEET + SIDE], bones[FEET], bones[0] + 8);
+            reach = part_along(bones[RIGHT_ARM], bones[RIGHT_HAND], bones[8] + 8) - part_along(bones[LEFT_ARM], bones[LEFT_HAND], bones[8] + 8);
+            together += stride * reach;
+        }
+        CHECK(together < 0.0f);
+    }
+}
+
+/* Turned from one way to another at once, as keys do, nothing of it jumps: no bone turns much faster or slower from one
+   frame to the next */
+static void change_ways(void) {
+    enum { FRAMES = 4000, FOR = 18 };
+    CoopSkeleton fighter;
+    CoopMove move = {0};
+    float velocity[2] = {0.0f, 0.0f}, to[2] = {0.0f, 0.0f}, last[COOP_POSE_BONES][16], now[COOP_POSE_BONES][16];
+    float before[COOP_POSE_BONES] = {0.0f};
+    int frame, bone, i, jumps = 0;
+
+    make_fighter(&fighter);
+    srand(3);
+    for (frame = 0; frame < FRAMES; frame++) {
+        float travel[3] = {0.0f, 0.0f, 0.0f};
+
+        if (frame % FOR == 0) {
+            float angle = (float)(rand() % 8) * 3.14159265f / 4.0f, speed = rand() % 9 == 0 ? 0.0f : rand() % 4 == 0 ? 411.0f : 257.0f;
+            to[0] = sinf(angle) * speed;
+            to[1] = cosf(angle) * speed;
+        }
+        for (i = 0; i < 2; i++) { /* (the game's player takes a quarter of a second to his speed) */
+            velocity[i] += fmaxf(-40.0f, fminf(40.0f, to[i] - velocity[i]));
+            travel[i * 2] = velocity[i] / 30.0f;
+        }
+        CoopMove_Step(&move, &fighter, travel, 0.0f, 30.0f);
+        CoopMove_Matrices(&move, &fighter, now);
+        for (bone = 0; bone < COOP_POSE_BONES && frame > 0; bone++) {
+            float same = 0.0f, turned;
+            for (i = 0; i < 11; i++) {
+                same += now[bone][i] * last[bone][i];
+            }
+            turned = acosf(fmaxf(-1.0f, fminf(1.0f, (same - 1.0f) / 2.0f))) * 57.3f;
+            jumps += frame > 1 && fabsf(turned - before[bone]) > 25.0f;
+            before[bone] = turned;
+        }
+        memcpy(last, now, sizeof(last));
+    }
+    CHECK(jumps < FRAMES / 20);
+}
+
 int main(int argc, char **argv) {
     static uint8_t file[FILE_BYTES], disc[0x10000];
     CoopSkeleton skeleton;
@@ -151,6 +234,10 @@ int main(int argc, char **argv) {
     keep_balance(110.0f);
     keep_balance(257.0f);
     keep_balance(411.0f);
+    go_every_way(110.0f);
+    go_every_way(257.0f);
+    go_every_way(411.0f);
+    change_ways();
     make_chain(file);
     CHECK(CoopSkeleton_Read(file, sizeof(file), &skeleton));
     CoopMove_Matrices(&still, &skeleton, bones);

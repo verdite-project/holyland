@@ -4,7 +4,7 @@
    off balance, and it comes back as a weight on a spring does. Pure.
 
    Turns are radians about a bone's own axes, on top of the stance: x positive forwards (an arm: backwards), y to the
-   figure's right, z to its left. */
+   figure's right, z to its left. Those of the trunk tip it as the hips see it, whichever way the bone itself is turned. */
 #ifndef COOP_SWAY_H
 #define COOP_SWAY_H
 
@@ -16,10 +16,11 @@ typedef struct {
 
 /* All 0: at rest */
 typedef struct {
-    CoopSpring lean, bank;  /* thrown forwards and to the left by a change of speed or a turn */
+    CoopSpring lean[2];     /* thrown over by a change of speed or a turn, along the world's x and z: its hips turn under it */
     CoopSpring trail;       /* how far the chest is behind the hips in a turn */
     float velocity[3];      /* the gait's, and its facing, a frame ago */
     float facing;
+    CoopStride stride;      /* the gait's, a moment late: no arm is thrown into its swing. Its way is 0 long standing */
     float idle_seconds;
     uint8_t begun;
 } CoopSway;
@@ -27,7 +28,7 @@ typedef struct {
 typedef struct {
     float hips[3], waist[3], chest[3], neck[3];
     float shoulder[COOP_FEET][3], forearm[COOP_FEET][3], hand[COOP_FEET][3]; /* by COOP_FOOT_ side */
-    float hips_aside, hips_down; /* how far they move */
+    float hips_aside, hips_down; /* how far they move; aside is to their own left */
     float loose; /* 0 to 1: how much of the stance's hold on the arms is let go */
 } CoopSwayPose;
 

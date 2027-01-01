@@ -12,6 +12,7 @@
 #define ANGLE_MOST 100.0f  /* a stance's angles and places are far below these; more is a broken file */
 #define PLACE_MOST 10000.0f
 #define EASE_SECONDS 0.07f
+#define CHEST_BACK 0.45f     /* of the hips' turn towards where it goes, what the chest takes back towards where it looks */
 
 /* the bones by what they are: legs hang from the hips, the rest from the spine (the figure faces -z; `right` is the side that holds the weapon) */
 enum { HIPS = 0, RIGHT_THIGH = 1, RIGHT_SHIN, RIGHT_FOOT, LEFT_THIGH, LEFT_SHIN, LEFT_FOOT, WAIST, CHEST, NECK, HEAD,
@@ -330,7 +331,7 @@ static void turn_foot(float foot[16], const float stance[16], float pitch, float
 static void place_leg(const LegBones *leg, const float stance[COOP_POSE_BONES][16], const CoopGaitPose *pose, int i, float grip,
                       float bones[COOP_POSE_BONES][16]) {
     float *thigh = bones[leg->thigh], *shin = bones[leg->shin], *foot = bones[leg->foot];
-    float stance_way[3], way[3], ankle[3], points = 0.5f * (pose->foot_yaw[i] + pose->hips_turn);
+    float stance_way[3], way[3], ankle[3], points = pose->hips_turn + 0.5f * remainderf(pose->foot_yaw[i] - pose->hips_turn, 2.0f * PI);
     int axis;
 
     CoopLeg_KneeWay(stance[leg->thigh], stance[leg->shin], stance[leg->foot], stance_way);
@@ -389,6 +390,15 @@ static void add(float turn[3], const float more[3], float part) {
     }
 }
 
+/* a turn given as the hips see it, for a bone turned by yaw against them */
+static void add_tipped(float turn[3], const float more[3], float yaw, float part) {
+    float s = sinf(yaw), c = cosf(yaw);
+
+    turn[0] += (more[0] * c - more[2] * s) * part;
+    turn[1] += more[1] * part;
+    turn[2] += (more[0] * s + more[2] * c) * part;
+}
+
 /* an arm let down from the stance to hang at the side, and swung. One held high keeps to the stance: it is a guard, or
    one of two hands on a weapon, which the left keeps to when the right does */
 static void add_arm(const CoopSkeleton *skeleton, const CoopSwayPose *sway, int side, float part, float turns[COOP_POSE_BONES][3]) {
@@ -412,6 +422,7 @@ static void add_arm(const CoopSkeleton *skeleton, const CoopSwayPose *sway, int 
 static void add_walk(const CoopSkeleton *skeleton, const CoopGaitPose *gait, const CoopSwayPose *sway, float grip, float busy,
                      float turns[COOP_POSE_BONES][3]) {
     static const int trunk[] = {HIPS, WAIST, CHEST, NECK, HEAD};
+    float chest_back, neck_back; /* from where the hips point to where it looks, each its part of the way */
     size_t i;
 
     /* a stance is a fighter's, aslant and bent to a side: going somewhere, all of the trunk squares up */
@@ -421,12 +432,15 @@ static void add_walk(const CoopSkeleton *skeleton, const CoopGaitPose *gait, con
         turns[trunk[i]][2] -= stance[2] * gait->upright * grip;
     }
     turns[HIPS][1] += gait->hips_turn * grip;
-    turns[CHEST][1] -= 0.55f * gait->hips_turn * grip;
-    turns[HEAD][1] -= 0.45f * gait->hips_turn * grip;
+    chest_back = -(CHEST_BACK + 0.25f * busy) * gait->hips_turn;
+    neck_back = 0.45f * (-gait->hips_turn - chest_back);
+    turns[CHEST][1] += chest_back * grip;
+    turns[NECK][1] += neck_back * grip;
+    turns[HEAD][1] += (-gait->hips_turn - chest_back - neck_back) * grip;
     add(turns[HIPS], sway->hips, grip);
-    add(turns[WAIST], sway->waist, grip);
-    add(turns[CHEST], sway->chest, grip * (1.0f - 0.6f * busy));
-    add(turns[NECK], sway->neck, grip);
+    add_tipped(turns[CHEST], sway->waist, chest_back, grip);
+    add_tipped(turns[CHEST], sway->chest, chest_back, grip * (1.0f - 0.6f * busy));
+    add_tipped(turns[NECK], sway->neck, chest_back + neck_back, grip);
     add_arm(skeleton, sway, COOP_FOOT_RIGHT, grip * (1.0f - busy), turns);
     add_arm(skeleton, sway, COOP_FOOT_LEFT, grip * (1.0f - busy), turns);
 }
@@ -458,7 +472,8 @@ void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float
     CoopGait_Pose(&move->gait, homes, &pose);
     CoopSway_Pose(&move->sway, &move->gait, &sway);
     add_walk(skeleton, &pose, &sway, grip, move->busy, turns);
-    hips[0] += sway.hips_aside * grip;
+    hips[0] += sway.hips_aside * cosf(pose.hips_turn) * grip;
+    hips[2] -= sway.hips_aside * sinf(pose.hips_turn) * grip;
     hips[1] += sway.hips_down * grip;
     spare_waist(turns);
     chain(skeleton, (float)move->stance_frame, turns, hips, move->pitch, bones);

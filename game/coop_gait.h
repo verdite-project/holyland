@@ -23,6 +23,7 @@ typedef struct {
     float yaw;      /* the world's */
     float from[3], from_yaw; /* where it was lifted */
     float swing;    /* 0 to 1, its way through a step */
+    float pitch;    /* CoopGaitPose's */
     uint8_t lifted;
 } CoopFoot;
 
@@ -33,10 +34,12 @@ typedef struct {
     float facing;
     float phase;       /* 0 to 1, a step of each foot; the right comes down at 0 */
     float hips_turn;   /* towards where it goes */
+    float hips_turn_speed; /* a second */
     uint8_t backing;   /* it goes back, so that is away from it */
     uint8_t placed;
     uint8_t striding;
     float upright;     /* 0 in its stance to 1 in a walker's posture, which it takes a moment to go between */
+    float lasting_speed; /* its speed, which a turn back through standing still does not bring down at once */
     float usual_speed; /* of the last moments: whether it walks or runs goes by this, not by each frame's */
 } CoopGait;
 
