@@ -19,9 +19,12 @@
 #define SECTOR_BYTES 2048u
 #define FLASH_FRAMES 3
 #define GAME_FRAMES_A_SECOND 30.0f
-#define NAME_HEIGHT 215.0f   /* world units above where it stands (up is -y) */
+/* The menu's figure is 172 units tall, its eyes at about 160; the player's own eyes are 220 above the feet
+   (GameLoop_UpdateCamera). 1.4 is also what the game draws many of its own people at (model_scale_percent). */
+#define FIGURE_SCALE 1.4f
+#define NAME_HEIGHT 275.0f   /* world units above where it stands (up is -y); the tallest helm's top is at 259 */
 #define BODY_RADIUS 40.0f
-#define BODY_HEIGHT 190.0f
+#define BODY_HEIGHT 240.0f
 #define WORLD_REACH 1.0e6f   /* no place in the game is as far from the origin */
 
 typedef struct {
@@ -158,7 +161,8 @@ static void make_figure(Body *body, int index, const CoopWorn *worn) {
     memset(parts[index], 0, sizeof(parts[index]));
     Model_SetUpSkinned(&body->model, &file, &work);
     body->model.texture_data = (sptr)(models[index] + textures_at);
-    body->model.scale_x = body->model.scale_y = body->model.scale_z = body->model.scale_w = 1.0f;
+    body->model.scale_x = body->model.scale_y = body->model.scale_z = FIGURE_SCALE;
+    body->model.scale_w = 1.0f;
     body->model.radius = BODY_HEIGHT;
     body->entity.model = (EntityModel *)&body->model;
     body->entity.pool_slot_index = -1;
@@ -242,15 +246,17 @@ static void light(Body *body) {
 }
 
 static void pose_model(Body *body) {
-    float bones[COOP_FIGURE_BONES][16];
+    float bones[COOP_FIGURE_BONES][16], sized[16];
     int i;
 
     CoopMove_Matrices(&body->move, &body->skeleton, bones);
     for (i = 0; i < COOP_FIGURE_BONES; i++) {
         memcpy(body->model.parts[i].matrix, bones[i], sizeof(bones[i]));
     }
+    memcpy(sized, identity_matrix, sizeof(sized));
+    sized[0] = sized[5] = sized[10] = FIGURE_SCALE;
     /* (the figure faces -z, a heading of 0 looks along +z) */
-    sceVu0RotMatrixY(body->model.model_matrix, identity_matrix, body->model.rotation.y > 0.0f ? body->model.rotation.y - 3.14159265f : body->model.rotation.y + 3.14159265f);
+    sceVu0RotMatrixY(body->model.model_matrix, sized, body->model.rotation.y > 0.0f ? body->model.rotation.y - 3.14159265f : body->model.rotation.y + 3.14159265f);
     sceVu0TransMatrix(body->model.model_matrix, body->model.model_matrix, &body->model.position);
     Model_UpdateSkinnedBonePoints(&body->model);
 }
