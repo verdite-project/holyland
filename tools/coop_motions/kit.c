@@ -35,6 +35,7 @@ static uint8_t *read_all(const char *name, size_t *size) {
 Kit *kit_open(const char *stance, const char *weapon, int number, int hands, float from, float to, float ahead, float aside) {
     const float travel[3] = {aside / 30.0f, 0.0f, -ahead / 30.0f};
     Kit *kit = calloc(1, sizeof(*kit));
+    const CoopMove nowhere = {0};
     size_t size;
     uint8_t *data = read_all(stance, &size);
     int i;
@@ -56,7 +57,7 @@ Kit *kit_open(const char *stance, const char *weapon, int number, int hands, flo
         CoopMove_Step(&kit->standing, &kit->skeleton, travel, 0.0f, 30.0f);
     }
     kit->standing.busy = 1.0f;
-    CoopMove_Matrices(&kit->standing, &kit->skeleton, kit->stance);
+    CoopMove_Matrices(&nowhere, &kit->skeleton, kit->stance); /* (on no ground yet: the stance as the file has it, which the game adds a motion to) */
     return kit;
 }
 
