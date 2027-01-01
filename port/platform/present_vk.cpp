@@ -2055,8 +2055,9 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     if (menu) {
         ui_vk_prepare(cmd, pr.frame); // (its textures' uploads: outside the render pass)
     }
-    float mark_x = 0.0f, mark_y = 0.0f; // (a Wii Remote's pointer, by its newest report)
-    const bool marked = ui_vk_prepare_mark(cmd, pr.frame, port_wii_remote_mark(&mark_x, &mark_y), pr.extent.height);
+    float mark_x = 0.0f, mark_y = 0.0f; // (a Wii Remote's reticle, by its newest report)
+    const bool marked = port_wii_remote_reticle(&mark_x, &mark_y) &&
+                        ui_vk_prepare_mark(cmd, pr.frame, mark_x, mark_y, pr.extent.width, pr.extent.height);
 #else
     const bool marked = false;
 #endif

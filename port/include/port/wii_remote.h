@@ -5,11 +5,10 @@
    guide, the d-pad, and misc2 a swing. Its left stick is the Nunchuk's. Its right stick is the pointer in play: the view
    turns toward where it points, outside a calm zone, at the speeds any right stick has.
 
-   The pointer is shown as a reticle in play, where magic goes (port_wii_remote_aim), and as an arrow in the menus that
-   take pointing: there A clicks what is under it, or confirms as ever when nothing is, and the d-pad puts it away until
-   the hand moves. Only while the remote is what the player used last.
+   The pointer is play's alone, shown as a reticle, where magic goes (port_wii_remote_aim), while the remote is what the
+   player used last. Every menu is the d-pad's.
 
-   The main thread's, but port_wii_remote_mark. Nothing under a pad script. */
+   The main thread's, but for what says any thread. Nothing under a pad script. */
 #ifndef PORT_WII_REMOTE_H
 #define PORT_WII_REMOTE_H
 
@@ -27,20 +26,13 @@ void port_wii_remote_poll(void);
 int port_wii_remote_is(uint32_t joystick);
 int port_wii_remote_connected(void);
 
-/* The pointer's mouse events, which only the menus over the game get, have this for their mouse (SDL_MouseID) */
-#define WII_REMOTE_MOUSE 0x576969u
-
-/* The arrow over the game's own menus (port/include/port/menu_pointer.h), in the window, 0 to 1 across and down; 0 when
-   there is none. `clicking`: A is down on something. */
-int port_wii_remote_arrow(double *x, double *y, int *clicking);
-
 /* Where the reticle is in the game's picture, 0 to 1 across and down; 0: no reticle, magic goes where the view does */
 int port_wii_remote_aim(float *x, float *y);
 
-/* (any thread) What is drawn for the pointer now, and where in the window, 0 to 1 across and down, by the remote's newest
-   report */
-typedef enum { POINTER_MARK_NONE, POINTER_MARK_RETICLE, POINTER_MARK_ARROW } PointerMark;
-PointerMark port_wii_remote_mark(float *x, float *y);
+/* (any thread) Where the reticle is drawn in the window, 0 to 1 across and down, by the remote's newest report; 0: nowhere */
+int port_wii_remote_reticle(float *x, float *y);
+/* (any thread) How fast it turns the view, each axis -1 to 1 (y down): 0 in the calm zone */
+void port_wii_remote_turn(float *x, float *y);
 
 /* ---- Settings (settings.json "controls") -------------------------------------------------------- */
 int port_wii_swing(void); /* a WiiSwingSensitivity (port/include/port/wii_swing.h) */

@@ -99,10 +99,6 @@ static int line_pointed(void) {
     return best;
 }
 
-int port_menu_pointer_on_line(void) {
-    return port_menu_pointer_active() && line_pointed() >= 0;
-}
-
 static void log_frame(int cursor_line, int pointed, MenuPointerMove move) {
     const LineSet *set = &mp.sets[mp.drawing ^ 1];
     static int last_count = -1;

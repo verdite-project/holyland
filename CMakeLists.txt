@@ -232,6 +232,7 @@ add_library(kf4_port STATIC
     port/sdk/controller_layouts.c
     port/sdk/controller_presets.c
     port/sdk/gamecube_pad.c
+    port/platform/player_action.c
     port/sdk/wii_link.c
     port/sdk/wii_pointer.c
     port/sdk/wii_protocol.c
@@ -623,7 +624,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
                     port/ui/setting_row.cpp port/ui/rows_rml.cpp port/ui/setup_pages.cpp port/ui/setup_model.cpp
                     port/ui/setup_view.cpp port/ui/ui_render.cpp port/ui/ui_ties.cpp port/ui/game_menu_art.cpp
                     port/ui/pad_glyphs.cpp port/ui/key_glyphs.cpp port/ui/emulator_saves.cpp
-                    port/ui/pointer_marks.cpp
+                    port/ui/pointer_marks.cpp port/ui/reticle_motion.cpp port/ui/pointer_trail.cpp port/ui/hud_art.cpp
                     # the profiler (Shift+P, port/ui/profiler_overlay.hpp)
                     port/ui/profiler_overlay.cpp port/ui/profiler_charts.cpp port/ui/frame_snapshot.cpp
                     port/ui/run_snapshot.cpp
@@ -832,7 +833,7 @@ target_sources(kf4_port PRIVATE port/platform/hands.c port/platform/hands_rules.
 # the HUD's fade when idle (port/include/port/hud_fade.h): the setting and timing, and what wakes it
 target_sources(kf4_port PRIVATE port/platform/hud_fade.c)
 target_sources(game_data PRIVATE game/hud_fade.c)
-target_sources(game_data PRIVATE game/magic_aim.c game/aim_angles.c) # magic cast at a pointer's reticle (game/magic_aim.h)
+target_sources(game_data PRIVATE game/magic_aim.c game/aim_angles.c game/player_action.c) # magic cast at a pointer's reticle (game/magic_aim.h)
 target_sources(game_data PRIVATE game/bow_reticle.c game/arrow_path.c) # where the bow's arrow will land (game/bow_reticle.h)
 # the game's main is called by the host's (port/platform/main_host.c)
 set_source_files_properties(${KF4_SRC}/src/game/main.c PROPERTIES
@@ -1419,16 +1420,23 @@ if(KF4_TESTS)
     add_test(NAME aim_angles COMMAND aim_angles_test)
 endif()
 
-# a Wii Remote's reticle and arrow, as triangles (port/ui/pointer_marks.cpp)
-add_executable(pointer_marks_test tests/pointer_marks_test.cpp port/ui/pointer_marks.cpp)
-target_include_directories(pointer_marks_test PRIVATE port/ui)
-set_target_properties(pointer_marks_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-if(NOT WIN32)
-    target_compile_options(pointer_marks_test PRIVATE -Wall -Wextra -Wshadow)
-endif()
-if(KF4_TESTS)
-    add_test(NAME pointer_marks COMMAND pointer_marks_test)
-endif()
+# a Wii Remote's reticle: what is drawn (port/ui/pointer_marks.cpp, pointer_trail.cpp), how it moves with the play
+# (reticle_motion.cpp, told by port/platform/player_action.c), and the HUD's picture its stone is from (hud_art.cpp)
+add_executable(pointer_marks_test tests/pointer_marks_test.cpp port/ui/pointer_marks.cpp port/ui/hud_art.cpp)
+add_executable(hud_art_test tests/hud_art_test.cpp port/ui/hud_art.cpp)
+add_executable(pointer_trail_test tests/pointer_trail_test.cpp port/ui/pointer_trail.cpp)
+add_executable(reticle_motion_test tests/reticle_motion_test.cpp port/ui/reticle_motion.cpp port/platform/player_action.c)
+foreach(KF4_MARK_TEST pointer_marks pointer_trail hud_art reticle_motion)
+    target_include_directories(${KF4_MARK_TEST}_test PRIVATE port/ui port/include)
+    set_target_properties(${KF4_MARK_TEST}_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    if(NOT WIN32)
+        target_compile_options(${KF4_MARK_TEST}_test PRIVATE -Wall -Wextra -Wshadow)
+        target_link_libraries(${KF4_MARK_TEST}_test PRIVATE m)
+    endif()
+    if(KF4_TESTS)
+        add_test(NAME ${KF4_MARK_TEST} COMMAND ${KF4_MARK_TEST}_test)
+    endif()
+endforeach()
 
 # the flight of the bow's reticle (game/arrow_path.c)
 add_executable(arrow_path_test tests/arrow_path_test.c game/arrow_path.c)

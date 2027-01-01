@@ -36,7 +36,6 @@
    Mouse look turns the player in Player_Move, where the game adds the pad's turning (port_mouse_look): each
    movement is applied once, so it neither coasts nor builds speed. A mouse button held as play starts or stops
    does nothing until it is let go (a menu's click does not become an attack). A pad script (--input) turns all of this off, so scripted runs stay the same. */
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1501,61 +1500,30 @@ void port_controls_sample_mouse(void) {
     lead_waiting();
 }
 
-/* A place in the window (its units) as a fraction of the menus' 4:3 2D (port_menu_pointer_mouse); 0 with no picture.
-   With widescreen the 2D is squeezed into the picture's 4:3 middle (port/platform/gs.c). */
-static int window_to_2d(SDL_Window *window, double at_x, double at_y, double *x, double *y) {
+/* Where the mouse is over the menus' 4:3 2D, as a fraction (port_menu_pointer_mouse): 0 when it is not over
+   the window. With widescreen the 2D is squeezed into the picture's 4:3 middle (port/platform/gs.c). */
+static int mouse_over_2d(double *x, double *y) {
+    SDL_Window *window = SDL_GetMouseFocus();
+    float mouse_x = 0.0f, mouse_y = 0.0f;
     int out_w = 0, out_h = 0, place_x, place_y, place_w, place_h;
 
+    if (window == NULL) {
+        return 0;
+    }
+    SDL_GetMouseState(&mouse_x, &mouse_y);
     SDL_GetWindowSize(window, &out_w, &out_h);
     port_video_fit(out_w, out_h, &place_x, &place_y, &place_w, &place_h);
     if (place_w <= 0 || place_h <= 0) {
         return 0;
     }
-    *x = (at_x - place_x + 0.5) / place_w;
-    *y = (at_y - place_y + 0.5) / place_h;
+    *x = (mouse_x - place_x + 0.5) / place_w;
+    *y = (mouse_y - place_y + 0.5) / place_h;
     if (port_widescreen()) {
         PortShape shape = port_picture_shape();
         double squeeze = (double)port_shape_squeeze_num(shape) / (double)port_shape_squeeze_den(shape);
 
         *x = (*x - (1.0 - squeeze) / 2.0) / squeeze;
     }
-    return 1;
-}
-
-/* Where the mouse is over the menus' 2D: 0 when it is not over the window */
-static int mouse_over_2d(double *x, double *y) {
-    SDL_Window *window = SDL_GetMouseFocus();
-    float mouse_x = 0.0f, mouse_y = 0.0f;
-
-    if (window == NULL) {
-        return 0;
-    }
-    SDL_GetMouseState(&mouse_x, &mouse_y);
-    return window_to_2d(window, mouse_x, mouse_y, x, y);
-}
-
-/* The Wii Remote's arrow (port/include/port/wii_remote.h) as the menus' pointer; 0 when it shows none */
-static int feed_wii_arrow(void) {
-    static double previous_x, previous_y;
-    static int was_clicking;
-    double x, y;
-    int width = 0, height = 0, clicking;
-
-    if (!port_wii_remote_arrow(&x, &y, &clicking)) {
-        was_clicking = 0;
-        return 0;
-    }
-    SDL_GetWindowSize(port_video_window(), &width, &height);
-    if (!window_to_2d(port_video_window(), x * width, y * height, &x, &y)) {
-        return 0;
-    }
-    /* (a hand is never quite still: it points anew once it has moved some) */
-    port_menu_pointer_mouse(x, y, fabs(x - previous_x) + fabs(y - previous_y) > 0.01, clicking && !was_clicking);
-    if (fabs(x - previous_x) + fabs(y - previous_y) > 0.01) {
-        previous_x = x;
-        previous_y = y;
-    }
-    was_clicking = clicking;
     return 1;
 }
 
@@ -1569,10 +1537,6 @@ static void feed_menu_pointer(int pointing, unsigned int mouse) {
     int clicks;
 
     if (port_options.input != NULL || port_options.record_input != NULL) {
-        return;
-    }
-    if (pointing && feed_wii_arrow()) {
-        previous_mouse = mouse;
         return;
     }
     if (!pointing || !pc.focused || !mouse_over_2d(&x, &y)) {

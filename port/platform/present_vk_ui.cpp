@@ -8,14 +8,20 @@
 // buffers, freed when the slot comes round again.
 #include "present_vk_ui.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
 #include "../ui/pointer_marks.hpp"
 #include "../ui/shaders/ui_spirv.h"
 #include "kept_menu.hpp"
+
+extern "C" {
+#include "port/platform.h"
+}
 
 namespace {
 
@@ -89,14 +95,29 @@ struct Slot {
     uint64_t holds = 0; // the kept picture (KeptMenu::number) they have; 0: none
     Buffer mark_vertices, mark_indices; // the pointer's
     uint32_t mark_index_count = 0;
-    PointerMark mark = POINTER_MARK_NONE; // which they have, and the window's height it is for
-    uint32_t mark_height = 0;
     std::vector<Buffer> staging; // this slot's uploads, freed when it comes round again
 };
 
 struct Release {
     ui::TextureId id;
     uint64_t when; // freed at this prepare count, when no frame in flight can draw it
+};
+
+// The pointer's mark as it is painted now: painted again for another window's height
+struct PointerDrawer {
+    std::optional<ui::HudPicture> frame; // none until the disc is there
+    ui::ReticleMotion motion;
+    ui::PointerTrail trail;
+    ui::PaintedMark painted;
+    Texture texture;
+    uint32_t height = 0; // the window's it is painted for; 0: not painted
+    bool has_frame = false; // it was painted with the frame there
+    uint64_t prepared = 0;
+    struct Old {
+        Texture texture;
+        uint64_t when; // freed at this prepare count, when no frame in flight can draw it
+    };
+    std::vector<Old> old;
 };
 
 struct Drawer {
@@ -117,6 +138,7 @@ struct Drawer {
     uint64_t prepared = 0;
     KeptMenu kept;
     Slot slots[MAX_SLOTS];
+    PointerDrawer pointer;
 };
 Drawer d;
 
@@ -291,12 +313,43 @@ bool upload_white(VkCommandBuffer cmd, Slot &slot) {
     return d.white_uploaded;
 }
 
+void free_old_marks(PointerDrawer &pointer) {
+    auto kept = std::partition(pointer.old.begin(), pointer.old.end(),
+                               [&pointer](const PointerDrawer::Old &old) { return old.when > pointer.prepared; });
+    std::for_each(kept, pointer.old.end(), [](PointerDrawer::Old &old) { free_texture(old.texture); });
+    pointer.old.erase(kept, pointer.old.end());
+}
+
+// The mark's sprites made, in cmd, unless they are there already
+bool paint_pointer(VkCommandBuffer cmd, Slot &slot, uint32_t height) {
+    PointerDrawer &pointer = d.pointer;
+    if (pointer.height == height && pointer.has_frame == pointer.frame.has_value()) {
+        return true;
+    }
+    ui::PaintedMark painted = ui::paint_mark(pointer.frame.value_or(ui::HudPicture()), height);
+    const uint32_t across = uint32_t(painted.width), down = uint32_t(painted.height);
+    Texture texture;
+    if (!make_texture(across, down, texture)) {
+        return false;
+    }
+    if (!upload(cmd, slot, texture, across, down, painted.rgba.data())) {
+        free_texture(texture);
+        return false;
+    }
+    if (pointer.height != 0) {
+        pointer.old.push_back({pointer.texture, pointer.prepared + d.frames});
+    }
+    pointer.texture = texture;
+    pointer.painted = std::move(painted);
+    pointer.height = height;
+    pointer.has_frame = pointer.frame.has_value();
+    return true;
+}
+
 // The pointer's triangles into the slot's buffers
-bool write_mark(Slot &slot, PointerMark mark, uint32_t height) {
-    const ui::MarkShape shape = mark == POINTER_MARK_RETICLE ? ui::reticle_shape(height) : ui::arrow_shape(height);
+bool write_mark(Slot &slot, const ui::MarkShape &shape) {
     const VkDeviceSize vertex_bytes = shape.vertices.size() * sizeof(ui::Vertex);
     const VkDeviceSize index_bytes = shape.indices.size() * sizeof(uint32_t);
-    slot.mark = POINTER_MARK_NONE;
     if (!fit_buffer(slot.mark_vertices, vertex_bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) ||
         !fit_buffer(slot.mark_indices, index_bytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) {
         return false;
@@ -304,8 +357,6 @@ bool write_mark(Slot &slot, PointerMark mark, uint32_t height) {
     std::memcpy(slot.mark_vertices.map, shape.vertices.data(), size_t(vertex_bytes));
     std::memcpy(slot.mark_indices.map, shape.indices.data(), size_t(index_bytes));
     slot.mark_index_count = uint32_t(shape.indices.size());
-    slot.mark = mark;
-    slot.mark_height = height;
     return true;
 }
 
@@ -466,6 +517,10 @@ void ui_vk_close() {
     for (auto &entry : d.textures) {
         free_texture(entry.second);
     }
+    free_texture(d.pointer.texture);
+    for (PointerDrawer::Old &old : d.pointer.old) {
+        free_texture(old.texture);
+    }
     free_texture(d.white);
     if (d.pipeline != VK_NULL_HANDLE) {
         d.vk.vkDestroyPipeline(d.device, d.pipeline, nullptr);
@@ -488,6 +543,9 @@ void ui_vk_close() {
 void ui_vk_keep(const ui::Frame *frame) {
     if (d.up) {
         d.kept.keep(frame);
+        if (!d.pointer.frame && port_wii_remote_connected()) {
+            d.pointer.frame = ui::load_hud_frame();
+        }
     }
 }
 
@@ -607,13 +665,23 @@ void ui_vk_draw(VkCommandBuffer cmd, uint32_t slot_index, uint32_t width, uint32
     }
 }
 
-bool ui_vk_prepare_mark(VkCommandBuffer cmd, uint32_t slot_index, PointerMark mark, uint32_t height) {
-    if (!d.up || mark == POINTER_MARK_NONE || slot_index >= d.frames || height == 0) {
+bool ui_vk_prepare_mark(VkCommandBuffer cmd, uint32_t slot_index, float at_x, float at_y, uint32_t width, uint32_t height) {
+    if (!d.up || slot_index >= d.frames || height == 0) {
         return false;
     }
     Slot &slot = d.slots[slot_index];
-    return upload_white(cmd, slot) &&
-           ((slot.mark == mark && slot.mark_height == height) || write_mark(slot, mark, height));
+    PointerDrawer &pointer = d.pointer;
+    pointer.prepared++;
+    free_old_marks(pointer);
+    if (!paint_pointer(cmd, slot, height)) {
+        return false;
+    }
+    const double now_s = port_wall_seconds();
+    ui::Way turn;
+    port_wii_remote_turn(&turn.x, &turn.y);
+    const float to_hud = 1 / pointer.painted.pixels;
+    const auto ghosts = pointer.trail.step(at_x * float(width) * to_hud, at_y * float(height) * to_hud, now_s);
+    return write_mark(slot, ui::lay_out_mark(pointer.painted, pointer.motion.step(port_player_action(), turn, now_s), ghosts));
 }
 
 void ui_vk_draw_mark(VkCommandBuffer cmd, uint32_t slot_index, float at_x, float at_y, uint32_t width, uint32_t height) {
@@ -625,7 +693,7 @@ void ui_vk_draw_mark(VkCommandBuffer cmd, uint32_t slot_index, float at_x, float
     d.vk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.pipeline);
     d.vk.vkCmdBindVertexBuffers(cmd, 0, 1, &slot.mark_vertices.buffer, &offset);
     d.vk.vkCmdBindIndexBuffer(cmd, slot.mark_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
-    d.vk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, &d.white.set, 0, nullptr);
+    d.vk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, &d.pointer.texture.set, 0, nullptr);
     d.vk.vkCmdSetViewport(cmd, 0, 1, &viewport);
     d.vk.vkCmdSetScissor(cmd, 0, 1, &scissor);
     d.vk.vkCmdPushConstants(cmd, d.layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);

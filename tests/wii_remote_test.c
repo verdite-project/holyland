@@ -1,12 +1,11 @@
 /* port/sdk/wii_remote.c: each of the Wii Remote's buttons is the gamepad button it says, as SDL reads it back; its
-   pointer turns the view in play, clicks in menus and is put away by the d-pad. The reader and the rest of the port are
+   pointer turns the view in play and is gone in menus. The reader and the rest of the port are
    stood in for here. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "port/controls.h"
-#include "port/menu_pointer.h"
 #include "port/overlay.h"
 #include "port/own_text.h"
 #include "port/platform.h"
@@ -23,7 +22,7 @@ static void check(const char *what, int ok) {
 
 /* ---- What the remote and the port do now --------------------------------------------------------- */
 static WiiState remote = {.connected = 1, .nunchuk = 1};
-static int in_menus, on_line, rumbling;
+static int in_menus, layer_open, rumbling;
 
 void wii_link_start(void) {
 }
@@ -49,17 +48,7 @@ int port_controls_in_menus(void) {
     return in_menus;
 }
 int port_overlay_holds_input(void) {
-    return 0;
-}
-int port_overlay_event(const void *event) {
-    (void)event;
-    return 0;
-}
-int port_menu_pointer_active(void) {
-    return in_menus;
-}
-int port_menu_pointer_on_line(void) {
-    return on_line;
+    return layer_open;
 }
 void *port_video_window(void) {
     return NULL;
@@ -119,36 +108,28 @@ static WiiState pointing(float x, float y, uint32_t buttons) {
 }
 
 static void test_pointer(SDL_Gamepad *pad) {
-    double x, y;
-    int clicking;
-    float mark_x, mark_y;
+    float x, y, mark_x, mark_y;
 
     poll((WiiState){.stick_x = 1, .stick_y = 1});
     check("the Nunchuk's stick is the left one, up as SDL has it",
           SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) > 32000 && SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) < -32000);
     poll(pointing(0.9f, 0, 0));
     check("pointing right turns right", SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX) > 8000);
-    check("a reticle in play", port_wii_remote_mark(&mark_x, &mark_y) == POINTER_MARK_RETICLE && mark_x > 0.94f);
-    in_menus = 1;
-    poll(pointing(0.9f, 0, 0));
-    check("the view rests in menus", SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX) == 0);
-    check("an arrow there", port_wii_remote_mark(&mark_x, &mark_y) == POINTER_MARK_ARROW &&
-                                port_wii_remote_arrow(&x, &y, &clicking) && !clicking);
-    poll(pointing(0.9f, 0, WII_BUTTON_A));
-    check("A confirms with nothing under the arrow",
-          SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH) && port_wii_remote_arrow(&x, &y, &clicking) && !clicking);
-    poll(pointing(0.9f, 0, 0));
-    on_line = 1;
-    poll(pointing(0.9f, 0, WII_BUTTON_A));
-    check("and clicks a line, without confirming too",
-          !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH) && port_wii_remote_arrow(&x, &y, &clicking) && clicking);
-    poll(pointing(0.9f, 0, WII_BUTTON_DOWN));
-    check("the d-pad puts the arrow away", !port_wii_remote_arrow(&x, &y, &clicking));
-    poll(pointing(0.87f, 0, 0));
-    check("a shaking hand does not bring it back", !port_wii_remote_arrow(&x, &y, &clicking));
-    poll(pointing(0.5f, 0, 0));
-    check("a moving one does", port_wii_remote_arrow(&x, &y, &clicking));
-    in_menus = 0;
+    check("a reticle in play", port_wii_remote_reticle(&mark_x, &mark_y) && mark_x > 0.94f);
+    port_wii_remote_turn(&x, &y);
+    check("and it says which way the view turns", x > 0.2f && y == 0);
+    poll(pointing(0, 0, 0));
+    port_wii_remote_turn(&x, &y);
+    check("none in the calm zone", x == 0 && y == 0);
+    for (int i = 0; i < 2; i++) {
+        in_menus = i == 0;
+        layer_open = i == 1;
+        poll(pointing(0.9f, 0, WII_BUTTON_A));
+        check(i == 0 ? "no pointer in the game's menus" : "nor in the menus over the game",
+              !port_wii_remote_reticle(&mark_x, &mark_y) && SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX) == 0);
+        check("and A confirms", SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH));
+    }
+    in_menus = layer_open = 0;
 }
 
 int main(void) {

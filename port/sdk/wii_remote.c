@@ -40,7 +40,6 @@ void port_wii_set_bar_above(int above) {
 #include <stdio.h>
 
 #include "port/controls.h"
-#include "port/menu_pointer.h"
 #include "port/overlay.h"
 #include "port/own_text.h"
 #include "port/platform.h"
@@ -48,23 +47,14 @@ void port_wii_set_bar_above(int above) {
 #include "port/present_vk.h"
 #include "port/wii_link.h"
 
-/* The places it can be pointed at besides play */
-typedef enum { POINTS_AT_NOTHING, POINTS_AT_VIEW, POINTS_AT_GAME_MENU, POINTS_AT_LAYER } PointsAt;
-
 static struct {
     SDL_JoystickID id; /* 0: no remote */
     SDL_Joystick *joystick;
     WiiState state;
-    PointsAt points_at;
-    int clicking;          /* A is down as a click, until it is let go */
-    int a_down;
-    int put_away;          /* the arrow, by the d-pad */
-    WiiPlace put_away_at;
-    float mouse_x, mouse_y; /* the last mouse event's, in the window's units */
+    int turns_view; /* the pointer is play's now */
 } wii;
-static _Atomic int mark; /* a PointerMark */
-
-#define BACK_AFTER 0.08f /* the arrow put away is back when the hand has moved this far */
+static _Atomic int reticle_shown;
+static _Atomic float turn_x, turn_y;
 
 static const struct {
     uint32_t wii;
@@ -76,7 +66,6 @@ static const struct {
     {WII_BUTTON_UP, SDL_GAMEPAD_BUTTON_DPAD_UP},     {WII_BUTTON_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN},
     {WII_BUTTON_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {WII_BUTTON_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
 };
-#define DPAD (WII_BUTTON_UP | WII_BUTTON_DOWN | WII_BUTTON_LEFT | WII_BUTTON_RIGHT)
 
 /* ---- The gamepad -------------------------------------------------------------------------------- */
 static bool SDLCALL rumble(void *unused, Uint16 low, Uint16 high) {
@@ -147,9 +136,9 @@ static void press(SDL_GamepadButton button, int down) {
 
 static void send_to_gamepad(void) {
     const WiiState *s = &wii.state;
-    const WiiPlace none = {0, 0}, turn = wii.points_at == POINTS_AT_VIEW ? wii_pointer_stick(&s->pointer, calm_percent) : none;
+    const WiiPlace none = {0, 0}, turn = wii.turns_view ? wii_pointer_stick(&s->pointer, calm_percent) : none;
 
-    press(SDL_GAMEPAD_BUTTON_SOUTH, wii.a_down && !wii.clicking);
+    press(SDL_GAMEPAD_BUTTON_SOUTH, (s->buttons & WII_BUTTON_A) != 0);
     press(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, s->c);
     press(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, s->z);
     press(SDL_GAMEPAD_BUTTON_MISC2, s->swing);
@@ -160,6 +149,8 @@ static void send_to_gamepad(void) {
     SDL_SetJoystickVirtualAxis(wii.joystick, SDL_GAMEPAD_AXIS_LEFTY, axis_value(-s->stick_y));
     SDL_SetJoystickVirtualAxis(wii.joystick, SDL_GAMEPAD_AXIS_RIGHTX, axis_value(turn.x));
     SDL_SetJoystickVirtualAxis(wii.joystick, SDL_GAMEPAD_AXIS_RIGHTY, axis_value(turn.y));
+    atomic_store(&turn_x, turn.x);
+    atomic_store(&turn_y, turn.y);
 }
 
 /* ---- The pointer -------------------------------------------------------------------------------- */
@@ -170,104 +161,13 @@ static int window_has_focus(void) {
     return window == NULL || (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
-static PointsAt what_it_points_at(void) {
-    if (!window_has_focus() || port_controls_device() != PORT_DEVICE_WII_REMOTE || !wii.state.pointer.shown) {
-        return POINTS_AT_NOTHING;
-    }
-    if (port_overlay_holds_input()) {
-        return POINTS_AT_LAYER;
-    }
-    if (!port_controls_in_menus()) {
-        return POINTS_AT_VIEW;
-    }
-    return port_menu_pointer_active() ? POINTS_AT_GAME_MENU : POINTS_AT_NOTHING;
-}
-
-static int arrow_shown(void) {
-    return !wii.put_away && (wii.points_at == POINTS_AT_LAYER || wii.points_at == POINTS_AT_GAME_MENU);
-}
-
-/* The d-pad puts the arrow away: a hand at rest would else take the cursor back from it */
-static void put_arrow_away(void) {
-    const WiiPlace at = wii.state.pointer.place;
-
-    if (wii.state.buttons & DPAD) {
-        wii.put_away = 1;
-        wii.put_away_at = at;
-    } else if (wii.put_away && hypotf(at.x - wii.put_away_at.x, at.y - wii.put_away_at.y) > BACK_AFTER) {
-        wii.put_away = 0;
-    }
+static int pointer_turns_view(void) {
+    return window_has_focus() && port_controls_device() == PORT_DEVICE_WII_REMOTE && wii.state.pointer.shown &&
+           !port_overlay_holds_input() && !port_controls_in_menus();
 }
 
 static float part_of(float way) {
     return (way + 1) / 2;
-}
-
-static void mouse_event(SDL_EventType type) {
-    SDL_Event event = {0};
-    SDL_Window *window = port_video_window();
-
-    event.type = type;
-    if (type == SDL_EVENT_MOUSE_MOTION) {
-        event.motion.timestamp = SDL_GetTicksNS();
-        event.motion.windowID = SDL_GetWindowID(window);
-        event.motion.which = WII_REMOTE_MOUSE;
-        event.motion.x = wii.mouse_x;
-        event.motion.y = wii.mouse_y;
-        event.motion.xrel = 1; /* (it has moved) */
-    } else {
-        event.button.timestamp = SDL_GetTicksNS();
-        event.button.windowID = SDL_GetWindowID(window);
-        event.button.which = WII_REMOTE_MOUSE;
-        event.button.button = SDL_BUTTON_LEFT;
-        event.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-        event.button.clicks = 1;
-        event.button.x = wii.mouse_x;
-        event.button.y = wii.mouse_y;
-    }
-    port_overlay_event(&event);
-}
-
-/* The arrow as the mouse of the menus over the game */
-static void move_mouse(void) {
-    int width = 0, height = 0;
-    float x, y;
-
-    if (!arrow_shown() || wii.points_at != POINTS_AT_LAYER || port_video_window() == NULL) {
-        return;
-    }
-    SDL_GetWindowSize(port_video_window(), &width, &height);
-    x = part_of(wii.state.pointer.place.x) * (float)width;
-    y = part_of(wii.state.pointer.place.y) * (float)height;
-    if (fabsf(x - wii.mouse_x) >= 0.5f || fabsf(y - wii.mouse_y) >= 0.5f) {
-        wii.mouse_x = x;
-        wii.mouse_y = y;
-        mouse_event(SDL_EVENT_MOUSE_MOTION);
-    }
-}
-
-/* Whether A would click something, rather than confirm */
-static int on_something(void) {
-    if (!arrow_shown()) {
-        return 0;
-    }
-    return wii.points_at == POINTS_AT_LAYER ? !port_player_ui_open() || port_player_ui_points_at_something()
-                                            : port_menu_pointer_on_line();
-}
-
-static void read_a(void) {
-    const int down = (wii.state.buttons & WII_BUTTON_A) != 0;
-
-    if (down && !wii.a_down) {
-        wii.clicking = on_something();
-        if (wii.clicking && wii.points_at == POINTS_AT_LAYER) {
-            mouse_event(SDL_EVENT_MOUSE_BUTTON_DOWN);
-        }
-    } else if (!down && wii.a_down && wii.clicking) {
-        mouse_event(SDL_EVENT_MOUSE_BUTTON_UP); /* (nothing to a layer that has closed since) */
-        wii.clicking = 0;
-    }
-    wii.a_down = down;
 }
 
 /* A word about a missing Nunchuk, each time there comes to be none */
@@ -297,22 +197,16 @@ void port_wii_remote_poll(void) {
         connect();
     } else if (!wii.state.connected && wii.id != 0) {
         disconnect();
-        wii.a_down = wii.clicking = wii.put_away = 0;
     }
     if (wii.joystick == NULL) {
-        wii.points_at = POINTS_AT_NOTHING;
-        atomic_store(&mark, POINTER_MARK_NONE);
+        wii.turns_view = 0;
+        atomic_store(&reticle_shown, 0);
         return;
     }
     mind_nunchuk();
-    wii.points_at = what_it_points_at();
-    put_arrow_away();
-    move_mouse();
-    read_a();
+    wii.turns_view = pointer_turns_view();
     send_to_gamepad();
-    atomic_store(&mark, wii.points_at == POINTS_AT_VIEW ? POINTER_MARK_RETICLE
-                        : arrow_shown()                 ? POINTER_MARK_ARROW
-                                                        : POINTER_MARK_NONE);
+    atomic_store(&reticle_shown, wii.turns_view);
 }
 
 int port_wii_remote_is(uint32_t joystick) {
@@ -323,20 +217,10 @@ int port_wii_remote_connected(void) {
     return wii.id != 0;
 }
 
-int port_wii_remote_arrow(double *x, double *y, int *clicking) {
-    if (!arrow_shown() || wii.points_at != POINTS_AT_GAME_MENU) {
-        return 0;
-    }
-    *x = (double)part_of(wii.state.pointer.place.x);
-    *y = (double)part_of(wii.state.pointer.place.y);
-    *clicking = wii.clicking;
-    return 1;
-}
-
 int port_wii_remote_aim(float *x, float *y) {
     int width = 0, height = 0, place_x, place_y, place_width, place_height;
 
-    if (wii.points_at != POINTS_AT_VIEW || port_video_window() == NULL) {
+    if (!wii.turns_view || port_video_window() == NULL) {
         return 0;
     }
     SDL_GetWindowSize(port_video_window(), &width, &height);
@@ -351,16 +235,20 @@ int port_wii_remote_aim(float *x, float *y) {
     return 1;
 }
 
-PointerMark port_wii_remote_mark(float *x, float *y) {
-    const PointerMark drawn = (PointerMark)atomic_load(&mark);
+int port_wii_remote_reticle(float *x, float *y) {
     WiiPlace place;
 
-    if (drawn == POINTER_MARK_NONE || !wii_link_pointer(&place)) {
-        return POINTER_MARK_NONE;
+    if (!atomic_load(&reticle_shown) || !wii_link_pointer(&place)) {
+        return 0;
     }
     *x = part_of(place.x);
     *y = part_of(place.y);
-    return drawn;
+    return 1;
+}
+
+void port_wii_remote_turn(float *x, float *y) {
+    *x = atomic_load(&turn_x);
+    *y = atomic_load(&turn_y);
 }
 #else
 void port_wii_remote_start(void) {
@@ -374,16 +262,15 @@ int port_wii_remote_is(uint32_t joystick) {
 int port_wii_remote_connected(void) {
     return 0;
 }
-int port_wii_remote_arrow(double *x, double *y, int *clicking) {
-    (void)x, (void)y, (void)clicking;
-    return 0;
-}
 int port_wii_remote_aim(float *x, float *y) {
     (void)x, (void)y;
     return 0;
 }
-PointerMark port_wii_remote_mark(float *x, float *y) {
+int port_wii_remote_reticle(float *x, float *y) {
     (void)x, (void)y;
-    return POINTER_MARK_NONE;
+    return 0;
+}
+void port_wii_remote_turn(float *x, float *y) {
+    *x = *y = 0;
 }
 #endif
