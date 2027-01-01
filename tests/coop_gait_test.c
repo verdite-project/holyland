@@ -1,4 +1,5 @@
-/* coop_gait_test: how the co-op figure walks (game/coop_gait.h) and bends its legs to its feet (game/coop_leg.h): feet
+/* coop_gait_test: how the co-op figure walks (game/coop_gait.h) and bends its legs to its feet (game/coop_leg.h), and
+   what its body does with that (game/coop_sway.h): feet
    that stay where they came down, in every direction and at every speed the game has */
 #include <math.h>
 #include <stdio.h>
@@ -7,6 +8,7 @@
 
 #include "coop_gait.h"
 #include "coop_leg.h"
+#include "coop_sway.h"
 
 #define CHECK(x) ((x) ? (void)0 : (printf("%s:%d: %s\n", __FILE__, __LINE__, #x), exit(1)))
 #define PI 3.14159265f
@@ -65,9 +67,13 @@ static int walk(Walker *w, int frames, float ahead, float aside, float turn, int
         }
         CoopGait_Pose(&w->gait, homes, &pose);
         for (i = 0; i < COOP_FEET; i++) {
-            CHECK(hypotf(pose.ankle[i][0], pose.ankle[i][2]) < 75.0f);
+            CHECK(hypotf(pose.ankle[i][0], pose.ankle[i][2]) < 90.0f);
             CHECK(pose.ankle[i][1] < 0.5f && pose.ankle[i][1] > -60.0f); /* above the ground, below the hips */
             CHECK(fabsf(pose.foot_pitch[i]) < 0.8f);
+        }
+        if (w->gait.striding && frame > 20 && turn == 0.0f && hypotf(ahead, aside) >= 60.0f) { /* its legs pass each other, and are not spread */
+            float apart = hypotf(pose.ankle[0][0] - pose.ankle[1][0], pose.ankle[0][2] - pose.ankle[1][2]);
+            CHECK(apart > 10.0f && apart < 30.0f + 0.25f * hypotf(ahead, aside));
         }
     }
     return steps;
@@ -91,14 +97,14 @@ static void try_ways(void) {
     int way, speed;
 
     for (way = 0; way < 16; way++) {
-        for (speed = 20; speed <= 360; speed += 20) {
+        for (speed = 20; speed <= 420; speed += 20) {
             Walker w = {.facing = (float)way * 0.7f};
             float angle = (float)way * PI / 8.0f;
             int steps;
 
             go(&w, 0.0f, 0.0f, 0.0f);
-            steps = walk(&w, 120, (float)speed * cosf(angle), (float)speed * sinf(angle), 0.0f, speed > 200);
-            CHECK(steps >= 3 && steps <= 24); /* in four seconds */
+            steps = walk(&w, 120, (float)speed * cosf(angle), (float)speed * sinf(angle), 0.0f, speed > 260);
+            CHECK(steps >= 3 && steps <= 26); /* in four seconds */
             stop(&w);
         }
     }
@@ -165,10 +171,56 @@ static void try_legs(void) {
     }
 }
 
+static void note_span(const float turn[3], float least[3], float most[3]) {
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        CHECK(fabsf(turn[i]) < 1.6f); /* (nor a NaN) */
+        least[i] = fminf(least[i], turn[i]);
+        most[i] = fmaxf(most[i], turn[i]);
+    }
+}
+
+/* walking, no joint of the body is stiff; stopped, all of it comes to rest */
+static void try_body(float speed) {
+    enum { PARTS = 7 };
+    float least[PARTS][3], most[PARTS][3];
+    Walker w = {0};
+    CoopSway sway = {0};
+    CoopSwayPose pose;
+    int frame, i;
+
+    for (frame = 0; frame < 240; frame++) {
+        go(&w, frame < 120 ? speed : 0.0f, 0.0f, 0.0f);
+        CoopSway_Step(&sway, &w.gait, FRAME);
+        CoopSway_Pose(&sway, &w.gait, &pose);
+        if (frame == 60) {
+            memset(least, 0x7F, sizeof(least)); /* (a great number, and its opposite) */
+            for (i = 0; i < PARTS * 3; i++) {
+                most[i / 3][i % 3] = -least[i / 3][i % 3];
+            }
+        }
+        if (frame >= 60 && frame < 120) {
+            const float *parts[PARTS] = {pose.hips, pose.waist, pose.chest, pose.neck, pose.shoulder[0], pose.forearm[0], pose.hand[0]};
+            for (i = 0; i < PARTS; i++) {
+                note_span(parts[i], least[i], most[i]);
+            }
+        }
+    }
+    for (i = 0; i < PARTS; i++) {
+        float span = fmaxf(most[i][0] - least[i][0], fmaxf(most[i][1] - least[i][1], most[i][2] - least[i][2]));
+        CHECK(span > 0.1f);
+    }
+    CHECK(fabsf(sway.lean.at) < 0.01f && fabsf(sway.bank.at) < 0.01f && fabsf(sway.trail.at) < 0.01f);
+    CHECK(pose.loose < 0.01f && fabsf(pose.forearm[0][0]) < 0.05f);
+}
+
 int main(void) {
     try_legs();
     try_ways();
     try_turning();
     try_jumps();
+    try_body(257.0f);
+    try_body(411.0f);
     return 0;
 }

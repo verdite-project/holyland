@@ -192,12 +192,14 @@ void CoopMove_Step(CoopMove *move, const CoopSkeleton *skeleton, const float tra
             move->turn[i][axis] += (to.turn[i][axis] - move->turn[i][axis]) * ease;
         }
     }
+    move->busy += ((move->act != COOP_ACT_NONE ? 1.0f : 0.0f) - move->busy) * ease;
     move->lift += (to.lift - move->lift) * ease;
     move->pitch += (to.pitch - move->pitch) * ease;
     move->act_frame++;
     move->stance_frame = skeleton->frames > 1 ? (move->stance_frame + 1) % (skeleton->frames - 1) : 0;
     stance_feet(skeleton, homes);
     CoopGait_Step(&move->gait, homes, travel, facing, 1.0f / frames_a_second);
+    CoopSway_Step(&move->sway, &move->gait, 1.0f / frames_a_second);
 }
 
 /* ---- The bones ---------------------------------------------------------------------------------- */
@@ -379,18 +381,55 @@ static int has_legs(const CoopSkeleton *skeleton) {
     return 1;
 }
 
-static void add_walk(const CoopGaitPose *pose, float stance_hips_yaw, float grip, float turns[COOP_POSE_BONES][3]) {
-    /* (the stance stands aslant: going somewhere, the hips square up under a chest that stays as it is) */
-    float hips_turn = (pose->hips_turn - 0.7f * pose->pace * stance_hips_yaw) * grip;
+static void add(float turn[3], const float more[3], float part) {
+    int axis;
 
-    turns[HIPS][1] += hips_turn;
-    turns[WAIST][1] -= hips_turn;
-    turns[WAIST][0] += pose->lean * grip;
-    turns[CHEST][1] += pose->chest_turn * grip;
-    turns[RIGHT_SHOULDER][0] += pose->arm_swing * grip;
-    turns[LEFT_SHOULDER][0] -= pose->arm_swing * grip;
-    turns[RIGHT_FOREARM][0] -= pose->arm_bend * grip;
-    turns[LEFT_FOREARM][0] -= pose->arm_bend * grip;
+    for (axis = 0; axis < 3; axis++) {
+        turn[axis] += more[axis] * part;
+    }
+}
+
+/* an arm let down from the stance to hang at the side, and swung. One held high keeps to the stance: it is a guard, or
+   one of two hands on a weapon */
+static void add_arm(const CoopSkeleton *skeleton, const CoopSwayPose *sway, int side, float part, float turns[COOP_POSE_BONES][3]) {
+    static const struct { int shoulder, forearm, hand; } arms[COOP_FEET] = {{RIGHT_SHOULDER, RIGHT_FOREARM, RIGHT_HAND}, {LEFT_SHOULDER, LEFT_FOREARM, LEFT_HAND}};
+    const float hang[2][3] = {{0.12f, 0.0f, side == COOP_FOOT_RIGHT ? 0.12f : -0.12f}, {-0.2f, 0.0f, 0.0f}};
+    const float *shoulder = skeleton->bones[arms[side].shoulder].keys[0].turn, *forearm = skeleton->bones[arms[side].forearm].keys[0].turn;
+    float held_high = ramp(-forearm[0], 0.9f, 1.5f), loose = sway->loose * 0.9f * (1.0f - held_high) * part;
+    float swing = part * (1.0f - 0.65f * held_high);
+    int axis;
+
+    for (axis = 0; axis < 3; axis++) {
+        turns[arms[side].shoulder][axis] += (hang[0][axis] - shoulder[axis]) * loose;
+        turns[arms[side].forearm][axis] += (hang[1][axis] - forearm[axis]) * loose;
+    }
+    add(turns[arms[side].shoulder], sway->shoulder[side], swing);
+    add(turns[arms[side].forearm], sway->forearm[side], swing);
+    add(turns[arms[side].hand], sway->hand[side], swing);
+}
+
+static void add_walk(const CoopSkeleton *skeleton, const CoopGaitPose *gait, const CoopSwayPose *sway, float grip, float busy,
+                     float turns[COOP_POSE_BONES][3]) {
+    /* (the stance stands aslant: going somewhere, the hips square up, and most of the chest with them) */
+    float square = -0.7f * gait->pace * skeleton->bones[HIPS].keys[0].turn[1] * grip;
+
+    turns[HIPS][1] += square + gait->hips_turn * grip;
+    turns[WAIST][1] -= 0.5f * square + 0.5f * gait->hips_turn * grip;
+    turns[CHEST][1] -= 0.25f * gait->hips_turn * grip;
+    turns[HEAD][1] -= 0.5f * square + 0.25f * gait->hips_turn * grip;
+    add(turns[HIPS], sway->hips, grip);
+    add(turns[WAIST], sway->waist, grip);
+    add(turns[CHEST], sway->chest, grip * (1.0f - 0.6f * busy));
+    add(turns[NECK], sway->neck, grip);
+    add_arm(skeleton, sway, COOP_FOOT_RIGHT, grip * (1.0f - busy), turns);
+    add_arm(skeleton, sway, COOP_FOOT_LEFT, grip * (1.0f - busy), turns);
+}
+
+/* The worn legs end and the worn body begins at the waist, which no stance of the game's bends: it would open a gap. The
+   chest, a hand's breadth above, bends for both */
+static void spare_waist(float turns[COOP_POSE_BONES][3]) {
+    add(turns[CHEST], turns[WAIST], 1.0f);
+    memset(turns[WAIST], 0, sizeof(turns[WAIST]));
 }
 
 void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float bones[COOP_POSE_BONES][16]) {
@@ -398,21 +437,24 @@ void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float
     float stance[COOP_POSE_BONES][16], turns[COOP_POSE_BONES][3], hips[3] = {0.0f, -move->lift, 0.0f};
     CoopFootHome homes[COOP_FEET];
     CoopGaitPose pose;
+    CoopSwayPose sway;
     float drop;
     int i;
 
     memcpy(turns, move->turn, sizeof(turns));
     if (!move->gait.placed || !has_legs(skeleton)) {
+        spare_waist(turns);
         chain(skeleton, (float)move->stance_frame, turns, hips, move->pitch, bones);
         return;
     }
     stance_chain(skeleton, stance);
     stance_feet(skeleton, homes);
     CoopGait_Pose(&move->gait, homes, &pose);
-    add_walk(&pose, yaw_of(stance[HIPS]), grip, turns);
-    for (i = 0; i < 3; i++) {
-        hips[i] += pose.hips[i] * grip;
-    }
+    CoopSway_Pose(&move->sway, &move->gait, &sway);
+    add_walk(skeleton, &pose, &sway, grip, move->busy, turns);
+    hips[0] += sway.hips_aside * grip;
+    hips[1] += sway.hips_down * grip;
+    spare_waist(turns);
     chain(skeleton, (float)move->stance_frame, turns, hips, move->pitch, bones);
     drop = drop_to_reach(move, &pose, bones) * grip;
     for (i = 0; i < COOP_POSE_BONES; i++) {

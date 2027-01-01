@@ -33,6 +33,7 @@ typedef struct {
     float facing;
     float phase;       /* 0 to 1, a step of each foot; the right comes down at 0 */
     float hips_turn;   /* towards where it goes */
+    uint8_t backing;   /* it goes back, so that is away from it */
     uint8_t placed;
     uint8_t striding;
 } CoopGait;
@@ -42,16 +43,21 @@ typedef struct {
     float foot_yaw[COOP_FEET];
     float foot_pitch[COOP_FEET]; /* the heel up, or the toes at less than 0 */
     float pace;        /* 0 standing, 1 walking or faster: how much of the stance gives way to the walk */
-    float hips[3];     /* what the walk moves them by */
-    float hips_turn;
-    float chest_turn;
-    float lean;        /* forwards */
-    float arm_swing;   /* the left one forwards, the right one back */
-    float arm_bend;
+    float hips_turn;   /* towards where it goes */
 } CoopGaitPose;
+
+/* What its speed is walked like */
+typedef struct {
+    float speed;
+    float pace, run;     /* 0 standing to 1 walking, and 0 walking to 1 running */
+    float ahead, aside;  /* the way it goes, of a unit's length: ahead and to the +x side of its hips */
+    float cycle_seconds; /* a step of each foot */
+    float ground_part;   /* how much of that a foot is on the ground */
+} CoopStride;
 
 /* One frame on, in which the figure went by travel. A way no one walks (a map change) puts the feet down afresh. */
 void CoopGait_Step(CoopGait *gait, const CoopFootHome homes[COOP_FEET], const float travel[3], float facing, float seconds);
+CoopStride CoopGait_Stride(const CoopGait *gait);
 void CoopGait_Pose(const CoopGait *gait, const CoopFootHome homes[COOP_FEET], CoopGaitPose *pose);
 
 #endif

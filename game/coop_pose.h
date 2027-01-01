@@ -1,6 +1,6 @@
 /* coop_pose.h: PC-only. How a co-op player's figure stands and moves: the 21 bones of the game's Equip screen
-   (menu/equip/aNNN.mi2: a stance for each kind of weapon, breathing), the walk under it (coop_gait.h), and what a player
-   does on top of it. Pure. */
+   (menu/equip/aNNN.mi2: a stance for each kind of weapon, breathing), its walk (coop_gait.h, coop_sway.h), and what a
+   player does on top of it. Pure. */
 #ifndef COOP_POSE_H
 #define COOP_POSE_H
 
@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "coop_gait.h"
+#include "coop_sway.h"
 
 #define COOP_POSE_BONES 21
 #define COOP_POSE_KEYS 8 /* of a bone at most; the disc's have 3 */
@@ -44,7 +45,9 @@ typedef struct {
     uint8_t act;
     float turn[COOP_POSE_BONES][3]; /* what is added to the stance now, radians; eased towards the act's */
     float lift, pitch;              /* of the whole figure: how far up, and lying on its back at -pi/2 */
+    float busy;                     /* 0 to 1: its arms are at something other than walking */
     CoopGait gait;
+    CoopSway sway;
 } CoopMove;
 
 /* Reads a stance. 0: not a skeleton of these bones (every offset and number in it is checked). */
