@@ -36,7 +36,7 @@
 #define MOTIONS 0x20 /* EntityParams.motion_ids */
 
 /* In frames of the game's 60 vblanks a second */
-#define POSE_VBLANKS 3
+#define POSE_VBLANKS 2
 #define CREATURES_VBLANKS 4
 #define WORLD_VBLANKS 8
 #define CHARACTER_VBLANKS (60 * 30)
@@ -530,6 +530,7 @@ static void tell_pose(void) {
     s32 most = player_state.hp_max > 0 ? player_state.hp_max : 1;
     s32 health = player_state.hp_now * 100 / most;
 
+    pose.told_ms = (u32)((u64)coop.vblanks * 1001 / 60);
     pose.at.map = map_slots[current_map_slot].tag;
     to_map(current_map_slot, (const f32 *)&player_state.position, pose.at.place);
     pose.at.heading = wrapped(player_state.rotation.y);

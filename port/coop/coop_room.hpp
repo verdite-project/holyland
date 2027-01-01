@@ -7,6 +7,7 @@
 // welcomed guest's changes. Anything else is dropped and counted, never answered.
 #pragma once
 
+#include "coop_clock.hpp"
 #include "coop_message.hpp"
 #include "coop_owners.hpp"
 #include "coop_world.hpp"
@@ -108,7 +109,8 @@ private:
     struct Other {
         std::string name;         // empty: it has not said Hello
         bool welcomed = false;    // the host: it has the world
-        std::deque<Heard> poses;
+        std::deque<Heard> poses;  // told one after the other, by its clock
+        SenderClock clock;
         std::uint16_t creatures_number = 0;
         bool creatures_heard = false;
         std::uint32_t budget_at_ms = 0;

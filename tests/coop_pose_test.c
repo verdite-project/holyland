@@ -83,6 +83,64 @@ static void try_changed(const uint8_t *file) {
     CHECK(taken > 0 && taken < 20000);
 }
 
+/* a body with legs, which stands twisted and bent to a side as the game's fighters do */
+static void make_fighter(CoopSkeleton *fighter) {
+    static const struct { int parent; float move[3], turn[3]; } made[COOP_POSE_BONES] = {
+        {-1, {0, -96, 0}, {0, 0.4f, 0.05f}},
+        {0, {-6, 0, 0}, {0}}, {1, {0, 42, 0}, {0.2f, 0, 0}}, {2, {0, 41, 0}, {0}},
+        {0, {6, 0, 0}, {0}}, {4, {0, 42, 0}, {0.2f, 0, 0}}, {5, {0, 41, 0}, {0}},
+        {0, {0, -5, 0}, {0}}, {7, {0, -15, 0}, {0.1f, 0.3f, -0.08f}}, {8, {0, -25, 0}, {0}}, {9, {0, -8, 0}, {0, -0.6f, 0}},
+        {8, {0, -20, 0}, {0}}, {11, {-14, 0, 0}, {0}}, {12, {0, 25, 0}, {0}}, {13, {0, 22, 0}, {0}}, {14, {0, 5, 0}, {0}},
+        {8, {0, -20, 0}, {0}}, {16, {14, 0, 0}, {0}}, {17, {0, 25, 0}, {0}}, {18, {0, 22, 0}, {0}}, {19, {0, 5, 0}, {0}},
+    };
+    int i;
+
+    memset(fighter, 0, sizeof(*fighter));
+    fighter->frames = 1;
+    for (i = 0; i < COOP_POSE_BONES; i++) {
+        fighter->order[i] = (uint8_t)i;
+        fighter->bones[i].parent = made[i].parent;
+        fighter->bones[i].key_count = 1;
+        memcpy(fighter->bones[i].keys[0].move, made[i].move, sizeof(made[i].move));
+        memcpy(fighter->bones[i].keys[0].turn, made[i].turn, sizeof(made[i].turn));
+    }
+}
+
+/* Going ahead it faces ahead, leans to neither side, and keeps its trunk still, though the way it is told comes in fits;
+   started and stopped, it does not swing back past upright */
+static void keep_balance(float speed) {
+    enum { CHEST = 8, BEGINS = 60, STOPS = 360, ENDS = 480 };
+    CoopSkeleton fighter;
+    CoopMove move = {0};
+    float yaw_least = 9.0f, yaw_most = -9.0f, side_least = 9.0f, side_most = -9.0f, before[2] = {0.0f, 0.0f};
+    int frame;
+
+    make_fighter(&fighter);
+    for (frame = 0; frame < ENDS; frame++) {
+        static const float fits[6] = {1.0f, 1.3f, 0.8f, 0.8f, 1.1f, 1.0f};
+        const float travel[3] = {0.0f, 0.0f, frame < STOPS ? -speed / 30.0f * fits[frame % 6] : 0.0f};
+        float bones[COOP_POSE_BONES][16], yaw, side, fore;
+
+        CoopMove_Step(&move, &fighter, travel, 0.0f, 30.0f);
+        CoopMove_Matrices(&move, &fighter, bones);
+        CHECK(frame < STOPS ? move.sway.lean.at > -0.02f : move.sway.lean.at < 0.02f || frame < STOPS + 10);
+        yaw = atan2f(bones[CHEST][8], bones[CHEST][10]);
+        side = bones[CHEST][4];
+        fore = bones[CHEST][6];
+        if (frame >= BEGINS && frame < STOPS) {
+            yaw_least = fminf(yaw_least, yaw);
+            yaw_most = fmaxf(yaw_most, yaw);
+            side_least = fminf(side_least, side);
+            side_most = fmaxf(side_most, side);
+            CHECK(frame < BEGINS + 2 || fabsf(fore - 2.0f * before[0] + before[1]) < 0.02f);
+        }
+        before[1] = before[0];
+        before[0] = fore;
+    }
+    CHECK(fabsf(yaw_least + yaw_most) < 0.06f && yaw_most < 0.3f);
+    CHECK(fabsf(side_least + side_most) < 0.03f && side_most < 0.12f);
+}
+
 int main(int argc, char **argv) {
     static uint8_t file[FILE_BYTES], disc[0x10000];
     CoopSkeleton skeleton;
@@ -90,6 +148,9 @@ int main(int argc, char **argv) {
     float bones[COOP_POSE_BONES][16];
     int i;
 
+    keep_balance(110.0f);
+    keep_balance(257.0f);
+    keep_balance(411.0f);
     make_chain(file);
     CHECK(CoopSkeleton_Read(file, sizeof(file), &skeleton));
     CoopMove_Matrices(&still, &skeleton, bones);

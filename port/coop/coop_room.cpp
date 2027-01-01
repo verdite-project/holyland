@@ -193,6 +193,9 @@ bool Room::take_pose(Other &other, const Pose &pose, std::uint32_t now_ms) {
         return false;
     if (!other.poses.empty() && !newer(pose.number, other.poses.back().pose.number))
         return true; // (late, not wrong)
+    const bool same_clock = other.clock.heard(pose.told_ms, now_ms);
+    if (!same_clock || (!other.poses.empty() && static_cast<std::int32_t>(pose.told_ms - other.poses.back().pose.told_ms) <= 0))
+        other.poses.clear(); // (never two at one time: between() divides by what lies between them)
     other.poses.push_back({now_ms, pose});
     if (other.poses.size() > poses_kept)
         other.poses.pop_front();
@@ -283,13 +286,13 @@ std::vector<Player> Room::players(std::uint32_t now_ms) const {
             continue;
         Player player{peer, other.name, false, {}};
         if (!other.poses.empty() && now_ms - other.poses.back().at_ms < gone_after_ms) {
-            const std::uint32_t shown = now_ms - shown_late_ms;
+            const std::uint32_t shown = other.clock.at(now_ms) - shown_late_ms;
             std::size_t i = other.poses.size() - 1;
-            while (i > 0 && static_cast<std::int32_t>(shown - other.poses[i].at_ms) < 0)
+            while (i > 0 && static_cast<std::int32_t>(shown - other.poses[i].pose.told_ms) < 0)
                 --i;
             const Heard &a = other.poses[i], &b = other.poses[std::min(i + 1, other.poses.size() - 1)];
-            const float length = static_cast<float>(b.at_ms - a.at_ms);
-            const float part = length > 0 ? std::clamp(static_cast<float>(static_cast<std::int32_t>(shown - a.at_ms)) / length, 0.0f, 1.0f) : 0.0f;
+            const float length = static_cast<float>(b.pose.told_ms - a.pose.told_ms);
+            const float part = length > 0 ? std::clamp(static_cast<float>(static_cast<std::int32_t>(shown - a.pose.told_ms)) / length, 0.0f, 1.0f) : 0.0f;
             player.here = true;
             player.pose = between(a.pose, b.pose, part);
         }

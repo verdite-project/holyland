@@ -103,6 +103,7 @@ void play_together() {
 
     for (std::uint32_t t = 0; t <= 200; t += 50) { // walking 1 unit a millisecond, shown a tenth of a second late
         Pose pose;
+        pose.told_ms = 0xFFFFFFB0 + t; // (its clock may come round)
         pose.place = {static_cast<float>(t), 0, 0};
         one.room.tell(pose);
         two.room.poll(1000 + t, true);
@@ -112,8 +113,26 @@ void play_together() {
     CHECK(std::fabs(shown[1].pose.place[0] - 125) < 1);
     CHECK(!two.room.players(9000)[1].here);
 
+    // A steady walk, its packets as much as 30 ms late: what is shown of it is as steady. (Its clock has stood for 7 s.)
+    float last = 0, least = 1e9f, most = 0;
+    for (std::uint32_t frame = 0; frame < 300; ++frame) {
+        Pose pose;
+        pose.told_ms = 5000 + frame * 33;
+        pose.place = {static_cast<float>(frame * 33), 0, 0};
+        one.room.tell(pose);
+        const std::uint32_t late = (frame * 7919u) % 31u;
+        two.room.poll(20000 + frame * 33 + late, true);
+        const float at = two.room.players(20000 + frame * 33 + 32)[1].pose.place[0];
+        if (frame > 30) {
+            least = std::min(least, at - last);
+            most = std::max(most, at - last);
+        }
+        last = at;
+    }
+    CHECK(least > 30.5f && most < 35.5f);
+
     one.room.tell(Hit{9, 3, 72, 40});
-    two.room.poll(1300, true);
+    two.room.poll(31000, true);
     const auto hit = two.room.next_hit();
     CHECK(hit && hit->damage == 40 && !two.room.next_hit());
     one.room.ask_save();

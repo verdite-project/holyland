@@ -8,6 +8,7 @@
 #define ACCELERATION_MOST 1500.0f /* the figure's lengths a second, each second */
 #define TURN_MOST 5.0f            /* radians a second */
 #define IDLE_ROUND 1000.0f
+#define FELT_SECONDS 0.16f        /* a change of speed shorter than this is not leaned into */
 
 static float held(float v, float most) {
     return fmaxf(-most, fminf(most, v));
@@ -39,18 +40,19 @@ void CoopSway_Step(CoopSway *sway, const CoopGait *gait, float seconds) {
         sway->begun = 1;
     }
     for (i = 0; i < 3; i++) {
-        gained[i] = (gait->velocity[i] - sway->velocity[i]) / seconds;
-        sway->velocity[i] = gait->velocity[i];
+        gained[i] = (gait->velocity[i] - sway->velocity[i]) / FELT_SECONDS;
+        sway->velocity[i] += (gait->velocity[i] - sway->velocity[i]) * (1.0f - expf(-seconds / FELT_SECONDS));
     }
     turned = held(remainderf(gait->facing - sway->facing, 2.0f * PI) / seconds, TURN_MOST);
     sway->facing = gait->facing;
     speed = hypotf(gait->velocity[0], gait->velocity[2]);
     ahead = held(-(gained[0] * s + gained[2] * c), ACCELERATION_MOST);
     aside = held(gained[0] * c - gained[2] * s, ACCELERATION_MOST);
-    /* into what it speeds up towards, back against a stop; into a bend as it is run round */
-    spring_on(&sway->lean, 0.00022f * ahead, 9.0f, 0.45f, seconds);
-    spring_on(&sway->bank, 0.00016f * aside - 0.00028f * turned * speed, 9.0f, 0.5f, seconds);
-    spring_on(&sway->trail, -0.09f * turned, 11.0f, 0.5f, seconds);
+    /* into what it speeds up towards, back against a stop; into a bend as it is run round. None swings past: a body that
+       does looks as if it kept its balance with trouble */
+    spring_on(&sway->lean, 0.00013f * ahead, 9.0f, 1.0f, seconds);
+    spring_on(&sway->bank, 0.0001f * aside - 0.0002f * turned * speed, 9.0f, 1.0f, seconds);
+    spring_on(&sway->trail, -0.07f * turned, 11.0f, 1.0f, seconds);
     sway->idle_seconds = fmodf(sway->idle_seconds + seconds, IDLE_ROUND);
 }
 
@@ -62,7 +64,7 @@ static void swing_arm(const CoopSway *sway, const CoopStride *stride, float way,
     float pace = stride->pace, run = stride->run, going = pace * mix(0.35f, 1.0f, fabsf(stride->ahead)) * (stride->ahead < -0.3f ? 0.7f : 1.0f);
     float upper = cosf(way - foot - 0.2f), lower = cosf(way - foot - 0.75f), end = cosf(way - foot - 1.3f);
 
-    pose->shoulder[side][0] = -going * (mix(0.36f, 0.62f, run) * upper + mix(0.04f, -0.1f, run)) + 0.8f * sway->lean.at;
+    pose->shoulder[side][0] = -going * (mix(0.36f, mix(0.42f, 0.65f, stride->hurry), run) * upper + mix(0.04f, -0.1f, run)) + 0.8f * sway->lean.at;
     pose->shoulder[side][1] = going * out * 0.12f * upper;
     pose->shoulder[side][2] = out * pace * mix(0.02f, 0.1f, run) + 0.5f * sway->bank.at;
     pose->forearm[side][0] = -going * (mix(0.18f, 1.15f, run) + mix(0.16f, 0.22f, run) * lower) - 0.6f * fmaxf(0.0f, sway->lean.at);
@@ -84,10 +86,10 @@ static void walk_body(const CoopStride *stride, float way, CoopSwayPose *pose) {
     pose->hips_aside = -pace * mix(3.4f, 2.0f, run) * over;
     /* the shoulders turn against the hips, which the waist takes back */
     pose->waist[1] = -pose->hips[1];
-    pose->chest[1] = pace * ahead * mix(0.16f, 0.24f, run) * late;
+    pose->chest[1] = pace * ahead * mix(0.13f, 0.17f, run) * late;
     /* forwards into it, and a nod with each step */
     pose->hips[0] = 0.04f * run * pace * into;
-    pose->waist[0] = pace * (mix(0.07f, 0.17f, run) * into + 0.02f * bounce);
+    pose->waist[0] = pace * (mix(0.05f, mix(0.08f, 0.17f, stride->hurry), run) * into + 0.02f * bounce);
     pose->chest[0] = pace * (mix(0.03f, 0.07f, run) * into - 0.025f * cosf(2.0f * (way - PI * stride->ground_part) - 0.6f));
     /* walking it is highest over a foot, running lowest; upright at a walk, knees bent at a run */
     pose->hips_down = pace * (mix(-2.0f, 3.5f, run) + mix(-1.8f, 3.6f, run) * bounce);
@@ -112,7 +114,7 @@ void CoopSway_Pose(const CoopSway *sway, const CoopGait *gait, CoopSwayPose *pos
     float way = 2.0f * PI * gait->phase;
 
     memset(pose, 0, sizeof(*pose));
-    pose->loose = stride.pace;
+    pose->loose = gait->upright;
     walk_body(&stride, way, pose);
     swing_arm(sway, &stride, way, COOP_FOOT_RIGHT, pose);
     swing_arm(sway, &stride, way, COOP_FOOT_LEFT, pose);

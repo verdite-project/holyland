@@ -36,6 +36,8 @@ typedef struct {
     uint8_t backing;   /* it goes back, so that is away from it */
     uint8_t placed;
     uint8_t striding;
+    float upright;     /* 0 in its stance to 1 in a walker's posture, which it takes a moment to go between */
+    float usual_speed; /* of the last moments: whether it walks or runs goes by this, not by each frame's */
 } CoopGait;
 
 typedef struct {
@@ -44,12 +46,14 @@ typedef struct {
     float foot_pitch[COOP_FEET]; /* the heel up, or the toes at less than 0 */
     float pace;        /* 0 standing, 1 walking or faster: how much of the stance gives way to the walk */
     float hips_turn;   /* towards where it goes */
+    float upright;     /* CoopGait's */
 } CoopGaitPose;
 
 /* What its speed is walked like */
 typedef struct {
     float speed;
     float pace, run;     /* 0 standing to 1 walking, and 0 walking to 1 running */
+    float hurry;         /* 0 at a jog to 1 as fast as it can */
     float ahead, aside;  /* the way it goes, of a unit's length: ahead and to the +x side of its hips */
     float cycle_seconds; /* a step of each foot */
     float ground_part;   /* how much of that a foot is on the ground */

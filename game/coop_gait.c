@@ -73,10 +73,12 @@ CoopStride CoopGait_Stride(const CoopGait *gait) {
     stride.aside = stride.speed > 1.0f ? v_hips[0] / stride.speed : 0.0f;
     /* sideways and backwards it takes shorter, quicker steps, and backwards no one runs as he does ahead */
     back = fmaxf(0.0f, -stride.ahead);
-    stride.run = ramp(stride.speed, 130.0f, 330.0f) * (1.0f - 0.7f * back);
+    /* no one does half of each for long: a walk, and from where a person breaks into one, a run */
+    stride.run = ramp(gait->usual_speed, 140.0f, 225.0f) * (1.0f - 0.7f * back);
+    stride.hurry = ramp(gait->usual_speed, 200.0f, 420.0f);
     stride.cycle_seconds = (1.0f - 0.15f * fabsf(stride.aside)) * (1.0f - 0.25f * back) /
                            (STRIDES_MOST * (1.0f - expf(-fmaxf(stride.speed, 30.0f) / STRIDES_SPEED)));
-    stride.ground_part = mix(0.6f, 0.3f, stride.run);
+    stride.ground_part = mix(0.6f, mix(0.42f, 0.3f, stride.hurry), stride.run);
     return stride;
 }
 
@@ -233,6 +235,12 @@ static void turn_hips(CoopGait *gait, float seconds) {
     gait->hips_turn += (way - gait->hips_turn) * eased(seconds, 0.1f);
 }
 
+/* (setting off and stopping it knows at once; what comes and goes within a step or two it does not heed) */
+static void note_speed(CoopGait *gait, float seconds) {
+    float off = hypotf(gait->velocity[0], gait->velocity[2]) - gait->usual_speed;
+    gait->usual_speed += off * eased(seconds, mix(0.25f, 0.03f, ramp(fabsf(off), 50.0f, 110.0f)));
+}
+
 static int walkable(const float travel[3]) {
     return fabsf(travel[0]) < TRAVEL_MOST && fabsf(travel[1]) < TRAVEL_MOST && fabsf(travel[2]) < TRAVEL_MOST; /* (not a NaN) */
 }
@@ -273,8 +281,10 @@ void CoopGait_Step(CoopGait *gait, const CoopFootHome homes[COOP_FEET], const fl
         gait->feet[i].place[1] = held(gait->feet[i].place[1], GROUND_MOST);
         gait->feet[i].from[1] = held(gait->feet[i].from[1], GROUND_MOST);
     }
+    note_speed(gait, seconds);
     turn_hips(gait, seconds);
     stride = CoopGait_Stride(gait);
+    gait->upright += (stride.pace - gait->upright) * eased(seconds, stride.pace > gait->upright ? 0.12f : 0.3f);
     if (!gait->striding && stride.speed > STRIDE_BEGINS) {
         begin_striding(gait, &stride);
     }
@@ -329,7 +339,7 @@ static void pose_foot(const CoopGait *gait, const CoopFootHome *stance, int i, c
     }
     pose->ankle[i][1] += ground;
     if (foot->lifted) {
-        pose->ankle[i][1] -= (6.0f + 5.0f * stride->pace + 16.0f * stride->run) * sinf(PI * foot->swing);
+        pose->ankle[i][1] -= (6.0f + 5.0f * stride->pace + (8.0f + 8.0f * stride->hurry) * stride->run) * sinf(PI * foot->swing);
     }
     /* over the ball of the foot the ankle goes up and forwards */
     pose->ankle[i][1] -= FOOT_LENGTH * sinf(roll) - heel_height * (1.0f - cosf(roll));
@@ -350,5 +360,6 @@ void CoopGait_Pose(const CoopGait *gait, const CoopFootHome homes[COOP_FEET], Co
     }
     keep_apart(gait, pose);
     pose->pace = stride.pace;
+    pose->upright = gait->upright;
     pose->hips_turn = gait->hips_turn;
 }

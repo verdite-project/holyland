@@ -411,12 +411,18 @@ static void add_arm(const CoopSkeleton *skeleton, const CoopSwayPose *sway, int 
 
 static void add_walk(const CoopSkeleton *skeleton, const CoopGaitPose *gait, const CoopSwayPose *sway, float grip, float busy,
                      float turns[COOP_POSE_BONES][3]) {
-    /* (the stance stands aslant: going somewhere, the hips square up, and most of the chest with them) */
-    float square = -0.7f * gait->pace * skeleton->bones[HIPS].keys[0].turn[1] * grip;
+    static const int trunk[] = {HIPS, WAIST, CHEST, NECK, HEAD};
+    size_t i;
 
-    turns[HIPS][1] += square + gait->hips_turn * grip;
-    turns[CHEST][1] -= 0.5f * square + 0.55f * gait->hips_turn * grip;
-    turns[HEAD][1] -= 0.5f * square + 0.45f * gait->hips_turn * grip;
+    /* a stance is a fighter's, aslant and bent to a side: going somewhere, all of the trunk squares up */
+    for (i = 0; i < sizeof(trunk) / sizeof(trunk[0]); i++) {
+        const float *stance = skeleton->bones[trunk[i]].keys[0].turn;
+        turns[trunk[i]][1] -= stance[1] * gait->upright * grip;
+        turns[trunk[i]][2] -= stance[2] * gait->upright * grip;
+    }
+    turns[HIPS][1] += gait->hips_turn * grip;
+    turns[CHEST][1] -= 0.55f * gait->hips_turn * grip;
+    turns[HEAD][1] -= 0.45f * gait->hips_turn * grip;
     add(turns[HIPS], sway->hips, grip);
     add(turns[WAIST], sway->waist, grip);
     add(turns[CHEST], sway->chest, grip * (1.0f - 0.6f * busy));

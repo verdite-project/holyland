@@ -17,6 +17,7 @@ namespace {
 std::vector<Message> samples() {
     Pose pose;
     pose.number = 65535;
+    pose.told_ms = 0xFFFFFFF0;
     pose.map = 127;
     pose.place = {1.5f, -2.0f, 99999.0f};
     pose.heading = -3.1f;
@@ -85,7 +86,7 @@ void out_of_range() {
     twice.creatures.resize(2);
     CHECK(refused(twice)); // one creature named twice
     CHECK(refused(World{}) && refused(World{std::vector<std::uint8_t>(world_bytes_most + 1)}));
-    CHECK(!decode(std::vector<std::uint8_t>{1, 200}) && !decode(std::vector<std::uint8_t>{2, 6}));
+    CHECK(!decode(std::vector<std::uint8_t>{2, 200}) && !decode(std::vector<std::uint8_t>{1, 6}));
 }
 
 void names() {

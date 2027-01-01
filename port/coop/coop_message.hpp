@@ -52,6 +52,7 @@ struct World {
 // A player to everyone, many times a second (unreliable): where it is and what it does
 struct Pose {
     std::uint16_t number = 0;        // counts up; an older one that comes late is dropped
+    std::uint32_t told_ms = 0;       // by the clock of the machine that tells it; only differences mean anything
     std::uint8_t map = 0;
     std::array<float, 3> place{};
     float heading = 0;
