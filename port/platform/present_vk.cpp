@@ -555,7 +555,6 @@ void swapchain_failed(const char *why, VkResult result) {
 // is minimised, or it failed). Made again at the next picture until it is made.
 // The window's HDR as the player menu shows it (port_vk_hdr_state; written by whichever thread presents)
 std::atomic<int> hdr_state{PORT_VK_HDR_NOT_OFFERED};
-std::atomic<float> hdr_screen_peak{0};
 
 // Whether the surface offers HDR10, asked at each swapchain made
 VkSurfaceFormatKHR hdr_format_offered() {
@@ -575,7 +574,7 @@ VkSurfaceFormatKHR hdr_format_offered() {
 // system's settings, or its normal white turned up to the screen's most); 0 not known: X11 says nothing, gamescope's
 // either, where a surface that offers HDR10 is in HDR.
 struct ScreenLight {
-    float headroom = 0, peak_nits = 0;
+    float headroom = 0, peak_nits = 0; // (peak_nits: in the HDR10 signal; 0 not known)
 };
 ScreenLight screen_light() {
     static const bool forced = getenv("KF4_HDR_WINDOW") && std::strcmp(getenv("KF4_HDR_WINDOW"), "1") == 0;
@@ -585,9 +584,21 @@ ScreenLight screen_light() {
     }
     const SDL_PropertiesID window = SDL_GetWindowProperties(pr.window);
     ScreenLight light;
+    // (normal white in units of 80 nits)
+    const float white_nits = 80.0f * SDL_GetFloatProperty(window, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
     light.headroom = std::max(1.0f, SDL_GetFloatProperty(window, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f));
-    // (normal white in units of 80 nits: what the system shows it as, or what it takes a signal's to be)
-    light.peak_nits = light.headroom * 80.0f * SDL_GetFloatProperty(window, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
+    light.peak_nits = light.headroom * white_nits;
+    if (driver != nullptr && std::strcmp(driver, "wayland") == 0) {
+        // KWin dims an idle PC's screens by their normal white alone, which reads as headroom on an SDR screen too: one is
+        // told by its most light, 200 nits whatever it is, and by a white below the 80 SDL stops at
+        constexpr float SDR_SCREEN_MOST_NITS = 250;
+        if (white_nits <= 80.0f || light.peak_nits <= SDR_SCREEN_MOST_NITS) {
+            light.headroom = 1.0f;
+        }
+        // (an HDR10 signal's 203 nits are shown as the system's normal white, and the rest in proportion)
+        constexpr float SIGNAL_WHITE_NITS = 203;
+        light.peak_nits = light.headroom * SIGNAL_WHITE_NITS;
+    }
     return light;
 }
 
@@ -595,7 +606,12 @@ ScreenLight screen_light() {
 bool hdr_asked() {
     const ScreenLight light = screen_light();
     const bool no_room = light.headroom > 0 && light.headroom <= 1.01f;
-    hdr_screen_peak.store(no_room ? 0 : light.peak_nits, std::memory_order_relaxed);
+    static float headroom_logged = -1;
+    if (port_options.hdr && light.headroom != headroom_logged) {
+        headroom_logged = light.headroom;
+        std::fprintf(stderr, "[present] HDR: the screen shows up to %.2f times normal white (0: not told), %.0f nits\n",
+                     double(light.headroom), double(light.peak_nits));
+    }
     if (!port_options.hdr) {
         pr.hdr_failed = false;
     }
@@ -2426,8 +2442,7 @@ extern "C" int port_vk_flash_write_newest(const char *folder, char *why, size_t 
     return 1;
 }
 
-extern "C" int port_vk_hdr_state(float *peak_nits) {
-    *peak_nits = hdr_screen_peak.load(std::memory_order_relaxed);
+extern "C" int port_vk_hdr_state(void) {
     return hdr_state.load(std::memory_order_relaxed);
 }
 

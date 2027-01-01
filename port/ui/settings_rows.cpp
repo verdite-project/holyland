@@ -550,17 +550,15 @@ bool interlaced_menus_overridden() {
 }
 
 // HDR (port/hdr.h; the window's side: port/present_vk.h)
-int hdr_window(float *peak_nits) {
+int hdr_window() {
 #ifdef KF4_HAVE_VULKAN_PRESENTER
-    return port_vk_hdr_state(peak_nits);
+    return port_vk_hdr_state();
 #else
-    *peak_nits = 0;
     return PORT_VK_HDR_NOT_OFFERED;
 #endif
 }
 bool hdr_can() {
-    float peak_nits;
-    return port_options.renderer == PORT_RENDERER_SCENE && hdr_window(&peak_nits) != PORT_VK_HDR_NOT_OFFERED;
+    return port_options.renderer == PORT_RENDERER_SCENE && hdr_window() != PORT_VK_HDR_NOT_OFFERED;
 }
 int get_hdr() {
     return port_options.hdr;
@@ -572,8 +570,7 @@ bool hdr_overridden() {
     return port_options.hdr != port_settings.hdr;
 }
 const char *hdr_note() {
-    float peak_nits;
-    switch (hdr_window(&peak_nits)) {
+    switch (hdr_window()) {
     case PORT_VK_HDR_NOT_OFFERED:
         return "This screen or system doesn't offer HDR.";
     case PORT_VK_HDR_NO_ROOM:
@@ -610,10 +607,7 @@ void describe_hdr_peak(int nits, char *out, size_t size) {
         describe_nits(nits, out, size);
         return;
     }
-    float peak_nits;
-    hdr_window(&peak_nits);
-    std::snprintf(out, size, port_own_text("Auto (%d nits)"),
-                  peak_nits > 0 ? int(std::lround(peak_nits)) : int(PORT_HDR_PEAK_DEFAULT));
+    std::snprintf(out, size, "%s", port_own_text("Auto"));
 }
 
 const SettingRow display_rows[] = {
