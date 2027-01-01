@@ -33,9 +33,14 @@ typedef struct {
 /* All zero is a muted speaker with nothing to play. */
 
 void wii_speaker_put(WiiSpeaker *speaker, const int16_t *samples, size_t count, uint64_t now_ns);
-/* A sample made louder for so small a speaker, the quiet ones most (three times), the loudest hardly: a spell is far
-   quieter than a sword in the game */
-int16_t wii_speaker_louder(int16_t sample);
+/* Samples made ready for so small a speaker: the lows it can barely play, most of a sword's swing, are turned down to make
+   room, and the rest made louder, a quiet sound most (up to six times), the loudest hardly: a spell is far
+   quieter than a sword in the game. The loudness follows the sound, not each sample, so its shape is kept. */
+typedef struct {
+    int low_before, low_out; /* the lows' filter: the last sample in, and out */
+    int peak;                /* of late, fading */
+} WiiLoudness;
+int16_t wii_speaker_louder(WiiLoudness *loudness, int16_t sample);
 /* A command to send now, 0 when none is due; ask again after each */
 int wii_speaker_next(WiiSpeaker *speaker, uint64_t now_ns, int motor, WiiCommand *out);
 /* How long until one may be due, `most_ms` at most */

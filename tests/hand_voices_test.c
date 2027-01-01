@@ -19,15 +19,19 @@ static void check(const char *what, int ok) {
     failed += !ok;
 }
 
-/* A square wave of one block's length (28 samples), loud: filter 0 */
+/* A sine of one block's length (28 samples), loud: filter 0 */
 static void make_sample(uint32_t address, int looped) {
     uint8_t *at = spu2_ram() + address;
 
     for (int b = 0; b < BLOCKS; b++, at += ADPCM_BLOCK_BYTES) {
         at[0] = 1;
         at[1] = (uint8_t)(b == BLOCKS - 1 ? (looped ? 3 : 1) : b == 0 && looped ? 4 : 0);
-        memset(at + 2, 0x77, 7);
-        memset(at + 9, 0x99, 7);
+        for (int i = 0; i < ADPCM_BLOCK_SAMPLES; i += 2) {
+            const int low = (int)lround(7 * sin(i * 2 * 3.14159265 / ADPCM_BLOCK_SAMPLES));
+            const int high = (int)lround(7 * sin((i + 1) * 2 * 3.14159265 / ADPCM_BLOCK_SAMPLES));
+
+            at[2 + i / 2] = (uint8_t)((low & 0xF) | (high & 0xF) << 4);
+        }
     }
 }
 
@@ -116,8 +120,8 @@ int main(void) {
     loud = heard.power;
     crossings = heard.crossings;
     printf("     %d ticks, rms %.0f, %d crossings\n", heard.ticks, sqrt(loud), crossings);
-    check("heard to its end and no longer", heard.ticks >= 112 && heard.ticks <= 114);
-    check("its level", sqrt(loud) > 8000);
+    check("heard to its end and no longer", heard.ticks >= 112 && heard.ticks <= 115);
+    check("its level", sqrt(loud) > 4000);
     /* 48000 / 4 / 28 = 429 Hz over 83 ms: 71 crossings */
     check("its pitch", crossings >= 69 && crossings <= 73);
 
@@ -137,7 +141,7 @@ int main(void) {
     listen(5);
     hand_voices_key_on(0, 0, ONE_SHOT, 0);
     listen(5);
-    check("its voice taken by another sound", heard.ticks <= 1);
+    check("its voice taken by another sound", heard.ticks <= 3);
 
     start(0, LOOPED, 0x1000, 0x3FFF);
     hand_voices_forget();

@@ -38,7 +38,7 @@ int port_wii_remote_reticle(float *x, float *y);
 /* (any thread) How fast it turns the view, each axis -1 to 1 (y down): 0 in the calm zone */
 void port_wii_remote_turn(float *x, float *y);
 
-/* (any thread) The remote's speaker: whether a sound given now would be heard, and samples for it, at WII_SPEAKER_HZ
+/* (any thread; samples under the audio lock) The remote's speaker: whether a sound given now would be heard, and samples for it, at WII_SPEAKER_HZ
    (port/include/port/wii_speaker.h). It has the sounds of the weapon hand (port/include/port/hand_sounds.h), which the main
    speakers play as well. */
 int port_wii_speaker_listens(void);

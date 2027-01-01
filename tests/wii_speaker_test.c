@@ -1,6 +1,7 @@
 /* port/sdk/wii_speaker.c and wii_adpcm.c: a sound there and back, the packets' pace, waking and muting */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "port/wii_speaker.h"
@@ -113,15 +114,36 @@ static void held_up(void) {
     check("the next a packet's time on", wii_speaker_wait_ms(&s, 200 * MS, 20) == 10);
 }
 
-static void louder(void) {
-    int rising = 1;
+static int loudest_of(int level, double hz) {
+    WiiLoudness loudness = {0};
+    int most = 0;
 
-    for (int i = -32767; i <= 32767; i++) {
-        rising = rising && wii_speaker_louder((int16_t)i) >= wii_speaker_louder((int16_t)(i - 1));
+    for (int i = 0; i < 2000; i++) {
+        const int out = wii_speaker_louder(&loudness, (int16_t)(level * sin(i * 2 * 3.14159265 * hz / WII_SPEAKER_HZ)));
+
+        most = abs(out) > most ? abs(out) : most;
     }
-    check("louder keeps the order of samples", rising);
-    check("quiet ones three times, the loudest in range", wii_speaker_louder(100) >= 297 && wii_speaker_louder(-32768) < -32700 &&
-                                                              wii_speaker_louder(32767) > 32700);
+    return most;
+}
+
+static void louder(void) {
+    WiiLoudness loudness = {0};
+    int most = 0;
+
+    check("a quiet sound made much louder", loudest_of(100, 1000) >= 400);
+    check("a louder one is louder still", loudest_of(3000, 1000) < loudest_of(15000, 1000) &&
+                                              loudest_of(15000, 1000) < loudest_of(32767, 1000));
+    check("the lows turned down", loudest_of(1000, 80) * 3 < loudest_of(1000, 1000));
+    for (int i = 0; i < 2000; i++) {
+        const int out = wii_speaker_louder(&loudness, i / 2 % 2 ? INT16_MAX : INT16_MIN);
+
+        most = abs(out) > most ? abs(out) : most;
+    }
+    check("the loudest there is keeps in range", most > 25000 && most <= 32767);
+    for (int i = 0; i < 8000; i++) {
+        wii_speaker_louder(&loudness, 0);
+    }
+    check("a loud sound's hold lets go", loudness.peak == 0);
 }
 
 int main(void) {

@@ -65,6 +65,7 @@ static struct {
 } wii;
 static _Atomic int reticle_shown;
 static _Atomic float turn_x, turn_y;
+static WiiLoudness speaker_loudness; /* (port_wii_speaker_play's, under the audio lock) */
 
 #define REMOTE_SWING SDL_GAMEPAD_BUTTON_MISC2
 #define NUNCHUK_SWING SDL_GAMEPAD_BUTTON_MISC5 /* (3 and 4 are a GameCube's trigger clicks) */
@@ -284,7 +285,7 @@ void port_wii_speaker_play(const int16_t *samples, int count) {
         int n = 0;
 
         for (; n < (int)SDL_arraysize(scaled) && i < count; n++, i++) {
-            scaled[n] = (int16_t)(wii_speaker_louder(samples[i]) * percent / 100);
+            scaled[n] = (int16_t)(wii_speaker_louder(&speaker_loudness, samples[i]) * percent / 100);
         }
         wii_link_speak(scaled, (size_t)n);
     }

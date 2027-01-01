@@ -125,7 +125,7 @@ static void test_speaker(void) {
     check("one that is on is listened to", port_wii_speaker_listens());
     port_wii_set_speaker_volume(50);
     port_wii_speaker_play(samples, 100);
-    check("every sample, at the volume set", heard == 100 && loudest < -13000 && loudest > -14000);
+    check("every sample, at the volume set", heard == 100 && loudest < -10000 && loudest >= -16384);
     port_wii_set_speaker_volume(0);
     check("volume 0 is off", !port_wii_speaker_listens());
     port_wii_set_speaker_volume(300);

@@ -6,7 +6,8 @@
 #include "adpcm.h"
 #include "spu2.h"
 
-#define FILTER_TAPS 128
+#define FILTER_TAPS 256
+#define FILTER_TICKS ((FILTER_TAPS + HAND_TICK_FRAMES - 1) / HAND_TICK_FRAMES) /* until the last of a sound is through it */
 #define QUIET_TICKS 4 /* (ticks after a key-on in which the envelope may not have begun) */
 #define STEP_ONE 0x1000u
 #define STEP_MAX 0x4000u
@@ -28,7 +29,7 @@ typedef struct {
 static HandVoice hand[SPU2_CORES][SPU2_VOICES];
 static int sounding;                 /* voices playing */
 static int32_t past[FILTER_TAPS];    /* the mix's last frames, which the filter still needs */
-static int past_sounds;              /* ... and they are not silent */
+static int past_sounds;              /* ... and for how many ticks they are not silent */
 static int next_sample;              /* frames from this tick's start to its first sample */
 
 static void load_block(HandVoice *v) {
@@ -105,16 +106,26 @@ static void mix(HandVoice *v, int core, int voice, int32_t out[HAND_TICK_FRAMES]
     }
 }
 
-/* A low-pass at 1.65 kHz over 48 kHz (a Hamming-windowed sinc; the whole sum is 32768) */
+/* What is above 700 Hz made four times as loud (so small a speaker is dull, and the game's swings are mostly below), and
+   nothing above 1.8 kHz: four low-passes at 1.8 kHz less three at 700 Hz over 48 kHz, each a Hamming-windowed sinc. In
+   16384ths, so the whole is made half as loud, to leave room for it. */
 static const int16_t filter[FILTER_TAPS / 2] = {
-    12, 11, 9, 7, 4, 1, -3, -7,
-    -12, -17, -22, -27, -32, -35, -37, -38,
-    -35, -30, -23, -12, 2, 18, 37, 56,
-    76, 94, 111, 124, 132, 133, 127, 113,
-    90, 58, 18, -29, -81, -138, -195, -250,
-    -300, -341, -370, -383, -377, -349, -298, -222,
-    -120, 6, 156, 327, 515, 716, 925, 1138,
-    1346, 1546, 1731, 1894, 2032, 2139, 2212, 2251,
+    -5, -5, -4, -3, 0, 3, 6, 10,
+    13, 18, 21, 25, 28, 31, 32, 32,
+    31, 29, 25, 20, 13, 6, -3, -11,
+    -20, -29, -36, -43, -47, -50, -51, -49,
+    -45, -39, -31, -23, -13, -4, 5, 12,
+    16, 18, 16, 10, 0, -14, -31, -51,
+    -72, -94, -115, -134, -149, -159, -162, -158,
+    -146, -126, -97, -61, -19, 29, 80, 131,
+    181, 227, 267, 298, 319, 329, 326, 310,
+    283, 245, 198, 146, 91, 37, -14, -56,
+    -88, -106, -108, -94, -63, -16, 45, 117,
+    195, 276, 352, 418, 469, 499, 502, 474,
+    413, 318, 188, 25, -165, -378, -607, -842,
+    -1073, -1290, -1483, -1640, -1752, -1810, -1807, -1739,
+    -1603, -1398, -1128, -799, -417, 6, 458, 925,
+    1392, 1845, 2266, 2643, 2962, 3211, 3383, 3468,
 };
 
 static int16_t clamp16(int64_t value) {
@@ -142,11 +153,11 @@ int hand_voices_tick(int16_t out[HAND_TICK_SAMPLES]) {
     int32_t frames[FILTER_TAPS + HAND_TICK_FRAMES] = {0};
     int count;
 
-    if (sounding == 0 && !past_sounds) {
+    if (sounding == 0 && past_sounds == 0) {
         return 0;
     }
     memcpy(frames, past, sizeof(past));
-    past_sounds = sounding != 0;
+    past_sounds = sounding != 0 ? FILTER_TICKS : past_sounds - 1;
     for (int core = 0; core < SPU2_CORES; core++) {
         for (int voice = 0; voice < SPU2_VOICES; voice++) {
             if (hand[core][voice].playing) {
