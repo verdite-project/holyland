@@ -55,6 +55,8 @@ static void captured(void) {
     check("the next is the Nunchuk's", r.has_nunchuk && !r.has_turning && r.nunchuk_connected);
     check("its stick at rest", near(r.stick_x, 0, 0.06f) && near(r.stick_y, 0, 0.06f));
     check("C and Z up", !r.c && !r.z);
+    check("gravity in the Nunchuk, a g", near(hypotf(hypotf(r.nunchuk_acceleration_g.x, r.nunchuk_acceleration_g.y),
+                                                     r.nunchuk_acceleration_g.z), 1, 0.15f));
     r = read_hex("372040818199ffffffffffffffffffff7d81746061d4", WII_ATTACHED_MOTION_PLUS_NUNCHUK);
     check("C down", r.c && !r.z);
     r = read_hex("372040818199ffffffffffffffffffff7d81746061d8", WII_ATTACHED_MOTION_PLUS_NUNCHUK);
@@ -84,6 +86,13 @@ static void nunchuk_alone(void) {
 
     check("the stick hard right and down", near(r.stick_x, 1, 0.01f) && near(r.stick_y, -1, 0.01f));
     check("Z down, C up", r.z && !r.c);
+    check("nothing pulls at it", near(r.nunchuk_acceleration_g.x, 0, 0.01f) &&
+                                     near(r.nunchuk_acceleration_g.y, 0, 0.01f) &&
+                                     near(r.nunchuk_acceleration_g.z, 0, 0.01f));
+    r = read_hex("37000080809affffffffffffffffffff8080b380b303", WII_ATTACHED_NUNCHUK);
+    check("a g to the left and a g up", near(r.nunchuk_acceleration_g.x, 1, 0.01f) &&
+                                            near(r.nunchuk_acceleration_g.y, 0, 0.01f) &&
+                                            near(r.nunchuk_acceleration_g.z, 1, 0.01f));
 }
 
 static void nonsense(void) {
@@ -103,7 +112,7 @@ static void nonsense(void) {
     report[0] = 0x30;
     check("another report is refused", !wii_report_read(report, sizeof(report), WII_ATTACHED_NOTHING, &usual, &reading));
     memset(report, 0xFF, sizeof(report));
-    check("an empty memory is no calibration", !wii_calibration_accelerometer(report, 10, &c) &&
+    check("an empty memory is no calibration", !wii_calibration_accelerometer(report, 10, &c.accelerometer) &&
                                                    !wii_calibration_stick(report, 16, &c));
     check("and changes nothing", memcmp(&c, &usual, sizeof(c)) == 0);
     bytes_of("210000f70016808080159999990e00c3808080159999", report);
@@ -118,7 +127,7 @@ static void memory(void) {
     check("16 bytes", wii_memory_read(report, sizeof(report), 0x16, out, sizeof(out)) == 16 && out[0] == 0x80);
     check("no more than asked", wii_memory_read(report, sizeof(report), 0x16, out, 10) == 10);
     check("another address is another's", wii_memory_read(report, sizeof(report), 0x20, out, sizeof(out)) == -1);
-    check("the remote's own calibration", wii_calibration_accelerometer(out, sizeof(out), &c));
+    check("the remote's own calibration", wii_calibration_accelerometer(out, sizeof(out), &c.accelerometer));
     check("as it says", c.accelerometer.zero.x == 513 && c.accelerometer.one_g.x == 612 && c.accelerometer.one_g.y == 615);
     bytes_of("2100005000fa0100a420000500000000000000000000", report);
     wii_memory_read(report, sizeof(report), 0xA600FA, out, 6);

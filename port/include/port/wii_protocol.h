@@ -49,14 +49,15 @@ typedef struct {
 } WiiStick;
 
 typedef struct {
-    WiiAccelerometer accelerometer;
+    WiiAccelerometer accelerometer; /* the remote's */
+    WiiAccelerometer nunchuk;
     WiiStick stick;
 } WiiCalibration;
 /* What a remote and a Nunchuk have when theirs cannot be read */
 WiiCalibration wii_calibration_usual(void);
-/* From the 10 bytes at the remote's memory 0x0016, and the 16 at the Nunchuk's 0xA40020: 0, and nothing changed, when
-   they make no sense */
-int wii_calibration_accelerometer(const uint8_t *bytes, size_t size, WiiCalibration *out);
+/* From the 10 bytes at the remote's memory 0x0016, and the 16 at the Nunchuk's 0xA40020, which start with its
+   accelerometer's in the same form: 0, and nothing changed, when they make no sense */
+int wii_calibration_accelerometer(const uint8_t *bytes, size_t size, WiiAccelerometer *out);
 int wii_calibration_stick(const uint8_t *bytes, size_t size, WiiCalibration *out);
 
 /* A light the camera sees: x 0 to 1023, y 0 to 767 */
@@ -74,6 +75,7 @@ typedef struct {
     int has_nunchuk;
     float stick_x, stick_y; /* -1 to 1, right and up positive */
     int c, z;
+    WiiVector nunchuk_acceleration_g; /* held level, its stick up: as the remote's */
     int has_turning;
     WiiVector turning_deg_s; /* MotionPlus, about its zero (wii_pointer.h finds that): x pitch, y roll, z yaw */
     int nunchuk_connected;   /* (MotionPlus) something is plugged into it */

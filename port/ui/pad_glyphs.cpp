@@ -14,7 +14,7 @@ namespace ui {
 
 namespace {
 
-constexpr int BUTTON_COUNT = int(PadButton::swing) + 1;
+constexpr int BUTTON_COUNT = int(PadButton::nunchuk_swing) + 1;
 
 // Each family's font and its pictures, by PadButton, as Kenney's maps name them (fonts/kenney_input_*_map.txt): the
 // outlined ones, which sit better with the menu's thin lines than the filled
@@ -142,6 +142,7 @@ constexpr FamilyGlyphs families[] = {
          0,      // right_click
          0xE00D, // home: wii_button_home_outline
          0xE02B, // swing: wii_controller_rotate_outline
+         0xE027, // nunchuk_swing: wii_controller_nunchuk
      }},
 };
 
@@ -210,6 +211,7 @@ std::optional<PadButton> button_of_binding(int binding) {
     case SDL_GAMEPAD_BUTTON_MISC4: return PadButton::right_click;
     case SDL_GAMEPAD_BUTTON_GUIDE: return PadButton::home;
     case SDL_GAMEPAD_BUTTON_MISC2: return PadButton::swing;
+    case SDL_GAMEPAD_BUTTON_MISC5: return PadButton::nunchuk_swing;
     default: return std::nullopt; // the extra ones: no picture
     }
 }
@@ -219,7 +221,8 @@ std::optional<PadButton> button_of_binding(int binding) {
 std::optional<PadButton> pad_button_of_binding(int binding, PadFamily family) {
     const std::optional<PadButton> button = button_of_binding(binding);
     // (one family's own: a Switch's picture would not do for it, as it does for the rest)
-    const bool own = button == PadButton::home || button == PadButton::swing;
+    const bool own = button == PadButton::home || button == PadButton::swing ||
+                     button == PadButton::nunchuk_swing;
     return own && families[int(family)].glyph[int(*button)] == 0 ? std::nullopt : button;
 }
 

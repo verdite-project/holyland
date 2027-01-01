@@ -862,6 +862,7 @@ static const char *wii_label(int button) {
     case SDL_GAMEPAD_BUTTON_START: return "Wii +";
     case SDL_GAMEPAD_BUTTON_GUIDE: return "Wii Home";
     case SDL_GAMEPAD_BUTTON_MISC2: return "Wii swing";
+    case SDL_GAMEPAD_BUTTON_MISC5: return "Nunchuk swing";
     default: return NULL;
     }
 }

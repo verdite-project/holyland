@@ -2,8 +2,12 @@
    beside it what no gamepad has, a pointer.
 
    The gamepad's buttons: A south, B east, 1 west, 2 north, C and Z the left and right shoulder, - back, + start, Home
-   guide, the d-pad, and misc2 a swing. Its left stick is the Nunchuk's. Its right stick is the pointer in play: the view
-   turns toward where it points, outside a calm zone, at the speeds any right stick has.
+   guide, the d-pad, misc2 a swing of the remote and misc5 one of the Nunchuk. Its left stick is the Nunchuk's. Its
+   right stick is the pointer in play: the view turns toward where it points, outside a calm zone, at the speeds any
+   right stick has.
+
+   While a swing of the remote is bound to something, the pointer waits as the remote is swung; while it is not, the
+   remote only points, however quickly it moves.
 
    The pointer is play's alone, shown as a reticle, where magic goes (port_wii_remote_aim), while the remote is what the
    player used last. Every menu is the d-pad's.
@@ -35,7 +39,7 @@ int port_wii_remote_reticle(float *x, float *y);
 void port_wii_remote_turn(float *x, float *y);
 
 /* ---- Settings (settings.json "controls") -------------------------------------------------------- */
-int port_wii_swing(void); /* a WiiSwingSensitivity (port/include/port/wii_swing.h) */
+int port_wii_swing(void); /* of either hand: a WiiSwingSensitivity (port/include/port/wii_swing.h) */
 void port_wii_set_swing(int sensitivity);
 int port_wii_calm_zone(void); /* percent of the way from the screen's middle to its edges, WII_CALM_ */
 void port_wii_set_calm_zone(int percent);

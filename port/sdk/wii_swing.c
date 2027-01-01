@@ -1,4 +1,4 @@
-/* A swing of the Wii Remote as a press of a button: port/include/port/wii_swing.h */
+/* A swing of the Wii Remote or its Nunchuk as a press of a button: port/include/port/wii_swing.h */
 #include <math.h>
 
 #include "port/wii_swing.h"
@@ -11,10 +11,19 @@
 /* What a swing takes: the pull beyond gravity, or the turning */
 static const struct {
     float pull_g, turning_deg_s;
-} least[WII_SWING_SENSITIVITY_COUNT] = {
-    [WII_SWING_LOW] = {2.6f, 700.0f},
-    [WII_SWING_NORMAL] = {1.9f, 500.0f},
-    [WII_SWING_HIGH] = {1.3f, 350.0f},
+} least[WII_SWUNG_COUNT][WII_SWING_SENSITIVITY_COUNT] = {
+    [WII_SWUNG_REMOTE] =
+        {
+            [WII_SWING_LOW] = {2.6f, 700.0f},
+            [WII_SWING_NORMAL] = {1.9f, 500.0f},
+            [WII_SWING_HIGH] = {1.3f, 350.0f},
+        },
+    [WII_SWUNG_NUNCHUK] = /* (flicked straight up it can tell no more than 1.5 beyond gravity) */
+        {
+            [WII_SWING_LOW] = {1.25f, 700.0f},
+            [WII_SWING_NORMAL] = {1.0f, 500.0f},
+            [WII_SWING_HIGH] = {0.7f, 350.0f},
+        },
 };
 
 static float length(WiiVector v) {
@@ -25,7 +34,7 @@ static float down_to_zero(float left_s, float elapsed_s) {
     return left_s > elapsed_s ? left_s - elapsed_s : 0.0f;
 }
 
-int wii_swing_update(WiiSwing *swing, WiiSwingSensitivity sensitivity, WiiVector acceleration_g,
+int wii_swing_update(WiiSwing *swing, WiiSwung swung, WiiSwingSensitivity sensitivity, WiiVector acceleration_g,
                      const WiiVector *turning_deg_s, float elapsed_s) {
     float strength;
 
@@ -33,9 +42,9 @@ int wii_swing_update(WiiSwing *swing, WiiSwingSensitivity sensitivity, WiiVector
         *swing = (WiiSwing){0};
         return 0;
     }
-    strength = fabsf(length(acceleration_g) - 1.0f) / least[sensitivity].pull_g;
+    strength = fabsf(length(acceleration_g) - 1.0f) / least[swung][sensitivity].pull_g;
     if (turning_deg_s != NULL) {
-        strength = fmaxf(strength, length(*turning_deg_s) / least[sensitivity].turning_deg_s);
+        strength = fmaxf(strength, length(*turning_deg_s) / least[swung][sensitivity].turning_deg_s);
     }
     swing->press_left_s = down_to_zero(swing->press_left_s, elapsed_s);
     swing->settle_left_s = down_to_zero(swing->settle_left_s, elapsed_s);

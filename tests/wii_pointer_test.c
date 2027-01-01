@@ -126,12 +126,12 @@ static void turning(void) {
     check("no further in a corner", c.x < 0 && c.y < 0 && hypotf(c.x, c.y) <= 1.001f);
 }
 
-static int presses(WiiSwingSensitivity sensitivity, const float *pull_g, int count, int *moving) {
+static int presses(WiiSwung swung, WiiSwingSensitivity sensitivity, const float *pull_g, int count, int *moving) {
     WiiSwing swing = {0};
     int pressed = 0, was = 0;
 
     for (int i = 0; i < count; i++) {
-        const int down = wii_swing_update(&swing, sensitivity, (WiiVector){0, pull_g[i], 1}, NULL, STEP_S);
+        const int down = wii_swing_update(&swing, swung, sensitivity, (WiiVector){0, pull_g[i], 1}, NULL, STEP_S);
 
         pressed += down && !was;
         was = down;
@@ -146,21 +146,43 @@ static void swinging(void) {
     const WiiVector level = {0, 0, 1}, whip = {600, 0, 0}, aiming = {150, 0, 100};
     int moving;
 
-    check("lying still: none", presses(WII_SWING_HIGH, pull, 400, &moving) == 0 && !moving);
+    check("lying still: none", presses(WII_SWUNG_REMOTE, WII_SWING_HIGH, pull, 400, &moving) == 0 && !moving);
     for (int i = 0; i < 30; i++) {
         pull[20 + i] = 4 * sinf((float)i / 30 * 3.14f);  /* there, a check at the end, and back */
         pull[50 + i] = -4 * sinf((float)i / 30 * 3.14f);
     }
-    check("a swing and its way back: one", presses(WII_SWING_NORMAL, pull, 400, &moving) == 1);
+    check("a swing and its way back: one", presses(WII_SWUNG_REMOTE, WII_SWING_NORMAL, pull, 400, &moving) == 1);
     check("then the pointer is free again", !moving);
     for (int i = 0; i < 30; i++) {
         pull[200 + i] = pull[20 + i];
     }
-    check("another, another", presses(WII_SWING_NORMAL, pull, 400, &moving) == 2);
-    check("off is off", presses(WII_SWING_OFF, pull, 400, &moving) == 0);
-    check("MotionPlus alone tells one", wii_swing_update(&fast, WII_SWING_NORMAL, level, &whip, STEP_S));
+    check("another, another", presses(WII_SWUNG_REMOTE, WII_SWING_NORMAL, pull, 400, &moving) == 2);
+    check("off is off", presses(WII_SWUNG_REMOTE, WII_SWING_OFF, pull, 400, &moving) == 0);
+    check("MotionPlus alone tells one", wii_swing_update(&fast, WII_SWUNG_REMOTE, WII_SWING_NORMAL, level, &whip, STEP_S));
     fast = (WiiSwing){0};
-    check("and aiming is none", !wii_swing_update(&fast, WII_SWING_HIGH, level, &aiming, STEP_S));
+    check("and aiming is none", !wii_swing_update(&fast, WII_SWUNG_REMOTE, WII_SWING_HIGH, level, &aiming, STEP_S));
+}
+
+static void nunchuk_flicked(void) {
+    float pull[400] = {0}, up[400] = {0};
+    int moving;
+
+    for (int i = 0; i < 400; i++) {
+        pull[i] = 0.5f * sinf((float)i * 0.1f);
+    }
+    check("the Nunchuk jogged as its stick is pushed: none",
+          presses(WII_SWUNG_NUNCHUK, WII_SWING_HIGH, pull, 400, &moving) == 0 && !moving);
+    for (int i = 0; i < 400; i++) {
+        pull[i] = 0;
+    }
+    for (int i = 0; i < 16; i++) { /* (a flick and its stop, cut off at what it can feel) */
+        pull[20 + i] = pull[150 + i] = fminf(4 * sinf((float)i / 16 * 3.14f), 2.5f);
+        pull[36 + i] = pull[166 + i] = fmaxf(-4 * sinf((float)i / 16 * 3.14f), -2.5f);
+    }
+    check("flicked twice: two, even at Low", presses(WII_SWUNG_NUNCHUK, WII_SWING_LOW, pull, 400, &moving) == 2);
+    up[20] = up[21] = up[22] = 2.5f;
+    check("lighter than the remote needs", presses(WII_SWUNG_NUNCHUK, WII_SWING_NORMAL, up, 400, &moving) == 1 &&
+                                               presses(WII_SWUNG_REMOTE, WII_SWING_NORMAL, up, 400, &moving) == 0);
 }
 
 int main(void) {
@@ -172,6 +194,7 @@ int main(void) {
     steady();
     turning();
     swinging();
+    nunchuk_flicked();
     p = settled(512, 254, 0);
     run(&p, seen_at(100, 600, 0), 1, 0.3f);
     check("swung, the pointer is left alone", fabsf(p.place.x) < 0.01f);

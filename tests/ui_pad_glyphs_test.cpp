@@ -125,6 +125,8 @@ void bindings() {
     CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_GUIDE, PadFamily::wii) == PadButton::home);
     CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC2, PadFamily::wii) == PadButton::swing);
     CHECK(!pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC2, PadFamily::nintendo));
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC5, PadFamily::wii) == PadButton::nunchuk_swing);
+    CHECK(!pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC5, PadFamily::xbox));
 }
 
 void rml() {

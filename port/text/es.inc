@@ -228,7 +228,7 @@
 {"How far LT and RT are pulled before they press. Lower presses sooner.", "Cuánto se aprietan LT y RT antes de pulsar. Más bajo pulsa antes."},
 {"Wii Remote", "Mando de Wii"},
 {"Swing", "Agitar"},
-{"How hard to swing the Wii Remote for it to count: as a button, bound on Key Bindings (the Wii Remote preset attacks with it).", "La fuerza con la que hay que agitar el mando de Wii para que cuente: como un botón, asignado en los controles (el preajuste Mando de Wii ataca así)."},
+{"How hard to swing the Nunchuk or the Wii Remote for it to count as a button. Each is bound on Key Bindings.", "La fuerza con la que hay que agitar el Nunchuk o el mando de Wii para que cuente como un botón. Cada uno se asigna en los controles."},
 {"Pointer Calm Zone", "Zona de calma del puntero"},
 {"How far from the middle of the screen the reticle moves before the view turns.", "Cuánto se aleja la retícula del centro de la pantalla antes de que gire la vista."},
 {"Sensor Bar", "Barra sensora"},

@@ -56,6 +56,9 @@ static struct {
 static _Atomic int reticle_shown;
 static _Atomic float turn_x, turn_y;
 
+#define REMOTE_SWING SDL_GAMEPAD_BUTTON_MISC2
+#define NUNCHUK_SWING SDL_GAMEPAD_BUTTON_MISC5 /* (3 and 4 are a GameCube's trigger clicks) */
+
 static const struct {
     uint32_t wii;
     SDL_GamepadButton pad;
@@ -76,7 +79,7 @@ static bool SDLCALL rumble(void *unused, Uint16 low, Uint16 high) {
 
 static uint32_t button_mask(void) {
     uint32_t mask = 1u << SDL_GAMEPAD_BUTTON_SOUTH | 1u << SDL_GAMEPAD_BUTTON_LEFT_SHOULDER |
-                    1u << SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER | 1u << SDL_GAMEPAD_BUTTON_MISC2;
+                    1u << SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER | 1u << REMOTE_SWING | 1u << NUNCHUK_SWING;
 
     for (size_t i = 0; i < SDL_arraysize(buttons); i++) {
         mask |= 1u << buttons[i].pad;
@@ -141,7 +144,8 @@ static void send_to_gamepad(void) {
     press(SDL_GAMEPAD_BUTTON_SOUTH, (s->buttons & WII_BUTTON_A) != 0);
     press(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, s->c);
     press(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, s->z);
-    press(SDL_GAMEPAD_BUTTON_MISC2, s->swing);
+    press(REMOTE_SWING, s->swing);
+    press(NUNCHUK_SWING, s->nunchuk_swing);
     for (size_t i = 0; i < SDL_arraysize(buttons); i++) {
         press(buttons[i].pad, (s->buttons & buttons[i].wii) != 0);
     }
@@ -182,13 +186,25 @@ static void mind_nunchuk(void) {
     }
 }
 
+/* Whether any action has a swing of the remote */
+static int remote_swing_bound(void) {
+    for (int action = 0; action < ACTION_COUNT; action++) {
+        for (int slot = BINDING_PAD_SLOT; slot < BINDING_SLOTS; slot++) {
+            if (port_controls_binding(action, slot) == (BINDING_PAD | REMOTE_SWING)) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* ---- The port's side ---------------------------------------------------------------------------- */
 void port_wii_remote_start(void) {
     wii_link_start();
 }
 
 void port_wii_remote_poll(void) {
-    const WiiLinkSettings settings = {swing, bar};
+    const WiiLinkSettings settings = {.swing = swing, .remote_swings = remote_swing_bound(), .bar = bar};
 
     wii_link_find();
     wii_link_set(settings);

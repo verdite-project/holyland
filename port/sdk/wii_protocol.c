@@ -14,12 +14,13 @@
 WiiCalibration wii_calibration_usual(void) {
     const WiiCalibration usual = {
         .accelerometer = {.zero = {512, 512, 512}, .one_g = {612, 612, 612}},
+        .nunchuk = {.zero = {512, 512, 512}, .one_g = {716, 716, 716}},
         .stick = {35, 128, 228, 27, 128, 220},
     };
     return usual;
 }
 
-int wii_calibration_accelerometer(const uint8_t *bytes, size_t size, WiiCalibration *out) {
+int wii_calibration_accelerometer(const uint8_t *bytes, size_t size, WiiAccelerometer *out) {
     WiiAccelerometer read;
 
     if (size < 8) {
@@ -31,11 +32,11 @@ int wii_calibration_accelerometer(const uint8_t *bytes, size_t size, WiiCalibrat
     read.one_g.x = (float)(bytes[4] << 2 | (bytes[7] >> 4 & 3));
     read.one_g.y = (float)(bytes[5] << 2 | (bytes[7] >> 2 & 3));
     read.one_g.z = (float)(bytes[6] << 2 | (bytes[7] & 3));
-    /* (1 g is about 100 units; an empty or copied memory has anything) */
+    /* (1 g is about 100 units, 200 in a Nunchuk; an empty or copied memory has anything) */
     if (read.one_g.x - read.zero.x < 50 || read.one_g.y - read.zero.y < 50 || read.one_g.z - read.zero.z < 50) {
         return 0;
     }
-    out->accelerometer = read;
+    *out = read;
     return 1;
 }
 
@@ -55,8 +56,12 @@ int wii_calibration_stick(const uint8_t *bytes, size_t size, WiiCalibration *out
     return 1;
 }
 
-static float in_g(int raw, float zero, float one_g) {
-    return ((float)raw - zero) / (one_g - zero);
+static WiiVector in_g(int x, int y, int z, const WiiAccelerometer *a) {
+    const WiiVector v = {((float)x - a->zero.x) / (a->one_g.x - a->zero.x),
+                         ((float)y - a->zero.y) / (a->one_g.y - a->zero.y),
+                         ((float)z - a->zero.z) / (a->one_g.z - a->zero.z)};
+
+    return v;
 }
 
 /* -1 to 1 */
@@ -83,12 +88,28 @@ static void read_lights(const uint8_t *bytes, WiiLight out[WII_LIGHTS]) {
     }
 }
 
-static void read_nunchuk(const uint8_t *b, const WiiStick *stick, int c_up, int z_up, WiiReading *out) {
-    out->has_nunchuk = 1;
+static void read_stick(const uint8_t *b, const WiiStick *stick, WiiReading *out) {
     out->stick_x = stick_axis(b[0], stick->low_x, stick->centre_x, stick->high_x);
     out->stick_y = stick_axis(b[1], stick->low_y, stick->centre_y, stick->high_y);
-    out->c = !c_up;
-    out->z = !z_up;
+}
+
+static void read_nunchuk(const uint8_t *b, const WiiCalibration *calibration, WiiReading *out) {
+    out->has_nunchuk = 1;
+    read_stick(b, &calibration->stick, out);
+    out->nunchuk_acceleration_g = in_g(b[2] << 2 | (b[5] >> 2 & 3), b[3] << 2 | (b[5] >> 4 & 3),
+                                       b[4] << 2 | (b[5] >> 6 & 3), &calibration->nunchuk);
+    out->c = !(b[5] & 2);
+    out->z = !(b[5] & 1);
+}
+
+/* MotionPlus passes the Nunchuk's on with the accelerometer's lowest bits dropped, to have room for its own */
+static void read_nunchuk_passed_on(const uint8_t *b, const WiiCalibration *calibration, WiiReading *out) {
+    out->has_nunchuk = 1;
+    read_stick(b, &calibration->stick, out);
+    out->nunchuk_acceleration_g = in_g(b[2] << 2 | (b[5] >> 3 & 2), b[3] << 2 | (b[5] >> 4 & 2),
+                                       (b[4] & 0xFE) << 2 | (b[5] >> 5 & 6), &calibration->nunchuk);
+    out->c = !(b[5] & 8);
+    out->z = !(b[5] & 4);
 }
 
 static float turning(int low, int high, int slow) {
@@ -110,14 +131,14 @@ static void read_attached(const uint8_t *b, WiiAttached attached, const WiiCalib
     case WII_ATTACHED_NOTHING:
         return;
     case WII_ATTACHED_NUNCHUK:
-        read_nunchuk(b, &calibration->stick, b[5] & 2, b[5] & 1, out);
+        read_nunchuk(b, calibration, out);
         return;
     case WII_ATTACHED_MOTION_PLUS:
     case WII_ATTACHED_MOTION_PLUS_NUNCHUK:
         if (b[5] & 2) { /* (which of the two this report brings) */
             read_motion_plus(b, out);
         } else if (attached == WII_ATTACHED_MOTION_PLUS_NUNCHUK) {
-            read_nunchuk(b, &calibration->stick, b[5] & 8, b[5] & 4, out);
+            read_nunchuk_passed_on(b, calibration, out);
             out->nunchuk_connected = b[4] & 1;
         }
         return;
@@ -126,16 +147,13 @@ static void read_attached(const uint8_t *b, WiiAttached attached, const WiiCalib
 
 int wii_report_read(const uint8_t *report, size_t size, WiiAttached attached, const WiiCalibration *calibration,
                     WiiReading *out) {
-    const WiiAccelerometer *a = &calibration->accelerometer;
-
     if (size < WII_REPORT_SIZE || report[0] != WII_DATA_REPORT) {
         return 0;
     }
     memset(out, 0, sizeof(*out));
     out->buttons = (uint32_t)(report[1] & 0x1F) | (uint32_t)(report[2] & 0x9F) << 8;
-    out->acceleration_g.x = in_g(report[3] << 2 | (report[1] >> 5 & 3), a->zero.x, a->one_g.x);
-    out->acceleration_g.y = in_g(report[4] << 2 | (report[2] >> 4 & 2), a->zero.y, a->one_g.y);
-    out->acceleration_g.z = in_g(report[5] << 2 | (report[2] >> 5 & 2), a->zero.z, a->one_g.z);
+    out->acceleration_g = in_g(report[3] << 2 | (report[1] >> 5 & 3), report[4] << 2 | (report[2] >> 4 & 2),
+                               report[5] << 2 | (report[2] >> 5 & 2), &calibration->accelerometer);
     read_lights(report + LIGHTS_AT, out->lights);
     read_attached(report + ATTACHED_AT, attached, calibration, out);
     return 1;

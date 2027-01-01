@@ -1359,8 +1359,8 @@ const SettingRow controls_rows[] = {
      {}, {PORT_TRIGGER_PRESS_MIN, PORT_TRIGGER_PRESS_MAX, 5}, get_trigger_press, set_trigger_press, nullptr,
      describe_trigger_press},
     {"Wii Remote", "", RowKind::heading, {}, {}, nullptr, nullptr, nullptr, nullptr, port_wii_remote_shown},
-    {"Swing", "How hard to swing the Wii Remote for it to count: as a button, bound on Key Bindings (the Wii Remote preset "
-     "attacks with it).", RowKind::choice, wii_swings, {}, get_wii_swing, set_wii_swing, nullptr, nullptr,
+    {"Swing", "How hard to swing the Nunchuk or the Wii Remote for it to count as a button. Each is bound on Key "
+     "Bindings.", RowKind::choice, wii_swings, {}, get_wii_swing, set_wii_swing, nullptr, nullptr,
      port_wii_remote_shown},
     {"Pointer Calm Zone", "How far from the middle of the screen the reticle moves before the view turns.",
      RowKind::number, {}, {WII_CALM_MIN, WII_CALM_MAX, 5}, get_wii_calm_zone, set_wii_calm_zone, nullptr,

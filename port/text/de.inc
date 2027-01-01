@@ -228,7 +228,7 @@
 {"How far LT and RT are pulled before they press. Lower presses sooner.", "Wie weit LT und RT gedrückt werden, bevor sie auslösen. Niedriger löst früher aus."},
 {"Wii Remote", "Wii-Fernbedienung"},
 {"Swing", "Schwingen"},
-{"How hard to swing the Wii Remote for it to count: as a button, bound on Key Bindings (the Wii Remote preset attacks with it).", "Wie fest man die Wii-Fernbedienung schwingen muss, damit es zählt: wie eine Taste, in der Tastenbelegung belegt (die Vorlage Wii-Fernbedienung greift damit an)."},
+{"How hard to swing the Nunchuk or the Wii Remote for it to count as a button. Each is bound on Key Bindings.", "Wie fest man den Nunchuk oder die Wii-Fernbedienung schwingen muss, damit es als Taste zählt. Beides wird in der Tastenbelegung belegt."},
 {"Pointer Calm Zone", "Ruhezone des Zeigers"},
 {"How far from the middle of the screen the reticle moves before the view turns.", "Wie weit sich das Fadenkreuz von der Bildschirmmitte entfernt, bevor sich die Sicht dreht."},
 {"Sensor Bar", "Sensorleiste"},

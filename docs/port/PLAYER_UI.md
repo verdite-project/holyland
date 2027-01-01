@@ -59,14 +59,14 @@ is not borrowed.
   A trigger bound to Run runs, and drains the power and magic gauges, by how far it is pulled (`port/include/port/run_pull.h`).
 - **Wii Remote** (2026-12-31, `port/include/port/wii_remote.h`): with a Nunchuk, through a USB adapter (DolphinBar mode
   4). SDL has no pointer for it, so the port reads the adapter itself on a thread (`wii_link.h`; the bytes:
-  `wii_protocol.h`) and hands it on as a virtual gamepad; a swing is a button. In play the pointer is the right stick
-  and a reticle the spells fly to (`game/magic_aim.h`; bows keep to the middle); no menu has it, they are the d-pad's.
+  `wii_protocol.h`) and hands it on as a virtual gamepad; a swing of the remote is a button and one of
+  the Nunchuk another, bound like any. In play the pointer is the right stick and a reticle the spells fly to (`game/magic_aim.h`; bows keep to the middle); no menu has it, they are the d-pad's.
   The reticle is a small ember (`pointer_marks.hpp`); it leaves sparks as it moves (`pointer_trail.hpp`) and follows the play (`game/player_action.c`, `reticle_motion.hpp`):
   it flares at attacks, leans the way the view turns and glows in the spell's colour as the magic gauge fills. Swing, Pointer Calm
   Zone and Sensor Bar show on Controls while one is connected. `KF4_WII_RECORD=FILE` writes its reports and
   `KF4_WII_REPLAY=FILE` plays them back.
-- **Controller Preset** (Key Bindings): fills the controller's slots, on any controller. Default, GameCube or Wii Remote; the last two also
-  turn on Twin-Stick Controls and set the original Controller Layout. Each sets Trigger Press Point to its default.
+- **Controller Preset** (Key Bindings): fills the controller's slots, on any controller. Default, GameCube or Wii
+  Remote (the Nunchuk swung or C attacks, B casts; the remote only points); the last two also turn on Twin-Stick Controls and set the original Controller Layout. Each sets Trigger Press Point to its default.
   "Custom" once a slot differs (`port/include/port/controller_presets.h`).
 - **Controller pictures** (2026-11-21): once a controller was used, the prompts along the bottom, the section keys
   in the sidebar and the controller slot of each key binding show its buttons as pictures, in its own family's look:

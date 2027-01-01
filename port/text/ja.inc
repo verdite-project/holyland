@@ -228,7 +228,7 @@
 {"How far LT and RT are pulled before they press. Lower presses sooner.", "LTとRTをどこまで引くと押したことになるか。低いほど早く反応します。"},
 {"Wii Remote", "Wiiリモコン"},
 {"Swing", "振る"},
-{"How hard to swing the Wii Remote for it to count: as a button, bound on Key Bindings (the Wii Remote preset attacks with it).", "Wiiリモコンをどれくらい強く振ると反応するかです。ボタンと同じようにキー設定で割り当てます（プリセット「Wiiリモコン」では攻撃）。"},
+{"How hard to swing the Nunchuk or the Wii Remote for it to count as a button. Each is bound on Key Bindings.", "ヌンチャクやWiiリモコンをどれくらい強く振るとボタンとして反応するかです。それぞれキー設定で割り当てます。"},
 {"Pointer Calm Zone", "ポインターの静止範囲"},
 {"How far from the middle of the screen the reticle moves before the view turns.", "照準が画面の中央からどれだけ離れると視点が動くかです。"},
 {"Sensor Bar", "センサーバー"},

@@ -22,6 +22,8 @@ static void check(const char *what, int ok) {
 
 /* ---- What the remote and the port do now --------------------------------------------------------- */
 static WiiState remote = {.connected = 1, .nunchuk = 1};
+static WiiLinkSettings given;
+static int attack = BINDING_NONE; /* its second controller slot */
 static int in_menus, layer_open, rumbling;
 
 void wii_link_start(void) {
@@ -32,7 +34,7 @@ WiiState wii_link_look(void) {
     return remote;
 }
 void wii_link_set(WiiLinkSettings settings) {
-    (void)settings;
+    given = settings;
 }
 void wii_link_rumble(int on) {
     rumbling = on;
@@ -43,6 +45,9 @@ int wii_link_pointer(WiiPlace *place) {
 }
 PortDevice port_controls_device(void) {
     return PORT_DEVICE_WII_REMOTE;
+}
+int port_controls_binding(int action, int slot) {
+    return action == ACTION_SQUARE && slot == BINDING_SLOTS - 1 ? attack : BINDING_NONE;
 }
 int port_controls_in_menus(void) {
     return in_menus;
@@ -90,6 +95,7 @@ static void test_buttons(SDL_Gamepad *pad) {
         {"C is the left shoulder", {.c = 1}, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
         {"Z is the right shoulder", {.z = 1}, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
         {"a swing is misc2", {.swing = 1}, SDL_GAMEPAD_BUTTON_MISC2},
+        {"the Nunchuk's is misc5", {.nunchuk_swing = 1}, SDL_GAMEPAD_BUTTON_MISC5},
     };
 
     for (size_t i = 0; i < SDL_arraysize(lines); i++) {
@@ -132,6 +138,15 @@ static void test_pointer(SDL_Gamepad *pad) {
     in_menus = layer_open = 0;
 }
 
+static void test_pointer_waits(void) {
+    attack = BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC5;
+    poll((WiiState){0});
+    check("the Nunchuk's swing bound: the remote only points", !given.remote_swings);
+    attack = BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC2;
+    poll((WiiState){0});
+    check("the remote's bound: the pointer waits for it", given.remote_swings);
+}
+
 int main(void) {
     SDL_Gamepad *pad = NULL;
     SDL_JoystickID *pads;
@@ -153,6 +168,7 @@ int main(void) {
     if (pad != NULL) {
         test_buttons(pad);
         test_pointer(pad);
+        test_pointer_waits();
         SDL_RumbleGamepad(pad, 0xFFFF, 0, 1000);
         check("rumble reaches the remote", rumbling);
         SDL_CloseGamepad(pad);

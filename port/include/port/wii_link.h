@@ -21,13 +21,15 @@ typedef struct {
     int connected;    /* set up, its reports coming in */
     int nunchuk;      /* with a Nunchuk */
     uint32_t buttons; /* WII_BUTTON_: down now, or pressed since the last look */
-    int c, z, swing;  /* likewise */
+    int c, z;         /* likewise */
+    int swing, nunchuk_swing;
     float stick_x, stick_y; /* right and up positive */
     WiiPointer pointer;
 } WiiState;
 
 typedef struct {
     WiiSwingSensitivity swing;
+    int remote_swings; /* a swing of the remote does something: the pointer waits while it is swung */
     WiiBarPlace bar;
 } WiiLinkSettings;
 

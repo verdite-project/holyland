@@ -28,12 +28,12 @@ static struct {
     char slots[ADAPTER_SLOTS][PATH_SIZE]; /* "": none */
     WiiState state;      /* (its buttons as held) */
     uint32_t pressed;    /* since the last look */
-    int c_pressed, z_pressed, swing_pressed;
+    int c_pressed, z_pressed, swing_pressed, nunchuk_swing_pressed;
     WiiLinkSettings settings;
     int rumble;
     int stop;
 } shared = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER,
-            .settings = {WII_SWING_NORMAL, WII_BAR_BELOW}};
+            .settings = {.swing = WII_SWING_NORMAL, .bar = WII_BAR_BELOW}};
 static pthread_t reader;
 static int started;
 
@@ -52,7 +52,7 @@ typedef struct {
     WiiAttached attached;
     WiiCalibration calibration;
     WiiPointer pointer;
-    WiiSwing swing;
+    WiiSwing swing, nunchuk_swing;
     WiiReading nunchuk, turning; /* the last report of each */
     float nunchuk_age_s, turning_age_s;
     uint64_t last_ns;
@@ -160,11 +160,12 @@ static int start_motion_plus(Remote *r, int nunchuk) {
 }
 
 static void start_attached(Remote *r) {
-    uint8_t stick[16];
+    uint8_t memory[16];
     const int nunchuk = start_nunchuk(r);
 
-    if (nunchuk && read_memory(r, WII_REGISTERS, 0xA40020, stick, sizeof(stick))) {
-        wii_calibration_stick(stick, sizeof(stick), &r->calibration);
+    if (nunchuk && read_memory(r, WII_REGISTERS, 0xA40020, memory, sizeof(memory))) {
+        wii_calibration_accelerometer(memory, sizeof(memory), &r->calibration.nunchuk);
+        wii_calibration_stick(memory, sizeof(memory), &r->calibration);
     }
     if (start_motion_plus(r, nunchuk)) {
         r->attached = nunchuk ? WII_ATTACHED_MOTION_PLUS_NUNCHUK : WII_ATTACHED_MOTION_PLUS;
@@ -204,7 +205,7 @@ static int set_up(Remote *r) {
         return 0;
     }
     if (read_memory(r, WII_MEMORY, 0x0016, memory, sizeof(memory))) {
-        wii_calibration_accelerometer(memory, sizeof(memory), &r->calibration);
+        wii_calibration_accelerometer(memory, sizeof(memory), &r->calibration.accelerometer);
     }
     start_attached(r);
     if (!start_camera(r)) {
@@ -241,6 +242,7 @@ static void fill_in(Remote *r, WiiReading *reading, float elapsed_s) {
         reading->stick_y = r->nunchuk.stick_y;
         reading->c = r->nunchuk.c;
         reading->z = r->nunchuk.z;
+        reading->nunchuk_acceleration_g = r->nunchuk.nunchuk_acceleration_g;
     }
     if (reading->has_turning) {
         r->turning = *reading;
@@ -252,13 +254,14 @@ static void fill_in(Remote *r, WiiReading *reading, float elapsed_s) {
 }
 
 /* Gives the main thread a reading */
-static void share(const Remote *r, const WiiReading *reading, int swing) {
+static void share(const Remote *r, const WiiReading *reading, int swing, int nunchuk_swing) {
     WiiState now = {.connected = 1,
                     .nunchuk = has_nunchuk(r->attached),
                     .buttons = reading->buttons,
                     .c = reading->c,
                     .z = reading->z,
                     .swing = swing,
+                    .nunchuk_swing = nunchuk_swing,
                     .stick_x = reading->stick_x,
                     .stick_y = reading->stick_y,
                     .pointer = r->pointer};
@@ -269,6 +272,7 @@ static void share(const Remote *r, const WiiReading *reading, int swing) {
     shared.c_pressed |= now.c;
     shared.z_pressed |= now.z;
     shared.swing_pressed |= now.swing;
+    shared.nunchuk_swing_pressed |= now.nunchuk_swing;
     pthread_mutex_unlock(&shared.lock);
 }
 
@@ -276,8 +280,18 @@ static void share_gone(void) {
     pthread_mutex_lock(&shared.lock);
     shared.state = (WiiState){0};
     shared.pressed = 0;
-    shared.c_pressed = shared.z_pressed = shared.swing_pressed = 0;
+    shared.c_pressed = shared.z_pressed = shared.swing_pressed = shared.nunchuk_swing_pressed = 0;
     pthread_mutex_unlock(&shared.lock);
+}
+
+/* The Nunchuk's swing, forgotten while there is none */
+static int nunchuk_swung(Remote *r, const WiiReading *reading, WiiSwingSensitivity sensitivity, float elapsed_s) {
+    if (!reading->has_nunchuk) {
+        r->nunchuk_swing = (WiiSwing){0};
+        return 0;
+    }
+    return wii_swing_update(&r->nunchuk_swing, WII_SWUNG_NUNCHUK, sensitivity, reading->nunchuk_acceleration_g, NULL,
+                            elapsed_s);
 }
 
 /* A data report, elapsed_s after the last */
@@ -285,7 +299,7 @@ static void take(Remote *r, const uint8_t *report, size_t size, float elapsed_s)
     WiiReading reading;
     WiiLinkSettings settings;
     WiiVector turning;
-    int swing;
+    int swing, nunchuk_swing;
 
     if (!wii_report_read(report, size, r->attached, &r->calibration, &reading)) {
         return;
@@ -298,10 +312,12 @@ static void take(Remote *r, const uint8_t *report, size_t size, float elapsed_s)
     pthread_mutex_unlock(&shared.lock);
     fill_in(r, &reading, elapsed_s);
     turning = wii_pointer_turning(&r->pointer, &reading);
-    swing = wii_swing_update(&r->swing, settings.swing, reading.acceleration_g, reading.has_turning ? &turning : NULL,
-                             elapsed_s);
-    wii_pointer_update(&r->pointer, &reading, settings.bar, wii_swing_moving(&r->swing), elapsed_s);
-    share(r, &reading, swing);
+    swing = wii_swing_update(&r->swing, WII_SWUNG_REMOTE, settings.swing, reading.acceleration_g,
+                             reading.has_turning ? &turning : NULL, elapsed_s);
+    nunchuk_swing = nunchuk_swung(r, &reading, settings.swing, elapsed_s);
+    wii_pointer_update(&r->pointer, &reading, settings.bar, settings.remote_swings && wii_swing_moving(&r->swing),
+                       elapsed_s);
+    share(r, &reading, swing, nunchuk_swing);
 }
 
 /* The time since the last report. Several that waited together come at once: they are then a report's time apart. */
@@ -570,8 +586,9 @@ WiiState wii_link_look(void) {
     state.c |= shared.c_pressed;
     state.z |= shared.z_pressed;
     state.swing |= shared.swing_pressed;
+    state.nunchuk_swing |= shared.nunchuk_swing_pressed;
     shared.pressed = 0;
-    shared.c_pressed = shared.z_pressed = shared.swing_pressed = 0;
+    shared.c_pressed = shared.z_pressed = shared.swing_pressed = shared.nunchuk_swing_pressed = 0;
     pthread_mutex_unlock(&shared.lock);
     return state;
 }

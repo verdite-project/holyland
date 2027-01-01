@@ -183,7 +183,8 @@ static void test_wii_remote(void) {
     } lines[] = {
         {"A uses and confirms", PAD(SOUTH), ACTION_CROSS, ACTION_CROSS},
         {"B casts and goes back", PAD(EAST), ACTION_TRIANGLE, ACTION_CIRCLE},
-        {"a swing attacks and does nothing in menus", PAD(MISC2), ACTION_SQUARE, -1},
+        {"the Nunchuk's swing attacks and does nothing in menus", PAD(MISC5), ACTION_SQUARE, -1},
+        {"the remote's does nothing", PAD(MISC2), -1, -1},
         {"C attacks and turns the page back", PAD(LEFT_SHOULDER), ACTION_SQUARE, ACTION_L1},
         {"Z runs and turns the page", PAD(RIGHT_SHOULDER), ACTION_RUN, ACTION_R1},
         {"+ opens the menu and closes it", PAD(START), ACTION_CIRCLE, ACTION_CIRCLE},

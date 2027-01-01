@@ -9,10 +9,11 @@
                   A confirms, B goes back and so does X, which opened them, Y and Z are Square and Triangle, L and R
                   change the page
 
-       Wii Remote for a Wii Remote and Nunchuk (port/include/port/wii_remote.h), as that console's sword games are: a swing
-                  attacks, and so does C; B magic, where the reticle is; A use, Z run (held), - the shortcut, + the
-                  game's menu, 1 the map, 2 the minimap, Home the player menu, the d-pad the hands'; in menus A confirms,
-                  B goes back and so does +, 1 and 2 are Square and Triangle, C and Z change the page
+       Wii Remote for a Wii Remote and Nunchuk (port/include/port/wii_remote.h), the remote's hand only pointing: a swing
+                  of the Nunchuk attacks, and so does C; B magic, where the reticle is; A use, Z run (held), - the
+                  shortcut, + the game's menu, 1 the map, 2 the minimap, Home the player menu, the d-pad the hands';
+                  in menus A confirms, B goes back and so does +, 1 and 2 are Square and Triangle, C and Z change the
+                  page
 
    GameCube expects the C-stick to look and side steps on the control stick, Wii Remote the same of
    the pointer and the Nunchuk: the player menu turns twin-stick on with them. A new preset is an id and its lines in the table. */

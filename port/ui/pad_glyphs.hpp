@@ -43,6 +43,7 @@ enum class PadButton {
     right_click,
     home,  // a Wii Remote's, a Switch's
     swing, // a Wii Remote swung
+    nunchuk_swing,
 };
 
 // The family of an SDL_GamepadType (SDL_GAMEPAD_TYPE_PS5, ...)
