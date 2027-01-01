@@ -269,6 +269,7 @@ void Drawer::make_programs() {
     ResourceLayout frag = {};
     frag.output_mask = 1;
     frag.push_constant_size = sizeof(pcr::PrimPush);
+    frag.spec_constant_mask = 1; // (pcr_common.h's scn_hdr: set_shared_pipeline_state)
     frag.sets[1].sampled_image_mask = (1u << 0) | (1u << 1) | (1u << 3) | (1u << 4);
     frag.sets[1].fp_mask = (1u << 1) | (1u << 3) | (1u << 4);
     frag.sets[1].uniform_buffer_mask = 1u << 2;
@@ -385,6 +386,14 @@ void Drawer::make_programs() {
 #undef SCN_REC_SHADER_ONE
 #undef SCN_PCR_SHADER_XZ
 #undef SCN_PCR_SHADER
+    ResourceLayout screen = {}, relit = {};
+    relit.output_mask = 1;
+    relit.push_constant_size = 7 * sizeof(int32_t);
+    relit.sets[0].sampled_image_mask = relit.sets[0].fp_mask = 1;
+    relit.sets[0].meta[0].array_size = 1;
+    relight_ = device_.request_program(
+        device_.request_shader(pcr_spv_pcr_present_vert, sizeof(pcr_spv_pcr_present_vert), &screen),
+        device_.request_shader(scn_spv_scn_relight_frag, sizeof(scn_spv_scn_relight_frag), &relit));
     Shader *flatfs = device_.request_shader(scn_spv_scn_flat_frag, sizeof(scn_spv_scn_flat_frag), &frag);
     for (size_t v = 0; v < size_t(Program::count); v++) {
         flat_[v] = device_.request_program(vs[v], flatfs);
@@ -1263,12 +1272,46 @@ void Drawer::record_op(const Op &op, CommandBuffer &c) {
         c.copy_image(image(op.dst), image(op.src), op.dst_at, op.src_at, op.extent, layers, layers);
         break;
     case Op::Kind::blit:
+        if (!op.depth && image(op.dst).get_format() != image(op.src).get_format()) {
+            relight(c, image(op.dst), {op.dst_at.x, op.dst_at.y}, {op.extent.width, op.extent.height}, image(op.src),
+                    {op.src_at.x, op.src_at.y}, {op.src_extent.width, op.src_extent.height});
+            break;
+        }
         c.blit_image(image(op.dst), image(op.src), op.dst_at,
                      {int32_t(op.extent.width), int32_t(op.extent.height), int32_t(op.extent.depth)}, op.src_at,
                      {int32_t(op.src_extent.width), int32_t(op.src_extent.height), int32_t(op.src_extent.depth)}, 0, 0,
                      0, 0, 1, VK_FILTER_NEAREST);
         break;
     }
+}
+
+void Drawer::relight(CommandBuffer &c, const Image &dst, VkOffset2D dst_at, VkExtent2D extent, const Image &src,
+                     VkOffset2D src_at, VkExtent2D src_extent) {
+    struct {
+        int32_t dst_at[2], src_at[2];
+        float ratio[2];
+        float factor;
+    } push = {{dst_at.x, dst_at.y},
+              {src_at.x, src_at.y},
+              {float(src_extent.width) / float(extent.width), float(src_extent.height) / float(extent.height)},
+              dst.get_format() == hdr_colour_format ? 1.0f / PORT_HDR_RANGE : float(PORT_HDR_RANGE)};
+    RenderPassInfo rp;
+    rp.num_color_attachments = 1;
+    rp.color_attachments[0] = &dst.get_view();
+    rp.load_attachments = 1;
+    rp.store_attachments = 1;
+    rp.render_area = {dst_at, extent};
+    c.begin_render_pass(rp);
+    c.set_opaque_state();
+    c.set_program(relight_);
+    c.set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+    c.set_cull_mode(VK_CULL_MODE_NONE);
+    c.set_depth_test(false, false);
+    c.set_scissor({dst_at, extent});
+    c.set_texture(0, 0, src.get_view(), StockSampler::NearestClamp);
+    c.push_constants(&push, 0, sizeof(push));
+    c.draw(3);
+    c.end_render_pass();
 }
 
 void Drawer::record_pass(const Scene &scene, const Pass &pass, CommandBuffer &c) {
@@ -1550,6 +1593,8 @@ void Drawer::set_draw_state(const Scene &scene, const Pass &pass, const Draw &d,
 
 void Drawer::set_shared_pipeline_state(VkCompareOp zcompare, const float constants[4], CommandBuffer &c) {
     c.set_opaque_state();
+    c.set_specialization_constant_mask(1);
+    c.set_specialization_constant(0, hdr_);
     c.set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
     c.set_cull_mode(VK_CULL_MODE_NONE);
     c.set_depth_compare(zcompare);

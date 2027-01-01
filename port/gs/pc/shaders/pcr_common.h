@@ -246,6 +246,25 @@ void pcr_take_record() {
 // (... the depth rule's PCR_F_DATE_MARK again, with PCR_F_SCN_FOG_VOLUME) a draw blended other than the plain mix: fogged as the PS2
 // fogs it, then by what the volumetric fog leaves of that, kept from adding the fog colour twice (scn_fog_blended)
 #define PCR_F_SCN_FOG_FADE 0x40000000u
+// (the scene renderer's, SCN_HDR; the depth rule's PCR_F_ZGREATER again) a draw of the 2D (the HUD, text, the menus):
+// its light cut at white as the GS cuts it, whatever the picture holds
+#define PCR_F_SCN_WHITE_MOST 0x8000000u
+// HDR (port/include/port/hdr.h; the scene renderer's shaders): with scn_hdr the colour targets are 16-bit and hold a
+// colour over SCN_HDR_RANGE, light above white kept; alpha is not scaled. Colours are the GS's whole numbers all the
+// same, white 255, no longer cut there. Without it every one of these is what it was: a constant of the pipeline.
+#ifdef SCN_HDR
+layout(constant_id = 0) const bool scn_hdr = false;
+#define SCN_HDR_RANGE 4u // (PORT_HDR_RANGE)
+#define PCR_TARGET_MOST (scn_hdr ? 255u * SCN_HDR_RANGE : 255u)
+#define PCR_LIGHT_MOST (scn_hdr && (pc.flags & PCR_F_SCN_WHITE_MOST) == 0u ? 255u * SCN_HDR_RANGE : 255u)
+#define PCR_TARGET_OUT (scn_hdr ? 1.0 / float(SCN_HDR_RANGE) : 1.0)
+#define PCR_TARGET_IN (scn_hdr ? vec4(vec3(255.0 * float(SCN_HDR_RANGE)), 255.0) : vec4(255.0))
+#else
+#define PCR_TARGET_MOST 255u
+#define PCR_LIGHT_MOST 255u
+#define PCR_TARGET_OUT 1.0
+#define PCR_TARGET_IN 255.0
+#endif
 #define PCR_F_LAYER 0x80000u       // (developers' KF4_PC_DEPTH=layers, no exact Z) a layer: its corners plane_at / 256 of a Z nearer
 #define PCR_F_PIXEL_CLAMP 0x80000000u // (... every draw) Z clamped to zmax at each pixel, not at the corners: the depth is
                                       // Z / zmax, the viewport's depth range 0 to zmax * zscale, the GPU's depth clamp

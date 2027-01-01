@@ -262,11 +262,11 @@ uvec4 surface_pixel(ivec2 h, ivec2 size) {
                          (pc.clamp_lo >> 14) & 0x3FFu);
     int y = surface_axis(h.y, pc.src_scale.y, pc.src_offset.y, size.y, (pc.clamp_lo >> 2) & 3u, pc.clamp_hi & 0x3FFu,
                          (pc.clamp_hi >> 10) & 0x3FFu);
-    uvec4 c = uvec4(round(texelFetch(u_surface, ivec2(x, y), 0) * 255.0));
+    uvec4 c = uvec4(round(texelFetch(u_surface, ivec2(x, y), 0) * PCR_TARGET_IN));
     if ((pc.flags & PCR_F_SURFACE_CT16) != 0u) {
         // (a 16-bit frame keeps a colour's top 5 bits and alpha's bit 7; read as a texture, the colours are those
         // bits and the alpha TEXA's, TA1 or TA0 by that bit, 0 for black with AEM: texel()'s PCR_SRC_CT16)
-        c.rgb &= uvec3(0xF8u);
+        c.rgb = min(c.rgb, uvec3(255u)) & uvec3(0xF8u);
         bool black = (pc.texa & 0x8000u) != 0u && (c.r | c.g | c.b) == 0u;
         c.a = c.a >= 0x80u ? (pc.texa >> 16) & 0xFFu : black ? 0u : pc.texa & 0xFFu;
     }
@@ -473,7 +473,7 @@ uvec4 sample_texture() {
         return uvec4(round(t * 255.0));
     }
     if (src_kind() == PCR_SRC_SURFACE && (pc.tex1 & PCR_TEX1_SURFACE_SAMPLER) != 0u) {
-        return uvec4(round(textureLod(u_surface, uv * vec2(pc.src_scale) / vec2(textureSize(u_surface, 0)), lod) * 255.0));
+        return uvec4(round(textureLod(u_surface, uv * vec2(pc.src_scale) / vec2(textureSize(u_surface, 0)), lod) * PCR_TARGET_IN));
     }
     uint mmin = (pc.tex1 >> 1) & 7u;
     if (lod <= 0.0 || pc.levels <= 1u) {
@@ -498,7 +498,7 @@ uvec4 sample_texture() {
 
 // The destination as it was before the draw, in the GS's integers
 uvec4 destination() {
-    return uvec4(round(texelFetch(u_dest, ivec2(gl_FragCoord.xy) - pc.dest_offset, 0) * 255.0));
+    return uvec4(round(texelFetch(u_dest, ivec2(gl_FragCoord.xy) - pc.dest_offset, 0) * PCR_TARGET_IN));
 }
 
 // ALPHA's (A - B) * C + D in the GS's integers (as gs_frag.h's), COLCLAMP's clamp or wrap; with PABE, Cs where As's
@@ -517,7 +517,7 @@ uvec3 blended(uvec4 cs) {
     int ad = (pc.alpha & 0x40000u) != 0u ? 0x80 : int(cd.a);
     int c = sel_c == 0u ? int(cs.a) : sel_c == 1u ? ad : int((pc.alpha >> 8) & 0xFFu);
     ivec3 r = (((a - b) * c) >> 7) + dd;
-    return (pc.alpha & 0x10000u) != 0u ? uvec3(clamp(r, 0, 255)) : uvec3(r & 0xFF);
+    return (pc.alpha & 0x10000u) != 0u ? uvec3(clamp(r, 0, int(PCR_TARGET_MOST))) : uvec3(r & 0xFF);
 }
 
 bool alpha_passes(uint a) {
@@ -772,7 +772,7 @@ uvec3 scn_fog_blended(uvec3 cs, uint a, float r) {
     }
     float g = clamp((1.0 - k) / sc, 0.0, 1.0);
     vec3 fog = vec3(pc.fogcol & 0xFFu, (pc.fogcol >> 8) & 0xFFu, (pc.fogcol >> 16) & 0xFFu);
-    return uvec3(roundEven(clamp(vec3(cs) * r + fog * (g * (1.0 - r)), 0.0, 255.0)));
+    return uvec3(roundEven(clamp(vec3(cs) * r + fog * (g * (1.0 - r)), 0.0, float(PCR_LIGHT_MOST))));
 }
 #endif
 
@@ -805,7 +805,7 @@ uvec3 pcr_fogged(uvec4 c) {
         bool tcc = (pc.flags & PCR_F_TCC) != 0u; \
         switch ((pc.flags >> PCR_F_TFX_SHIFT) & 3u) { \
         case 0u: /* MODULATE */ \
-            c.rgb = min((t.rgb * vc.rgb) >> 7, uvec3(255u)); \
+            c.rgb = min((t.rgb * vc.rgb) >> 7, uvec3(PCR_LIGHT_MOST)); \
             c.a = tcc ? min((t.a * vc.a) >> 7, 255u) : vc.a; \
             break; \
         case 1u: /* DECAL */ \
@@ -813,11 +813,11 @@ uvec3 pcr_fogged(uvec4 c) {
             c.a = tcc ? t.a : vc.a; \
             break; \
         case 2u: /* HIGHLIGHT */ \
-            c.rgb = min(((t.rgb * vc.rgb) >> 7) + vc.a, uvec3(255u)); \
+            c.rgb = min(((t.rgb * vc.rgb) >> 7) + vc.a, uvec3(PCR_LIGHT_MOST)); \
             c.a = tcc ? min(t.a + vc.a, 255u) : vc.a; \
             break; \
         default: /* HIGHLIGHT2 */ \
-            c.rgb = min(((t.rgb * vc.rgb) >> 7) + vc.a, uvec3(255u)); \
+            c.rgb = min(((t.rgb * vc.rgb) >> 7) + vc.a, uvec3(PCR_LIGHT_MOST)); \
             c.a = tcc ? t.a : vc.a; \
             break; \
         } \
@@ -838,7 +838,7 @@ uvec3 blended_over(uvec4 cs, uvec4 cd) {
     int ad = (pc.alpha & 0x40000u) != 0u ? 0x80 : int(cd.a);
     int c = sel_c == 0u ? int(cs.a) : sel_c == 1u ? ad : int((pc.alpha >> 8) & 0xFFu);
     ivec3 r = (((a - b) * c) >> 7) + dd;
-    return (pc.alpha & 0x10000u) != 0u ? uvec3(clamp(r, 0, 255)) : uvec3(r & 0xFF);
+    return (pc.alpha & 0x10000u) != 0u ? uvec3(clamp(r, 0, int(PCR_TARGET_MOST))) : uvec3(r & 0xFF);
 }
 #endif
 
@@ -938,7 +938,7 @@ void main() {
         float shine_c = min(((pc.alpha >> 4) & 3u) == 2u ? float(pc.clamp_hi >> 24) : float(c.a), 128.0) / 128.0;
         shine = shine_parts(pc.alpha, shine_c);
     }
-    o_color = vec4((vec3(c.rgb) * shine.x + skin_rgb * shine.y) / 255.0,
+    o_color = vec4((vec3(c.rgb) * shine.x + skin_rgb * shine.y) * (PCR_TARGET_OUT / 255.0),
                    float((pc.flags & PCR_F_FBA) != 0u ? c.a | 0x80u : c.a) / 255.0);
     o_covered = vec4(1.0 - shine.y * (1.0 - skin_a));
 #else
@@ -973,12 +973,12 @@ void main() {
     uvec3 rgb = (pc.flags & PCR_F_SHADER_BLEND) != 0u ? blended(c) : c.rgb;
     if ((pc.flags & PCR_F_PREMUL) != 0u) {
         uint k = (pc.flags & PCR_F_C_FIX) != 0u ? pc.clamp_hi >> 24 : c.a;
-        rgb = min((rgb * k) >> 7, uvec3(255u));
+        rgb = min((rgb * k) >> 7, uvec3(PCR_LIGHT_MOST));
     }
     uint a = (pc.flags & PCR_F_FBA) != 0u ? c.a | 0x80u : c.a;
 #endif
     float alpha_out = (pc.flags & PCR_F_ALPHA_FACTOR) != 0u ? float(c.a) / 128.0 : float(a) / 255.0;
-    o_color = vec4(vec3(rgb) / 255.0, alpha_out);
+    o_color = vec4(vec3(rgb) / 255.0 * PCR_TARGET_OUT, alpha_out);
 #if defined(PCR_RECORDS) && !defined(PCR_DRAWS_APART)
     o_factor = vec4(0.0);
     if ((pc.factors & 0x80000000u) != 0u) {

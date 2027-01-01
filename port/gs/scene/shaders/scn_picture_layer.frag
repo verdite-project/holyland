@@ -9,6 +9,7 @@
 // The fills after the HUD kept before it (scn_build.cpp's is_fill: one colour over the whole frame) are applied to the
 // pixel read, in order, as the GS draws them into the frame before the brightness reads it: ((A - B) * C >> 7) + D a
 // channel as pcr_prim.h's blended (the GS's arithmetic), or as slice 2's draw of the fill made it (gpu_blend).
+#define SCN_HDR
 #include "pcr_common.h"
 
 layout(location = 0) noperspective in vec4 v_color;
@@ -37,13 +38,13 @@ vec3 held(vec3 x) {
 }
 
 vec3 nearest(vec3 v) {
-    return clamp(floor(v * 255.0 + 0.5), 0.0, 255.0);
+    return clamp(floor(v * 255.0 + 0.5), 0.0, float(PCR_TARGET_MOST));
 }
 
 uvec3 gpu_blend(uvec3 cs, uvec3 cd, uint sel_a, uint sel_b, uint sel_d, int c) {
     vec3 s = held(vec3(cs) / 255.0), d = held(vec3(cd) / 255.0);
     float k = min(float(c) / 128.0, 1.0);
-    uvec3 premul = min((cs * uint(c)) >> 7u, uvec3(255u));
+    uvec3 premul = min((cs * uint(c)) >> 7u, uvec3(PCR_TARGET_MOST));
     if (sel_a == sel_b) {
         return sel_d == 0u ? cs : sel_d == 1u ? cd : uvec3(0u);
     }
@@ -54,7 +55,7 @@ uvec3 gpu_blend(uvec3 cs, uvec3 cd, uint sel_a, uint sel_b, uint sel_d, int c) {
         return uvec3(nearest(d * k + s * (1.0 - k)));
     }
     if (sel_a == 0u && sel_b == 2u) { // Cs * C + D
-        return sel_d == 1u ? min(premul + cd, uvec3(255u)) : premul;
+        return sel_d == 1u ? min(premul + cd, uvec3(PCR_TARGET_MOST)) : premul;
     }
     if (sel_a == 2u && sel_b == 0u) { // D - Cs * C
         return sel_d == 1u ? uvec3(max(ivec3(cd) - ivec3(premul), ivec3(0))) : uvec3(0u);
@@ -78,7 +79,7 @@ uvec4 fill(uvec4 cd, uvec4 f) {
         int c = sel_c == 0u ? int(cs.a) : sel_c == 1u ? ad : int((f.x >> 8) & 0xFFu);
         if ((f.z & 8u) != 0u) {
             ivec3 v = (((a - b) * c) >> 7) + dd;
-            r.rgb = (f.x & 0x10000u) != 0u ? uvec3(clamp(v, 0, 255)) : uvec3(v & 0xFF);
+            r.rgb = (f.x & 0x10000u) != 0u ? uvec3(clamp(v, 0, int(PCR_TARGET_MOST))) : uvec3(v & 0xFF);
         } else {
             r.rgb = gpu_blend(cs.rgb, cd.rgb, sel_a, sel_b, sel_d, c);
         }
@@ -95,7 +96,7 @@ void main() {
     vec2 h = round(v_stq.xy * vec2(pc.src_scale) * 256.0) / 256.0;
     // (surface_axis without its wrap: the texel's pixel at the scale, the surface's offset added)
     ivec2 at = ivec2(floor(h)) + pc.src_offset * pc.src_scale;
-    uvec4 t = uvec4(round(texelFetch(u_surface, at, 0) * 255.0));
+    uvec4 t = uvec4(round(texelFetch(u_surface, at, 0) * PCR_TARGET_IN));
     uint fills = u_fills.entries[0].x;
     for (uint i = 0u; i < fills; i++) {
         t = fill(t, u_fills.entries[1u + i]);
@@ -105,7 +106,7 @@ void main() {
     bool tcc = (pc.flags & PCR_F_TCC) != 0u;
     switch ((pc.flags >> PCR_F_TFX_SHIFT) & 3u) {
     case 0u: // MODULATE
-        c.rgb = min((t.rgb * vc.rgb) >> 7, uvec3(255u));
+        c.rgb = min((t.rgb * vc.rgb) >> 7, uvec3(PCR_TARGET_MOST));
         c.a = tcc ? min((t.a * vc.a) >> 7, 255u) : vc.a;
         break;
     case 1u: // DECAL
@@ -113,14 +114,14 @@ void main() {
         c.a = tcc ? t.a : vc.a;
         break;
     case 2u: // HIGHLIGHT
-        c.rgb = min(((t.rgb * vc.rgb) >> 7) + vc.a, uvec3(255u));
+        c.rgb = min(((t.rgb * vc.rgb) >> 7) + vc.a, uvec3(PCR_TARGET_MOST));
         c.a = tcc ? min(t.a + vc.a, 255u) : vc.a;
         break;
     default: // HIGHLIGHT2
-        c.rgb = min(((t.rgb * vc.rgb) >> 7) + vc.a, uvec3(255u));
+        c.rgb = min(((t.rgb * vc.rgb) >> 7) + vc.a, uvec3(PCR_TARGET_MOST));
         c.a = tcc ? t.a : vc.a;
         break;
     }
     uint a = (pc.flags & PCR_F_FBA) != 0u ? c.a | 0x80u : c.a;
-    o_color = vec4(vec3(c.rgb) / 255.0, float(a) / 255.0);
+    o_color = vec4(vec3(c.rgb) / 255.0 * PCR_TARGET_OUT, float(a) / 255.0);
 }

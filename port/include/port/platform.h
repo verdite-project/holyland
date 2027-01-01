@@ -82,6 +82,10 @@ typedef struct {
        from the player menu. */
     int font;
     int font_forced;
+    /* --hdr on|off: light above white kept by the scene renderer and shown on an HDR screen (port/hdr.h). Live
+       (port_gs_set_hdr), off by default */
+    int hdr;
+    int hdr_forced;
     /* --glyphs: the controller's buttons the menus show (GSN_GLYPHS_*, gsn.h: 0 original, the disc's; 1 playstation,
        drawn again sharper; 2 xbox, the Xbox controller's letters; 3 keyboard, the keys they are bound to;
        4 gamecube, the GameCube controller's letters;
@@ -516,6 +520,8 @@ void port_gs_set_native_aniso(int taps);
 void port_gs_set_native_2d(int mode);
 /* The game's font (port_options.font), from the next vblank */
 void port_gs_set_font(int font);
+/* HDR (port_options.hdr), from the next vblank */
+void port_gs_set_hdr(int on);
 /* The controller's buttons the menus show (port_options.glyphs, GSN_GLYPHS_*), from the next vblank */
 void port_gs_set_glyphs(int glyphs);
 /* The bindings of the face buttons changed: the keyboard's and the controllers' buttons drawn again with them (main

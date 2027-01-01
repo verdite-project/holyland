@@ -19,6 +19,7 @@
 #include "gs_drawing.h"
 #include "pcr_blend.h"
 #include "pcr_prim_layout.h"
+#include "port/hdr.h"
 #include "scn_group.h"
 #include "scn_order.h"
 
@@ -31,6 +32,10 @@ inline VkImageAspectFlags depth_aspects(VkFormat format) {
            (format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT ? VK_IMAGE_ASPECT_STENCIL_BIT
                                                                                           : 0);
 }
+
+// The colour targets' format with HDR (port/hdr.h): a fixed-point one, so that a blend that takes away stops at 0 and a
+// source alpha at 1 as in the 8-bit target
+constexpr VkFormat hdr_colour_format = VK_FORMAT_R16G16B16A16_UNORM;
 
 constexpr uint32_t no_clut = 0xFFFFFFFFu;
 constexpr uint32_t no_material = 0xFFFFFFFFu;

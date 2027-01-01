@@ -109,6 +109,15 @@ public:
                                                               std::span<const VkFormat> depth_formats);
     std::vector<Vulkan::Program *> compute_programs() const;
 
+    // The colour targets hold light above white (pcr_common.h's SCN_HDR), from the next scene recorded
+    void set_hdr(bool on) {
+        hdr_ = on;
+    }
+    // A nearest blit between a target of hdr_colour_format and an 8-bit image, either way (scn_relight.frag): between
+    // full barriers, outside a render pass; dst an attachment, src sampled
+    void relight(Vulkan::CommandBuffer &c, const Vulkan::Image &dst, VkOffset2D dst_at, VkExtent2D extent,
+                 const Vulkan::Image &src, VkOffset2D src_at, VkExtent2D src_extent);
+
     // Exact Z (pcr_common.h's): the GS's whole Z at each pixel from the triangle's plane, with its fine part, written by
     // the fragment stage into D32F (the draws' flags PCR_F_EXACT_Z, decals PCR_F_DECAL); else the GPU's depth
     bool exact_z() const {
@@ -287,7 +296,7 @@ private:
     void set_call_state(const RunKey &key, Vulkan::CommandBuffer &c);
     // The pipeline's part of the state a draw's calls share (set_draw_state's, pipeline_set's): fixed state, the depth
     // compare and the blend constants; and the GIF's vertex input (its corners in vertices)
-    static void set_shared_pipeline_state(VkCompareOp zcompare, const float constants[4], Vulkan::CommandBuffer &c);
+    void set_shared_pipeline_state(VkCompareOp zcompare, const float constants[4], Vulkan::CommandBuffer &c);
     static void set_vertex_input(const Vulkan::Buffer &vertices, Vulkan::CommandBuffer &c);
     // (pipeline_set) every call key a pass's calls can have, as record_draw makes them, by what the device's dynamic
     // state leaves in a pipeline: the first-draw passes' (first_draw) or the others'
@@ -365,6 +374,8 @@ private:
     VkFormat first_format_ = VK_FORMAT_UNDEFINED;
     bool dynamic_ds_ = false, dynamic_blend_ = false, exact_z_ = false;
     bool settle_decals_ = false;
+    bool hdr_ = false;
+    Vulkan::Program *relight_ = nullptr;
     const bool time_clears_ = getenv("KF4_SCN_TIME_CLEARS") && atoi(getenv("KF4_SCN_TIME_CLEARS")) != 0;
     // by Program: the plain fragment shader, the one tested before it (pcr_prim_early.frag), the first-draw image's
     // (scn_first_draw.frag) and the shadows' darkening (pcr_prim.frag with SCN_FIRST_DRAW)
