@@ -9,8 +9,14 @@
                   A confirms, B goes back and so does X, which opened them, Y and Z are Square and Triangle, L and R
                   change the page
 
-   GameCube expects the C-stick to look and side steps on the control stick: the player menu turns twin-stick on with
-   it. A new preset is an id and its lines in the table. */
+       Wii Remote for a Wii Remote and Nunchuk (port/include/port/wii_remote.h), the remote's hand only pointing: a swing
+                  of the Nunchuk attacks, and so does C; B magic, where the reticle is; A use, Z run (held), - the
+                  shortcut, + the game's menu, 1 the map, 2 the minimap, Home the player menu, the d-pad the hands';
+                  in menus A confirms, B goes back and so does +, 1 and 2 are Square and Triangle, C and Z change the
+                  page
+
+   GameCube expects the C-stick to look and side steps on the control stick, Wii Remote the same of
+   the pointer and the Nunchuk: the player menu turns twin-stick on with them. A new preset is an id and its lines in the table. */
 #ifndef PORT_CONTROLLER_PRESETS_H
 #define PORT_CONTROLLER_PRESETS_H
 
@@ -20,7 +26,12 @@
 extern "C" {
 #endif
 
-typedef enum { CONTROLLER_PRESET_DEFAULT, CONTROLLER_PRESET_GAMECUBE, CONTROLLER_PRESET_COUNT } ControllerPreset;
+typedef enum {
+    CONTROLLER_PRESET_DEFAULT,
+    CONTROLLER_PRESET_GAMECUBE,
+    CONTROLLER_PRESET_WII_REMOTE,
+    CONTROLLER_PRESET_COUNT
+} ControllerPreset;
 
 /* The two controller slots of `action` under `preset`, `defaults` being the action's default slots */
 typedef struct {

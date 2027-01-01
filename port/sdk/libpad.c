@@ -21,9 +21,10 @@
    --record-input FILE writes what the pad and keyboard send as such a script, a line per run of vblanks
    with the same buttons and sticks, so a played session can be replayed with --input. The PC's own
    controls stay on while recording (mouse look, the Run key, twin-stick), and what they hand the game is written too, so that the replay gives the game the same:
-       <vblank> <buttons> rx=.. ry=.. lx=.. ly=.. ts=<0|1> run=<0|1> [pull=<percent>] <vblanks>
+       <vblank> <buttons> rx=.. ry=.. lx=.. ly=.. ts=<0|1> run=<0|1> [pull=<percent>] [aim=<x>,<y>] <vblanks>
    ts= is whether twin-stick shaped the sticks (port_twin_stick_on), run= whether the player ran (the
-   Run key or a controller's action button held; left out in scripts from before, where the action button runs), and
+   Run key or a controller's action button held; left out in scripts from before, where the action button runs),
+   aim= where a pointer's reticle is, 0 to 4096 across and down the picture (port_pad_aim), and
        <vblank> look <yaw> <pitch>       the mouse's turn one port_mouse_look call gave (C99 hex floats)
        <vblank> event <name> [<slot>]    a PC key the game sees: weapon_swap, spell_swap, hotkey_next,
                                          hotkey_previous (the hands mod), game_save, game_load,
@@ -47,11 +48,13 @@
 #include "port/host.h"
 #include "port/overlay.h"
 #include "port/platform.h"
+#include "port/pad_aim.h"
 #include "port/run_pull.h"
 #include "port/quicksave.h"
 #include "port/savestate.h"
 #include "port/hands.h"
 #include "port/cinematic.h"
+#include "port/wii_remote.h"
 
 #define BUTTON_SELECT 0x0001
 #define BUTTON_L3 0x0002
@@ -91,7 +94,9 @@ typedef struct {
     int twin;    /* ts=: twin-stick on (1) or off (0); -1 not set (a pad script's own rule) */
     int run;     /* run=: running (1) or not (0); -1 not set (the action button runs) */
     int pull;    /* pull=: how much of the run, in percent (port/include/port/run_pull.h); -1 not set (all of it) */
+    int aim[2];  /* aim=X,Y: port_pad_aim's place, 0 to AIM_FULL across and down; aim[0] -1 not set (nowhere) */
 } PadInput;
+#define AIM_FULL 4096
 
 typedef struct {
     uint64_t first;
@@ -154,6 +159,9 @@ static void record_flush(void) {
     if (record_run.pull >= 0) {
         fprintf(record_file, " pull=%d", record_run.pull);
     }
+    if (record_run.aim[0] >= 0) {
+        fprintf(record_file, " aim=%d,%d", record_run.aim[0], record_run.aim[1]);
+    }
     fprintf(record_file, " %llu\n", (unsigned long long)record_count);
     fflush(record_file); /* (a crash keeps what was played) */
     record_count = 0;
@@ -203,7 +211,7 @@ static void record_vblank(const PadInput *input, uint64_t vblank) {
 /* The pad's mode: 0 digital, 1 analog; pressure on top of analog. */
 static int analog = 1;
 static int pressure;
-static PadInput live; /* from SDL */
+static PadInput live = {.aim = {-1}}; /* from SDL */
 
 /* ---- The pad script --------------------------------------------------------------------------- */
 static unsigned int parse_buttons(const char *text, const char *path, int line_number) {
@@ -315,7 +323,7 @@ static void load_script(const char *path) {
         memset(&line, 0, sizeof(line));
         line.count = 6;
         line.input.axis[0] = line.input.axis[1] = line.input.axis[2] = line.input.axis[3] = -1;
-        line.input.twin = line.input.run = line.input.pull = -1;
+        line.input.twin = line.input.run = line.input.pull = line.input.aim[0] = -1;
         for (word = strtok(text, " \t\r\n"); word != NULL; word = strtok(NULL, " \t\r\n")) {
             static const char *const axis_names[4] = {"rx=", "ry=", "lx=", "ly="};
             int axis;
@@ -344,6 +352,16 @@ static void load_script(const char *path) {
                 const long percent = strtol(word + 5, NULL, 0);
 
                 line.input.pull = percent < 0 ? 0 : percent > RUN_PULL_FULL ? RUN_PULL_FULL : (int)percent;
+                words++;
+                continue;
+            }
+            if (strncmp(word, "aim=", 4) == 0) {
+                int *aim = line.input.aim;
+
+                if (sscanf(word + 4, "%d,%d", &aim[0], &aim[1]) != 2 || aim[0] < 0 || aim[0] > AIM_FULL || aim[1] < 0 ||
+                    aim[1] > AIM_FULL) {
+                    PORT_FATAL("%s:%d: aim wants two numbers, 0 to %d", path, line_number, AIM_FULL);
+                }
                 words++;
                 continue;
             }
@@ -388,7 +406,7 @@ static PadInput script_input(uint64_t vblank) {
 
     memset(&input, 0, sizeof(input));
     input.axis[0] = input.axis[1] = input.axis[2] = input.axis[3] = 0x80;
-    input.twin = input.run = input.pull = -1;
+    input.twin = input.run = input.pull = input.aim[0] = -1;
     for (i = 0; i < script_lines; i++) {
         const ScriptLine *line = &script[i];
         int axis;
@@ -411,6 +429,9 @@ static PadInput script_input(uint64_t vblank) {
         if (line->input.pull >= 0) {
             input.pull = line->input.pull;
         }
+        if (line->input.aim[0] >= 0) {
+            memcpy(input.aim, line->input.aim, sizeof(input.aim));
+        }
     }
     return input;
 }
@@ -422,6 +443,17 @@ int port_pad_script_run(void) {
 
 int port_pad_script_pull(void) {
     return port_options.input ? script_input(port_vblank_count()).pull : -1;
+}
+
+int port_pad_aim(float *x, float *y) {
+    const PadInput input = port_options.input ? script_input(port_vblank_count()) : live;
+
+    if (input.aim[0] < 0) {
+        return 0;
+    }
+    *x = (float)input.aim[0] / AIM_FULL;
+    *y = (float)input.aim[1] / AIM_FULL;
+    return 1;
 }
 
 int port_pad_replay_look(float *yaw, float *pitch) {
@@ -497,10 +529,15 @@ static int stick_byte(Sint16 value) {
 
 static void sdl_read(void) {
     size_t i;
+    float aim_x, aim_y;
 
     memset(&live, 0, sizeof(live));
     live.axis[0] = live.axis[1] = live.axis[2] = live.axis[3] = 0x80;
-    live.twin = live.run = live.pull = -1;
+    live.twin = live.run = live.pull = live.aim[0] = -1;
+    if (port_wii_remote_aim(&aim_x, &aim_y)) {
+        live.aim[0] = (int)(aim_x * AIM_FULL);
+        live.aim[1] = (int)(aim_y * AIM_FULL);
+    }
     /* the buttons, and the sticks' keys; nothing while a layer over the game (a menu, the full map) has the input */
     port_controls_read(&live.buttons, live.axis, controller);
     if (controller == NULL || port_overlay_holds_input()) {
@@ -520,7 +557,8 @@ static void sdl_read(void) {
             int value = stick_byte(SDL_GetGamepadAxis(controller, axes[i]));
 
             /* Invert Right Stick X / Y: the controller's own value only, before a key's is weighed against it */
-            if ((i == 0 && port_right_stick_invert_x()) || (i == 1 && port_right_stick_invert_y())) {
+            if (((i == 0 && port_right_stick_invert_x()) || (i == 1 && port_right_stick_invert_y())) &&
+                !port_wii_remote_is(SDL_GetGamepadID(controller))) { /* (its pointer: the view goes where it points) */
                 value = stick_byte_inverted((unsigned char)value);
             }
 
@@ -551,6 +589,37 @@ static void sdl_open_first(void) {
     }
     SDL_free(pads);
 }
+
+/* The Wii Remote takes turns with another controller, both open: the one a button is pressed on is played with (an
+   adapter stays plugged in, and another controller should not have to be unplugged to use it) */
+static void change_pad(const SDL_Event *event) {
+    if (event->type == SDL_EVENT_GAMEPAD_ADDED && controller != NULL &&
+        (port_wii_remote_is(event->gdevice.which) || port_wii_remote_is(SDL_GetGamepadID(controller)))) {
+        if (SDL_GetGamepadFromID(event->gdevice.which) == NULL) {
+            SDL_OpenGamepad(event->gdevice.which);
+        }
+    } else if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && controller != NULL &&
+               event->gbutton.which != SDL_GetGamepadID(controller)) {
+        SDL_Gamepad *other = SDL_GetGamepadFromID(event->gbutton.which);
+
+        if (other != NULL) {
+            controller = other;
+        }
+    }
+}
+
+static void pad_removed(SDL_JoystickID id) {
+    SDL_Gamepad *gone = SDL_GetGamepadFromID(id);
+    const int played_with = controller != NULL && gone == controller;
+
+    if (gone != NULL) {
+        SDL_CloseGamepad(gone);
+    }
+    if (played_with) {
+        controller = NULL;
+        sdl_open_first();
+    }
+}
 #endif
 
 static int use_sdl;
@@ -571,7 +640,7 @@ static void record_poll(void) {
 
 void port_pad_init(void) {
     live.axis[0] = live.axis[1] = live.axis[2] = live.axis[3] = 0x80;
-    live.twin = live.run = live.pull = -1;
+    live.twin = live.run = live.pull = live.aim[0] = -1;
     if (port_options.record_input != NULL) {
         if (port_options.input != NULL) {
             PORT_FATAL("--record-input records the live pad: it cannot be used with --input");
@@ -597,6 +666,7 @@ void port_pad_init(void) {
         }
         use_sdl = 1;
         if (!port_options.input) {
+            port_wii_remote_start();
             sdl_open_first();
         }
     }
@@ -662,6 +732,7 @@ void port_pad_poll(void) {
     }
     if (!port_options.input) {
         port_gamecube_pad_poll();
+        port_wii_remote_poll();
     }
     while (SDL_PollEvent(&event)) {
         if (port_options.input) {
@@ -673,16 +744,14 @@ void port_pad_poll(void) {
         if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
             port_gamecube_pad_connected(event.gdevice.which); /* (before anything asks what kind it is) */
         }
+        change_pad(&event);
         if (port_controls_event(&event) || port_overlay_event(&event)) {
             continue;
         }
         if (event.type == SDL_EVENT_GAMEPAD_ADDED && controller == NULL) {
             sdl_open_first();
-        } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED && controller != NULL &&
-                   event.gdevice.which == SDL_GetGamepadID(controller)) {
-            SDL_CloseGamepad(controller);
-            controller = NULL;
-            sdl_open_first();
+        } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
+            pad_removed(event.gdevice.which);
         } else if (event.type == SDL_EVENT_QUIT) {
             port_event("quit");
             exit(0);

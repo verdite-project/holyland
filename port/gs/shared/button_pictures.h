@@ -10,6 +10,8 @@
 //   X square, Y triangle: SDL's south, east, west and north) in that letter's colour;
 // - GameCube: that controller's buttons in their own shapes and colours, as key_pictures.h draws them (A for cross, X
 //   circle, B square, Y triangle: where SDL has them);
+// - Wii: a Wii Remote's and Nunchuk's likewise (port/include/port/wii_remote.h: A for cross, B circle, 1 square, 2
+//   triangle, C and Z the shoulders);
 //   Each shows the controller button its action is bound to (Key Bindings): a face button's symbol or letter, a
 //   shoulder's or trigger's name (L1 / RB / Z, L2 / RT / R) on the body, or the body bare when unbound;
 // - Keyboard: the key or mouse button the button is bound to, as key_pictures.h draws it, in the button's place; on
@@ -39,7 +41,7 @@ constexpr uint32_t button_picture_scale = 4;
 
 // How the buttons are drawn (gsn.h's GSN_GLYPHS_*, the same numbers): as the disc has them (none drawn again), or one
 // of the styles above
-enum class ButtonStyle : uint8_t { disc, playstation, xbox, keyboard, gamecube };
+enum class ButtonStyle : uint8_t { disc, playstation, xbox, keyboard, gamecube, wii };
 
 // The face buttons, in the order the keys of ButtonLooks are
 enum class FaceButton : uint8_t { cross, circle, square, triangle };

@@ -232,6 +232,14 @@ add_library(kf4_port STATIC
     port/sdk/controller_layouts.c
     port/sdk/controller_presets.c
     port/sdk/gamecube_pad.c
+    port/platform/player_action.c
+    port/sdk/wii_adpcm.c
+    port/sdk/wii_link.c
+    port/sdk/wii_pointer.c
+    port/sdk/wii_protocol.c
+    port/sdk/wii_remote.c
+    port/sdk/wii_speaker.c
+    port/sdk/wii_swing.c
     port/sdk/menu_buttons.c
     port/sdk/twin_stick.c
     port/sdk/run_pull.c
@@ -269,6 +277,7 @@ add_library(kf4_port STATIC
     port/audio/output.c
     port/audio/fsiopsnd.c
     port/audio/modmidi.c
+    port/audio/hand_voices.c
     port/audio/modhsyn.c
     port/audio/sdrdrv.c)
 target_include_directories(kf4_port PUBLIC port/include modding/include)
@@ -618,6 +627,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
                     port/ui/setting_row.cpp port/ui/rows_rml.cpp port/ui/setup_pages.cpp port/ui/setup_model.cpp
                     port/ui/setup_view.cpp port/ui/ui_render.cpp port/ui/ui_ties.cpp port/ui/game_menu_art.cpp
                     port/ui/pad_glyphs.cpp port/ui/key_glyphs.cpp port/ui/emulator_saves.cpp
+                    port/ui/pointer_marks.cpp port/ui/reticle_motion.cpp port/ui/pointer_trail.cpp
                     # the profiler (Shift+P, port/ui/profiler_overlay.hpp)
                     port/ui/profiler_overlay.cpp port/ui/profiler_charts.cpp port/ui/frame_snapshot.cpp
                     port/ui/run_snapshot.cpp
@@ -815,6 +825,8 @@ target_sources(game_data PRIVATE game/hands.c game/hands_cross.c game/hands_put.
 # the Recollection page scrolling a long text (game/recollection_scroll.c; ui.patch)
 target_sources(game_data PRIVATE game/recollection_scroll.c)
 target_sources(game_data PRIVATE game/menu_sounds.c)
+# which sounds a Wii Remote's speaker plays too (sound.patch)
+target_sources(game_data PRIVATE game/hand_sounds.c)
 # Smith Job Timers: the smith's Receive list with the time left (game/smith_jobs.c; ui.patch)
 target_sources(game_data PRIVATE game/smith_jobs.c)
 # the font layout of the disc's release (game/release_text.h; ui.patch)
@@ -826,6 +838,7 @@ target_sources(kf4_port PRIVATE port/platform/hands.c port/platform/hands_rules.
 # the HUD's fade when idle (port/include/port/hud_fade.h): the setting and timing, and what wakes it
 target_sources(kf4_port PRIVATE port/platform/hud_fade.c)
 target_sources(game_data PRIVATE game/hud_fade.c)
+target_sources(game_data PRIVATE game/magic_aim.c game/aim_angles.c game/player_action.c) # magic cast at a pointer's reticle (game/magic_aim.h)
 target_sources(game_data PRIVATE game/bow_reticle.c game/arrow_path.c) # where the bow's arrow will land (game/bow_reticle.h)
 # the game's main is called by the host's (port/platform/main_host.c)
 set_source_files_properties(${KF4_SRC}/src/game/main.c PROPERTIES
@@ -1401,6 +1414,34 @@ if(NOT WIN32)
     endif()
 endif()
 
+# the way magic aimed at a reticle goes (game/aim_angles.c)
+add_executable(aim_angles_test tests/aim_angles_test.c game/aim_angles.c)
+target_include_directories(aim_angles_test PRIVATE game)
+if(NOT WIN32)
+    target_compile_options(aim_angles_test PRIVATE -Wall -Wextra -Wshadow)
+    target_link_libraries(aim_angles_test PRIVATE m)
+endif()
+if(KF4_TESTS)
+    add_test(NAME aim_angles COMMAND aim_angles_test)
+endif()
+
+# a Wii Remote's reticle: what is drawn (port/ui/pointer_marks.cpp, pointer_trail.cpp), how it moves with the play
+# (reticle_motion.cpp, told by port/platform/player_action.c)
+add_executable(pointer_marks_test tests/pointer_marks_test.cpp port/ui/pointer_marks.cpp)
+add_executable(pointer_trail_test tests/pointer_trail_test.cpp port/ui/pointer_trail.cpp)
+add_executable(reticle_motion_test tests/reticle_motion_test.cpp port/ui/reticle_motion.cpp port/platform/player_action.c)
+foreach(KF4_MARK_TEST pointer_marks pointer_trail reticle_motion)
+    target_include_directories(${KF4_MARK_TEST}_test PRIVATE port/ui port/include)
+    set_target_properties(${KF4_MARK_TEST}_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    if(NOT WIN32)
+        target_compile_options(${KF4_MARK_TEST}_test PRIVATE -Wall -Wextra -Wshadow)
+        target_link_libraries(${KF4_MARK_TEST}_test PRIVATE m)
+    endif()
+    if(KF4_TESTS)
+        add_test(NAME ${KF4_MARK_TEST} COMMAND ${KF4_MARK_TEST}_test)
+    endif()
+endforeach()
+
 # the flight of the bow's reticle (game/arrow_path.c)
 add_executable(arrow_path_test tests/arrow_path_test.c game/arrow_path.c)
 target_include_directories(arrow_path_test PRIVATE game)
@@ -1479,6 +1520,54 @@ if(TARGET SDL3::SDL3)
     endif()
     if(KF4_TESTS)
         add_test(NAME menu_buttons COMMAND menu_buttons_test)
+    endif()
+endif()
+
+# The Wii Remote's reports and commands (port/sdk/wii_protocol.c), its pointer, its swing and its speaker
+foreach(KF4_WII_TEST wii_protocol wii_pointer wii_speaker)
+    add_executable(${KF4_WII_TEST}_test tests/${KF4_WII_TEST}_test.c port/sdk/wii_protocol.c port/sdk/wii_pointer.c
+                   port/sdk/wii_swing.c port/sdk/wii_speaker.c port/sdk/wii_adpcm.c)
+    target_include_directories(${KF4_WII_TEST}_test PRIVATE port/include)
+    if(NOT WIN32)
+        target_link_libraries(${KF4_WII_TEST}_test PRIVATE m)
+        target_compile_options(${KF4_WII_TEST}_test PRIVATE -Wall -Wextra -Wshadow)
+    endif()
+    if(KF4_TESTS)
+        add_test(NAME ${KF4_WII_TEST} COMMAND ${KF4_WII_TEST}_test)
+    endif()
+endforeach()
+
+# ... the weapon hand's sounds its speaker has (port/audio/hand_voices.c), against the SPU2's own
+add_executable(hand_voices_test tests/hand_voices_test.c port/audio/hand_voices.c $<TARGET_OBJECTS:ico_audio>)
+target_include_directories(hand_voices_test PRIVATE port/audio third_party/ico-audio)
+if(NOT WIN32)
+    target_link_libraries(hand_voices_test PRIVATE m)
+    target_compile_options(hand_voices_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME hand_voices COMMAND hand_voices_test)
+endif()
+
+# ... which sounds those are (game/hand_sounds.c)
+add_executable(hand_sounds_test tests/hand_sounds_test.c game/hand_sounds.c)
+target_include_directories(hand_sounds_test PRIVATE port/include tests/hand_sounds)
+if(KF4_TESTS)
+    add_test(NAME hand_sounds COMMAND hand_sounds_test)
+endif()
+
+# ... and the gamepad it is handed on as (port/sdk/wii_remote.c)
+if(TARGET SDL3::SDL3)
+    add_executable(wii_remote_test tests/wii_remote_test.c port/sdk/wii_remote.c port/sdk/wii_pointer.c
+                   port/sdk/wii_speaker.c port/sdk/wii_adpcm.c port/sdk/wii_protocol.c)
+    target_include_directories(wii_remote_test PRIVATE port/include)
+    target_compile_definitions(wii_remote_test PRIVATE KF4_HAVE_SDL)
+    target_link_libraries(wii_remote_test PRIVATE SDL3::SDL3)
+    if(NOT WIN32)
+        target_link_libraries(wii_remote_test PRIVATE m)
+        target_compile_options(wii_remote_test PRIVATE -Wall -Wextra -Wshadow)
+    endif()
+    if(KF4_TESTS)
+        add_test(NAME wii_remote COMMAND wii_remote_test)
     endif()
 endif()
 

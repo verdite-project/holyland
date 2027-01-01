@@ -62,7 +62,7 @@
                          was used last, the keyboard and mouse or a controller), original (the
                          disc's), playstation (drawn again sharper), xbox (the Xbox controller's
                          letters: A for cross, B circle, X square, Y triangle), gamecube (the GameCube
-                         controller's: A, X, B, Y) or keyboard (the keys they are bound to)
+                         controller's: A, X, B, Y), wii (the Wii Remote's) or keyboard (the keys they are bound to)
        --scene-depth MODE the scene renderer's depth, the player menu's Depth: high (the default: the GS's
                          whole Z at each pixel, the layers over a surface settled by the stencil;
                          also exact), low (the GPU's own, interpolated; also gpu) or unsettled
@@ -357,7 +357,7 @@ static void usage(const char *program) {
             "          [--native-lod scale|ps2|full] [--native-aniso 1|2|4|8|16]\n"
             "          [--native-2d smooth|ps2] [--font sharp|ps2] [--hdr on|off]\n"
             "          [--language en|fr|de|it|es|ja]\n"
-            "          [--glyphs auto|original|playstation|xbox|gamecube|keyboard] [--scene-depth high|low|unsettled]\n"
+            "          [--glyphs auto|original|playstation|xbox|gamecube|wii|keyboard] [--scene-depth high|low|unsettled]\n"
             "          [--native-layer-z tolerant|ps2]\n"
             "          [--native-wave-uvs ps2|gpu|cpu|late] [--sky modern|ps2] [--reflection-clip on|off]\n"
             "          [--arachnophobia on|off]\n"
@@ -792,7 +792,7 @@ static void parse_options(int argc, char **argv) {
         } else if (strcmp(option, "--glyphs") == 0) {
             port_options.glyphs = port_glyphs_from_name(value);
             if (port_options.glyphs < 0) {
-                fprintf(stderr, "--glyphs wants auto, original, playstation, xbox, gamecube or keyboard, not %s\n", value);
+                fprintf(stderr, "--glyphs wants auto, original, playstation, xbox, gamecube, wii or keyboard, not %s\n", value);
                 exit(2);
             }
             port_options.glyphs_forced = 1;

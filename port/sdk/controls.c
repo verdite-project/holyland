@@ -63,6 +63,7 @@
 #include "port/hands.h"
 #include "port/walk_keys.h"
 #include "port/wheel_presses.h"
+#include "port/wii_remote.h"
 
 #ifdef KF4_HAVE_SDL
 #include <SDL3/SDL.h>
@@ -848,6 +849,24 @@ static const MouseInput *mouse_input(int code) {
     return NULL;
 }
 
+/* The Wii Remote's own names, while it is what the player uses (port/include/port/wii_remote.h); NULL for the rest */
+static const char *wii_label(int button) {
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: return "Wii A";
+    case SDL_GAMEPAD_BUTTON_EAST: return "Wii B";
+    case SDL_GAMEPAD_BUTTON_WEST: return "Wii 1";
+    case SDL_GAMEPAD_BUTTON_NORTH: return "Wii 2";
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return "Wii C";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "Wii Z";
+    case SDL_GAMEPAD_BUTTON_BACK: return "Wii -";
+    case SDL_GAMEPAD_BUTTON_START: return "Wii +";
+    case SDL_GAMEPAD_BUTTON_GUIDE: return "Wii Home";
+    case SDL_GAMEPAD_BUTTON_MISC2: return "Wii swing";
+    case SDL_GAMEPAD_BUTTON_MISC5: return "Nunchuk swing";
+    default: return NULL;
+    }
+}
+
 /* the PlayStation's name next to the controller's own, as SDL lays the buttons out (Xbox's) */
 static const char *pad_label(int button) {
     switch (button) {
@@ -896,7 +915,8 @@ void port_controls_binding_label(int binding, char *out, size_t size) {
         snprintf(out, size, "%s", input != NULL ? input->label : "Mouse ?");
         return;
     case BINDING_PAD:
-        name = pad_label(code);
+        name = pc.device == PORT_DEVICE_WII_REMOTE ? wii_label(code) : NULL;
+        name = name != NULL ? name : pad_label(code);
         if (name == NULL) {
             name = SDL_GetGamepadStringForButton((SDL_GamepadButton)code);
             snprintf(out, size, "Pad %s", name ? name : "?");
@@ -1224,6 +1244,9 @@ static void device_now(PortDevice device) {
 
 /* A controller's kind, by SDL's id of it */
 static PortDevice pad_device(SDL_JoystickID id) {
+    if (port_wii_remote_is(id)) {
+        return PORT_DEVICE_WII_REMOTE;
+    }
     switch (SDL_GetGamepadTypeForID(id)) {
     case SDL_GAMEPAD_TYPE_PS3:
     case SDL_GAMEPAD_TYPE_PS4:
@@ -1694,7 +1717,8 @@ static uint64_t start_pair_actions(SDL_Gamepad *controller) {
     uint32_t has = 0, down = 0;
     uint64_t actions_of_pair = 0;
 
-    if (controller == NULL || !SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_START)) {
+    if (controller == NULL || !SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_START) ||
+        port_wii_remote_is(SDL_GetGamepadID(controller))) { /* (Home opens it there) */
         return 0;
     }
     for (int button = 0; button < SDL_GAMEPAD_BUTTON_COUNT && button < 32; button++) {

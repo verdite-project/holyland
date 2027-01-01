@@ -25,9 +25,12 @@
 #include <string.h>
 
 #include "csl.h"
+#include "hand_voices.h"
 #include "port/debug.h"
+#include "port/hand_sounds.h"
 #include "port/platform.h"
 #include "port/savestate.h"
+#include "port/wii_remote.h"
 #include "sd.h"
 
 /* libsd selectors: a voice's parameter is core | voice << 1 | parameter */
@@ -1319,6 +1322,8 @@ static void key_on(Voice *v) {
     sd_set_switch((uint16_t)(SW_VMIXR | c), vmixr[c]);
     sd_set_switch((uint16_t)(SW_VMIXEL | c), vmixel[c]);
     sd_set_switch((uint16_t)(SW_VMIXER | c), vmixer[c]);
+    hand_voices_key_on(c, v->voice, v->vagi != NULL ? v->bdSpu + rd32(v->vagi, 0) : 0,
+                       v->vagi != NULL && port_wii_speaker_listens() && port_hand_sounds_is(v->id));
     konMask[c] |= bit;
     v->grace = 3;
     v->flags &= (uint16_t)~VF_PENDING;
@@ -2212,6 +2217,16 @@ int sceHSyn_Init(CslCtx *ctx, unsigned int interval_us) {
     return 0;
 }
 
+/* The weapon hand's sounds since the last tick, for a Wii Remote's speaker */
+static void play_in_hand(void) {
+    int16_t samples[HAND_TICK_SAMPLES];
+    const int count = hand_voices_tick(samples);
+
+    if (count > 0) {
+        port_wii_speaker_play(samples, count);
+    }
+}
+
 /* 0x1016F8 */
 int sceHSyn_ATick(CslCtx *ctx) {
     const char *prev = sd_trace_module("MODHSYN");
@@ -2219,6 +2234,7 @@ int sceHSyn_ATick(CslCtx *ctx) {
     int work;
     int c;
 
+    play_in_hand();
     /* reserved voices' mix bits are whatever the hardware has */
     for (c = 0; c < 2; c++) {
         uint32_t r = reserveMask[c];
@@ -2536,4 +2552,7 @@ void port_modhsyn_state(PortStateIo *io) {
     PORT_STATE(io, midiVoices);
     PORT_STATE(io, seVoices);
     PORT_STATE(io, randState);
+    if (io->loading) {
+        hand_voices_forget();
+    }
 }

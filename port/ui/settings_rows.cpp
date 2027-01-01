@@ -50,6 +50,9 @@ extern "C" {
 #include "port/twin_stick.h"
 #include "port/walk_keys.h"
 #include "port/widescreen.h"
+#include "port/wii_pointer.h"
+#include "port/wii_remote.h"
+#include "port/wii_swing.h"
 }
 
 #include "../overlay/update_badge.h"
@@ -836,7 +839,7 @@ bool font_overridden() {
 
 // (gsn.h's GSN_GLYPHS_*, and platform.h's PORT_GLYPHS_AUTO)
 const Choice glyph_styles[] = {
-    {"Auto", PORT_GLYPHS_AUTO}, {"Original", 0}, {"PlayStation", 1}, {"Xbox", 2}, {"GameCube", 4},
+    {"Auto", PORT_GLYPHS_AUTO}, {"Original", 0}, {"PlayStation", 1}, {"Xbox", 2}, {"GameCube", 4}, {"Wii", 5},
     {"Keyboard", 3}};
 int get_glyphs() {
     return port_options.glyphs;
@@ -1102,7 +1105,7 @@ const SettingRow graphics_rows[] = {
     {"Font", "IPA Mincho: sharp, in the same style.\nOriginal: blurry at high resolutions.",
      RowKind::choice, fonts, {}, get_font, set_font, nullptr, nullptr, pc_renderer, nullptr, font_overridden},
     {"Glyphs",
-     "The buttons shown in the menus.\nAuto: those of what you used last, sharp: PlayStation, Xbox, GameCube or Keyboard."
+     "The buttons shown in the menus.\nAuto: those of what you used last, sharp: PlayStation, Xbox, GameCube, Wii or Keyboard."
      "\nOriginal: as on the disc; blurry at high resolutions.\nPlayStation: the same "
      "buttons, sharp.\nXbox and GameCube: A, B, X and Y.\nKeyboard: the keys and mouse buttons they are bound to.",
      RowKind::choice, glyph_styles, {}, get_glyphs, set_glyphs, nullptr, nullptr, pc_renderer, nullptr,
@@ -1300,6 +1303,42 @@ const char menu_mouse_help[] =
     "The button this click presses in the game's menus, the pause and conversations. In play, clicks follow Key "
     "bindings.";
 
+// The Wii Remote's (port/include/port/wii_remote.h): shown while there is one
+bool port_wii_remote_shown() {
+    return port_wii_remote_connected() != 0;
+}
+const Choice wii_swings[] = {
+    {"Off", WII_SWING_OFF}, {"Low", WII_SWING_LOW}, {"Normal", WII_SWING_NORMAL}, {"High", WII_SWING_HIGH}};
+int get_wii_swing() {
+    return port_wii_swing();
+}
+void set_wii_swing(int sensitivity) {
+    port_wii_set_swing(sensitivity);
+    changed();
+}
+int get_wii_calm_zone() {
+    return port_wii_calm_zone();
+}
+void set_wii_calm_zone(int percent) {
+    port_wii_set_calm_zone(percent);
+    changed();
+}
+const Choice wii_bars[] = {{"Below the Screen", 0}, {"Above the Screen", 1}};
+int get_wii_bar() {
+    return port_wii_bar_above();
+}
+void set_wii_bar(int above) {
+    port_wii_set_bar_above(above);
+    changed();
+}
+int get_wii_speaker_volume() {
+    return port_wii_speaker_volume();
+}
+void set_wii_speaker_volume(int percent) {
+    port_wii_set_speaker_volume(percent);
+    changed();
+}
+
 const SettingRow controls_rows[] = {
     {"Controller Layout",
      "The controller's buttons in play. Original: the PS2's, or your Key Bindings.\nModern: RB attacks, LB casts, X "
@@ -1326,6 +1365,19 @@ const SettingRow controls_rows[] = {
     {"Trigger Press Point", "How far LT and RT are pulled before they press. Lower presses sooner.", RowKind::number,
      {}, {PORT_TRIGGER_PRESS_MIN, PORT_TRIGGER_PRESS_MAX, 5}, get_trigger_press, set_trigger_press, nullptr,
      describe_trigger_press},
+    {"Wii Remote", "", RowKind::heading, {}, {}, nullptr, nullptr, nullptr, nullptr, port_wii_remote_shown},
+    {"Swing", "How hard to swing the Nunchuk or the Wii Remote for it to count as a button. Each is bound on Key "
+     "Bindings.", RowKind::choice, wii_swings, {}, get_wii_swing, set_wii_swing, nullptr, nullptr,
+     port_wii_remote_shown},
+    {"Pointer Calm Zone", "How far from the middle of the screen the reticle moves before the view turns.",
+     RowKind::number, {}, {WII_CALM_MIN, WII_CALM_MAX, 5}, get_wii_calm_zone, set_wii_calm_zone, nullptr,
+     describe_trigger_press, port_wii_remote_shown},
+    {"Sensor Bar", "Where the sensor bar is.", RowKind::choice, wii_bars, {}, get_wii_bar, set_wii_bar, nullptr, nullptr,
+     port_wii_remote_shown},
+    {"Speaker Volume",
+     "The Wii Remote's speaker plays your weapon and the equipped spell, along with the main speakers. 0 turns it off.",
+     RowKind::number, {}, {0, 100, 10}, get_wii_speaker_volume, set_wii_speaker_volume, nullptr, describe_trigger_press,
+     port_wii_remote_shown},
     {"Mouse", "", RowKind::heading},
     {"Mouse Sensitivity", "", RowKind::number, {}, {25, 400, 5}, get_sensitivity, set_sensitivity, nullptr,
      describe_sensitivity},
@@ -1347,7 +1399,8 @@ void reset_bindings() {
 }
 
 // (port/include/port/controller_presets.h's order)
-const Choice controller_presets[] = {{"Default", CONTROLLER_PRESET_DEFAULT}, {"GameCube", CONTROLLER_PRESET_GAMECUBE}};
+const Choice controller_presets[] = {{"Default", CONTROLLER_PRESET_DEFAULT}, {"GameCube", CONTROLLER_PRESET_GAMECUBE},
+                                     {"Wii Remote", CONTROLLER_PRESET_WII_REMOTE}};
 static_assert(std::size(controller_presets) == CONTROLLER_PRESET_COUNT);
 int get_controller_preset() {
     return port_controls_preset();
@@ -1383,7 +1436,7 @@ struct BindingHelp {
 };
 const BindingHelp binding_helps[] = {
     {ACTION_PLAYER_MENU, ACTION_PLAYER_MENU,
-     "On a controller, L3 + R3 or Start + Select (Start + Z on a GameCube controller) always opens it too."},
+     "On a controller, L3 + R3 or Start + Select (Start + Z on a GameCube controller) always opens it too, and Home on a Wii Remote."},
     {ACTION_MENU_CONFIRM, ACTION_MENU_NEXT_PAGE,
      "In menus, this button does only this. Empty: menus use the same button as play."},
 };
@@ -1409,7 +1462,7 @@ const auto binding_rows = [] {
                   RowKind::action,
                   {}, {}, nullptr, nullptr, reset_bindings};
     rows[at++] = {"Controller Preset",
-                  "Fills the controller's slots below. GameCube also turns on Twin-Stick Controls.",
+                  "Fills the controller's slots below. GameCube and Wii Remote also turn on Twin-Stick Controls.",
                   RowKind::choice, controller_presets, {}, get_controller_preset, set_controller_preset, nullptr,
                   describe_controller_preset};
     size_t group = 0;

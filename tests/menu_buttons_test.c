@@ -176,6 +176,37 @@ static void test_gamecube(void) {
           menu_buttons_row(t.of, PAD(RIGHT_SHOULDER)) == ACTION_MENU_TRIANGLE);
 }
 
+static void test_wii_remote(void) {
+    static const struct {
+        const char *what;
+        int binding, in_play, in_menus;
+    } lines[] = {
+        {"A uses and confirms", PAD(SOUTH), ACTION_CROSS, ACTION_CROSS},
+        {"B casts and goes back", PAD(EAST), ACTION_TRIANGLE, ACTION_CIRCLE},
+        {"the Nunchuk's swing attacks and does nothing in menus", PAD(MISC5), ACTION_SQUARE, -1},
+        {"the remote's does nothing", PAD(MISC2), -1, -1},
+        {"C attacks and turns the page back", PAD(LEFT_SHOULDER), ACTION_SQUARE, ACTION_L1},
+        {"Z runs and turns the page", PAD(RIGHT_SHOULDER), ACTION_RUN, ACTION_R1},
+        {"+ opens the menu and closes it", PAD(START), ACTION_CIRCLE, ACTION_CIRCLE},
+        {"- uses the shortcut", PAD(BACK), ACTION_SELECT, ACTION_SELECT},
+        {"1 opens the map and is Square in menus", PAD(WEST), ACTION_MAP, ACTION_SQUARE},
+        {"2 shows the minimap and is Triangle in menus", PAD(NORTH), ACTION_MINIMAP, ACTION_TRIANGLE},
+    };
+    Table usual = defaults(), t = with_preset(CONTROLLER_PRESET_WII_REMOTE);
+    int kept = 1;
+
+    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+        const int play = presses(&t, BUTTONS_IN_PLAY, lines[i].binding), menus = presses(&t, BUTTONS_IN_MENUS, lines[i].binding);
+
+        check(lines[i].what, play == lines[i].in_play && menus == lines[i].in_menus);
+    }
+    for (int action = 0; action < ACTION_COUNT; action++) {
+        kept = kept && memcmp(usual.of[action], t.of[action], sizeof(int) * BINDING_PAD_SLOT) == 0;
+    }
+    check("the Wii Remote's leaves the keys and mouse alone", kept);
+    check("and the d-pad the hands'", t.of[ACTION_HOTKEY_PREVIOUS][BINDING_PAD_SLOT] == PAD(DPAD_UP));
+}
+
 #define BIT(name) (1u << SDL_GAMEPAD_BUTTON_##name)
 
 static void test_opening(void) {
@@ -245,6 +276,7 @@ int main(void) {
     test_one_row();
     test_default_preset();
     test_gamecube();
+    test_wii_remote();
     printf("%d checked, %d failed\n", checked, failed);
     return failed != 0;
 }

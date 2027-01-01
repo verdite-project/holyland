@@ -782,7 +782,7 @@ index 2dd7e3a28c7dcd32e01114557118f2cce488dc67..910c81f35bad67f25a81194ad372a199
  int Script_IsRunning(int);
  int MapItem_StartPickup(ItemNode *);
 diff --git a/src/game/player/magic_ladder.c b/src/game/player/magic_ladder.c
-index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..c066aebaf88d9b35c44ed52faa7708c0df934864 100644
+index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..5649095fd28583008ab5848111451391018c3eca 100644
 --- a/src/game/player/magic_ladder.c
 +++ b/src/game/player/magic_ladder.c
 @@ -3,10 +3,9 @@
@@ -808,7 +808,33 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..c066aebaf88d9b35c44ed52faa7708c0
  };
  extern u16 forward_button;
  extern u16 back_button;
-@@ -429,8 +429,8 @@ void Ladder_Start(ObjectReference *object, int from_far_end) {
+@@ -31,6 +31,7 @@ void Vector_Add(void *, void *, void *);
+ void Vector_Subtract(void *, void *, void *);
+ void Vector_Scale(void *, void *, float);
+ int Attack_LaunchMagicEffect(u16, void *, void *, void *, void *);
++Vector4 *MagicAim_CastRotation(void); /* PC (game/magic_aim.h) */
+ void Player_CountMagicUse(int);
+ int Angle_Approach(float *, float, float);
+ int Sound_PlayFootstep(int);
+@@ -115,7 +116,7 @@ int Player_CastMagic(int magic_id) {
+         } else if (angles.x < -1.012291f) {
+             angles.x = -1.012291f;
+         }
+-        Attack_LaunchMagicEffect(magic_id, shot, &player_state, &player_state.rotation, &player_state); // match: the player's rotation is passed; the clamped angles above are never used
++        Attack_LaunchMagicEffect(magic_id, shot, &player_state, MagicAim_CastRotation() /* PC: at the reticle */, &player_state); // match: the player's rotation is passed; the clamped angles above are never used
+         player_state.cast_launched_shot = 1;
+     } else {
+         if (stats->clears_timed_flag[0] != 0) {
+@@ -407,7 +408,7 @@ void Player_HoldMagic(int magic_id) {
+                 angles.x = -1.012291f;
+             }
+             // match: the clamped angles are not what is passed
+-            Attack_LaunchMagicEffect(magic_id, channeled_shot, &player_state, &player_state.rotation, &player_state);
++            Attack_LaunchMagicEffect(magic_id, channeled_shot, &player_state, MagicAim_CastRotation() /* PC: at the reticle */, &player_state);
+             player_state.cast_launched_shot = 1;
+         }
+     }
+@@ -429,8 +430,8 @@ void Ladder_Start(ObjectReference *object, int from_far_end) {
      if ((s32)(player_state.status_bits >> 34) & 1) {
          return;
      }
@@ -819,7 +845,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..c066aebaf88d9b35c44ed52faa7708c0
      Vector_Subtract(&ladder_span, &ladder_top_point, &ladder_bottom_point);
      PLAYER_STATUS_BITS(&player_state)->bit36 = TRUE;
      PLAYER_STATUS_BITS(&player_state)->bit34 = FALSE;
-@@ -470,7 +470,7 @@ void Ladder_Start(ObjectReference *object, int from_far_end) {
+@@ -470,7 +471,7 @@ void Ladder_Start(ObjectReference *object, int from_far_end) {
  /* Clears ladder approach state when the player is knocked off during a climb. */
  void Ladder_CancelApproach(void) {
      ladder_state_index = 0;
@@ -828,7 +854,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..c066aebaf88d9b35c44ed52faa7708c0
  }
  
  /* Dispatches pad input to the ladder state handler when the player is on a ladder. */
-@@ -501,13 +501,13 @@ void Ladder_WalkToFoot(void) {
+@@ -501,13 +502,13 @@ void Ladder_WalkToFoot(void) {
  /* Waits on a rung; up/down input starts climbing or leaves the ladder. */
  void Ladder_WaitOnRung(u16 buttons) {
      if (!(ladder_object->flags & 0x10000)) {
@@ -845,7 +871,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..c066aebaf88d9b35c44ed52faa7708c0
      }
      if (forward_button & buttons) {
          ladder_current_rung++;
-@@ -527,7 +527,7 @@ void Ladder_WaitOnRung(u16 buttons) {
+@@ -527,7 +528,7 @@ void Ladder_WaitOnRung(u16 buttons) {
              return;
          }
      }
@@ -854,7 +880,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..c066aebaf88d9b35c44ed52faa7708c0
  }
  
  /* Moves the player one rung up along a sine ease and plays a step sound. */
-@@ -537,13 +537,13 @@ void Ladder_ClimbRungUp(u16 buttons) {
+@@ -537,13 +538,13 @@ void Ladder_ClimbRungUp(u16 buttons) {
      f32 fraction;
  
      if (!(ladder_object->flags & 0x10000)) {
@@ -871,7 +897,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..c066aebaf88d9b35c44ed52faa7708c0
      }
      ladder_rung_anim_frame++;
      angle = 1.9198622f;
-@@ -567,13 +567,13 @@ void Ladder_ClimbRungDown(u16 buttons) {
+@@ -567,13 +568,13 @@ void Ladder_ClimbRungDown(u16 buttons) {
      f32 fraction;
  
      if (!(ladder_object->flags & 0x10000)) {
@@ -888,7 +914,7 @@ index 4de22ce7a94b1152afc14ce49dd13566f006b1d8..c066aebaf88d9b35c44ed52faa7708c0
      }
      ladder_rung_anim_frame--;
      angle = 1.6580628f;
-@@ -607,4 +607,5 @@ int Ladder_PlayStepSound(void) {
+@@ -607,4 +608,5 @@ int Ladder_PlayStepSound(void) {
              break;
          }
      }

@@ -17,6 +17,7 @@ enum class PadFamily {
     playstation, // Cross Circle Square Triangle, L1 R1
     nintendo,    // a Switch's: B A Y X where Xbox's A B X Y sit, L R
     gamecube,    // A X B Y there, Z the right shoulder, L and R the triggers
+    wii,         // a Wii Remote and Nunchuk as port/include/port/wii_remote.h has them: A B 1 2 there, C and Z the shoulders
 };
 
 enum class PadButton {
@@ -40,14 +41,18 @@ enum class PadButton {
     dpad_horizontal,
     left_click, // a trigger pressed to its click (a GameCube's)
     right_click,
+    home,  // a Wii Remote's, a Switch's
+    swing, // a Wii Remote swung
+    nunchuk_swing,
 };
 
 // The family of an SDL_GamepadType (SDL_GAMEPAD_TYPE_PS5, ...)
 PadFamily pad_family(int sdl_gamepad_type);
 
 // The button a key binding's controller slot holds (port/include/port/controls.h: BINDING_PAD with an SDL button,
-// BINDING_TRIGGER with a trigger's axis); nullopt for keys, mouse buttons, the guide button and no binding
-std::optional<PadButton> pad_button_of_binding(int binding);
+// BINDING_TRIGGER with a trigger's axis); nullopt for keys, mouse buttons, no binding, and a button the family's pictures
+// lack (the guide button of most)
+std::optional<PadButton> pad_button_of_binding(int binding, PadFamily family);
 
 // The button's picture as RML: <pad class="playstation">&#xE04B;</pad>. kf4.rcss gives each family's class its font.
 std::string pad_glyph_rml(PadFamily family, PadButton button);
@@ -57,6 +62,6 @@ struct PadFont {
     const char *path;   // under port/ui/res/
     const char *family; // the font family kf4.rcss names
 };
-extern const PadFont pad_fonts[4];
+extern const PadFont pad_fonts[5];
 
 } // namespace ui
