@@ -9,6 +9,8 @@ layout(push_constant) uniform Push {
 } pc;
 layout(location = 0) out vec4 o_color;
 
+#include "pcr_hdr_picture.h"
+#define FXAA_SHOWN hdr_cut
 #define FXAA_SRC u_src
 #define FXAA_TEXEL pc.texel
 #include "pcr_fxaa.h"

@@ -143,6 +143,7 @@ typedef struct {
     uint64_t scaled_view;
     uint64_t check; /* (KF4_PRESENT_FOLD_CHECK) scaled as the renderer sharpens it (VkImage, GENERAL), to compare; 0: none */
     uint64_t image_view; /* image's view (VkImageView, UNORM), for the presenter's screen shaders to read */
+    uint32_t hdr; /* the images are RGBA16 and hold light above white (port/hdr.h): colours over PORT_HDR_RANGE */
 } GsnScanout;
 
 /* --frame-rate's pictures between drawn on the GPU (port/platform/frame_interp.c, "On the GPU"). The DMA controller's

@@ -1,4 +1,5 @@
 // The picture's anti-aliasing (pcr_antialias.h)
+#include "pcr_hdr_constant.h"
 #include "pcr_antialias.h"
 
 #include <stdio.h>
@@ -19,11 +20,11 @@ namespace pcr {
 
 namespace {
 
-// image kept at width x height in format (made again when the size changes; General layout, as the picture is), for
+// image kept at width x height in format (made again when either changes; General layout, as the picture is), for
 // what (a log line when it cannot be made); false when it cannot be
 bool keep_image(Device &device, ImageHandle &image, uint32_t width, uint32_t height, VkFormat format,
                 VkImageUsageFlags usage, const char *what) {
-    if (image && image->get_width() == width && image->get_height() == height) {
+    if (image && image->get_width() == width && image->get_height() == height && image->get_format() == format) {
         return true;
     }
     ImageCreateInfo info = ImageCreateInfo::render_target(width, height, format);
@@ -88,6 +89,7 @@ Program *over_program(Device &device, const uint32_t *frag, size_t frag_bytes, u
         layout.sets[0].meta[t].array_size = 1;
     }
     layout.push_constant_size = push_bytes;
+    layout.spec_constant_mask = 1; // (pcr_hdr_picture.h's, of the programs that have it)
     return device.request_program(vs, device.request_shader(frag, frag_bytes, &layout));
 }
 
@@ -109,22 +111,25 @@ public:
         const Image &picture = frame.picture;
         uint32_t w = picture.get_width(), h = picture.get_height();
         const float texel[2] = {1.0f / float(w), 1.0f / float(h)};
-        if (frame.into && frame.into->get_width() == w && frame.into->get_height() == h) {
+        if (frame.into && frame.into->get_width() == w && frame.into->get_height() == h &&
+            frame.into->get_format() == picture.get_format()) {
             // (after whatever wrote the picture, and whatever read or wrote into before: the last picture's)
             cmd.barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
             begin_over(cmd, *frame.into, program_, false);
+            set_picture_constant(cmd, picture.get_format());
             cmd.set_texture(0, 0, picture.get_view(), StockSampler::LinearClamp);
             cmd.push_constants(texel, 0, sizeof(texel));
             draw_over(cmd);
             frame.wrote_into = true;
             return true;
         }
-        if (!keep_image(device_, copy_, w, h, VK_FORMAT_R8G8B8A8_UNORM, COPY_USAGE, "FXAA's copy")) {
+        if (!keep_image(device_, copy_, w, h, picture.get_format(), COPY_USAGE, "FXAA's copy")) {
             return false;
         }
         copy_picture(cmd, picture, *copy_);
         begin_over(cmd, picture, program_, false);
+        set_picture_constant(cmd, picture.get_format());
         cmd.set_texture(0, 0, copy_->get_view(), StockSampler::LinearClamp);
         cmd.push_constants(texel, 0, sizeof(texel));
         draw_over(cmd);
@@ -173,7 +178,7 @@ public:
         // 2x on a Vega 7, 2026-11-18)
         const bool copied = &target == &picture;
         if (!area_ || !search_ ||
-            (copied && !keep_image(device_, copy_, w, h, VK_FORMAT_R8G8B8A8_UNORM, COPY_USAGE, "SMAA's copy")) ||
+            (copied && !keep_image(device_, copy_, w, h, picture.get_format(), COPY_USAGE, "SMAA's copy")) ||
             !keep_image(device_, edges_, w, h, VK_FORMAT_R8G8_UNORM, TARGET_USAGE, "SMAA's edges") ||
             !keep_image(device_, weights_, w, h, VK_FORMAT_R8G8B8A8_UNORM, TARGET_USAGE, "SMAA's weights")) {
             return false;
@@ -190,6 +195,7 @@ public:
         }
 
         begin_over(cmd, *edges_, programs_.edges, true);
+        set_picture_constant(cmd, picture.get_format());
         cmd.set_texture(0, 0, source.get_view(), StockSampler::LinearClamp);
         cmd.push_constants(&push, 0, sizeof(push));
         draw_over(cmd);
@@ -559,7 +565,7 @@ bool AntiAliasing::apply(CommandBuffer &cmd, const Image &picture, int method_nu
     uint32_t w = picture.get_width(), h = picture.get_height();
     const VkImageUsageFlags kept_usage = COPY_USAGE | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (!keep_image(device_, history_.next_, w, h, VK_FORMAT_R8G8B8A8_UNORM, kept_usage, "the history")) {
+    if (!keep_image(device_, history_.next_, w, h, picture.get_format(), kept_usage, "the history")) {
         return m && m->apply(cmd, frame);
     }
     const PictureFacts &then = history_.previous_facts_;
@@ -570,7 +576,8 @@ bool AntiAliasing::apply(CommandBuffer &cmd, const Image &picture, int method_nu
     // history, and the history left as it was for the next)
     bool known = facts.camera.known && place.known;
     bool reset = history_.cut_ || facts.cut || !history_.previous_ || history_.previous_->get_width() != w ||
-                 history_.previous_->get_height() != h || frames_apart || !known;
+                 history_.previous_->get_height() != h || history_.previous_->get_format() != picture.get_format() ||
+                 frames_apart || !known;
     bool cameras = known && then.camera.known && then_at.known;
     if (place.zscale > 0) {
         frame.depth = inputs_->depth(w, h);

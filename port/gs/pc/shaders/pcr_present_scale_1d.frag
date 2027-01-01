@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "pcr_hdr_picture.h"
 // The picture scaled along one direction for the presenter (port/gs/pc/pcr.cpp, PresentScaler; --present-scaling
 // best), drawn over the whole output image with pcr_present.vert's triangle. Two passes make the scaled picture:
 // across into an image as wide as the output and as tall as the picture (linear light, floats), then down into the
@@ -57,7 +59,7 @@ void main() {
         float w = cubic((float(i) - at) / stretch);
         vec3 c = texelFetch(u_src, across ? ivec2(i, here.y) : ivec2(here.x, i), 0).rgb;
         if (push.decode != 0) {
-            c = to_linear(c);
+            c = to_linear(hdr_times_white(c));
         }
         sum += c * w;
         total += w;
@@ -71,7 +73,7 @@ void main() {
         c = clamp(c, mn, mx);
     }
     if (push.encode != 0) {
-        c = clamp(to_srgb(max(c, vec3(0.0))), 0.0, 1.0);
+        c = clamp(hdr_held(to_srgb(max(c, vec3(0.0)))), 0.0, 1.0);
     }
     o_color = vec4(c, 1.0);
 }

@@ -56,20 +56,21 @@ struct PicturePlace {
 // What a method is given for one picture. The images are the picture's size and stay valid for the commands recorded
 // in apply.
 struct AntiAliasFrame {
-    const Vulkan::Image &picture;             // RGBA8, the colours as shown (not linear): anti-aliased in place
+    const Vulkan::Image &picture;             // RGBA8, the colours as shown (not linear), or HDR's
+                                              // RGBA16 (port/hdr.h): anti-aliased in place
     const Vulkan::Image *depth = nullptr;     // R32F, PicturePlace's zscale times the GS's Z, larger nearer; nullptr none
     const Vulkan::Image *motion = nullptr;    // RG16F, picture pixels from each pixel to where it was in the previous
                                               // picture (the jitter not in it); nullptr none
-    const Vulkan::Image *previous = nullptr;  // RGBA8, the previous picture's history (what the method kept of it,
+    const Vulkan::Image *previous = nullptr;  // (the picture's format) the previous picture's history (what the method kept of it,
                                               // keep_into; of the last picture whose camera was known); nullptr
                                               // none: reset
-    const Vulkan::Image *keep_into = nullptr; // RGBA8: what the method keeps of this picture for the next, written by
+    const Vulkan::Image *keep_into = nullptr; // (the picture's format) what the method keeps of this picture for the next, written by
                                               // apply when it keeps its own (keeps_own_history), else the picture
                                               // after apply is copied into it; nullptr: nothing is kept (no history
                                               // wanted)
     Jitter jitter;                            // this picture's 3D's
     uint32_t jitter_index = 0;                // its place in the method's sequence
-    const Vulkan::Image *into = nullptr;      // RGBA8, the picture's size and kind: where a method that reads the
+    const Vulkan::Image *into = nullptr;      // the picture's size and format: where a method that reads the
                                               // picture whole may write the anti-aliased picture instead of in place
                                               // (FXAA: no copy of the picture to read from), saying so in wrote_into;
                                               // nullptr: in place

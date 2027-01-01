@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "pcr_hdr_picture.h"
 // The picture scaled to the window's size for the presenter (port/gs/pc/pcr.cpp, PresentScaler;
 // --present-scaling best), drawn over the whole output image with pcr_present.vert's triangle.
 //
@@ -55,7 +57,7 @@ void main() {
         }
         for (int x = lo.x; x <= hi.x; x++) {
             float w = cubic((float(x) - at.x) / stretch.x) * wy;
-            vec3 c = texelFetch(u_src, ivec2(x, y), 0).rgb;
+            vec3 c = hdr_times_white(texelFetch(u_src, ivec2(x, y), 0).rgb);
             if (push.linear != 0) {
                 c = to_linear(c);
             }
@@ -74,5 +76,5 @@ void main() {
     if (push.linear != 0) {
         c = to_srgb(max(c, vec3(0.0)));
     }
-    o_color = vec4(clamp(c, 0.0, 1.0), 1.0);
+    o_color = vec4(clamp(hdr_held(c), 0.0, 1.0), 1.0);
 }

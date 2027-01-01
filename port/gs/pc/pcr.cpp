@@ -41,6 +41,7 @@
 #include "pcr_gpu_time.h"
 #include "pcr_device_fault.h"
 #include "pcr_hang_watch.h"
+#include "pcr_hdr_constant.h"
 #include "pcr_hdr_pixels.h"
 #include "pcr_native.h"
 #include "pcr_census.h"
@@ -640,6 +641,7 @@ public:
         out.turn = s.turn;
         if (s.scaled_valid) {
             out.scaled = uint64_t(s.scaled->get_image());
+            out.hdr = s.scaled->get_format() == pcr::HDR_PICTURE_FORMAT;
             out.scaled_width = s.scaled_width;
             out.scaled_height = s.scaled_height;
             out.sharpen = s.sharpen;
@@ -647,6 +649,9 @@ public:
             out.check = s.check_valid ? uint64_t(s.check->get_image()) : 0;
         }
         // (a slot with the scaled picture alone: that is its picture too, for a window whose size has changed since)
+        if (s.whole_valid) {
+            out.hdr = s.image->get_format() == pcr::HDR_PICTURE_FORMAT;
+        }
         out.image = s.whole_valid ? uint64_t(s.image->get_image()) : out.scaled;
         out.width = s.whole_valid ? s.width : s.scaled_width;
         out.height = s.whole_valid ? s.height : s.scaled_height;
@@ -1600,6 +1605,7 @@ public:
         // (the sampler's sRGB decode in place of the shader's: pow() three times a pixel read, five or more reads a
         // pixel made, where the scaling is the shader's arithmetic more than its reads. 0.6 ms a picture of 1.8 on a
         // Vega 7 at 1080p, 2026-11-18. The sampler's decode is exact; the shader's pow() is within a rounding of it)
+        const VkFormat format = picture.get_format();
         const bool decoded = srgb_decode_ && (picture.get_create_info().misc & IMAGE_MISC_MUTABLE_SRGB_BIT) != 0;
         struct OneDirection {
             int32_t src[2], along[2];
@@ -1622,14 +1628,14 @@ public:
                                       1};
             across_.reset(); // (not needed while the sizes stay)
             times.begin(cmd, down ? pcr::GpuWork::scale_down : pcr::GpuWork::scale_across);
-            pass(cmd, to, scale_1d_, picture.get_view(), decoded, &one, sizeof(one));
+            pass(cmd, to, scale_1d_, picture.get_view(), decoded, format, &one, sizeof(one));
         } else if (two_passes_ && across_image(w, ph)) {
             const OneDirection across = {{int32_t(pw), int32_t(ph)}, {1, 0}, float(pw) / float(w), decoded ? 0 : 1, 0},
                                down = {{int32_t(w), int32_t(ph)}, {0, 1}, float(ph) / float(h), 0, 1};
             times.begin(cmd, pcr::GpuWork::scale_across);
-            pass(cmd, *across_, scale_1d_, picture.get_view(), decoded, &across, sizeof(across));
+            pass(cmd, *across_, scale_1d_, picture.get_view(), decoded, format, &across, sizeof(across));
             times.begin(cmd, pcr::GpuWork::scale_down);
-            pass(cmd, to, scale_1d_, across_->get_view(), false, &down, sizeof(down));
+            pass(cmd, to, scale_1d_, across_->get_view(), false, format, &down, sizeof(down));
         } else {
             struct {
                 int32_t src[2];
@@ -1637,7 +1643,7 @@ public:
                 int32_t linear;
             } scaling = {{int32_t(pw), int32_t(ph)}, {float(pw) / float(w), float(ph) / float(h)}, 1};
             times.begin(cmd, pcr::GpuWork::scale_across);
-            pass(cmd, to, scale_, picture.get_view(), false, &scaling, sizeof(scaling));
+            pass(cmd, to, scale_, picture.get_view(), false, format, &scaling, sizeof(scaling));
         }
         if (sharpened) {
             struct {
@@ -1645,7 +1651,7 @@ public:
                 float strength;
             } sharpening = {{int32_t(w), int32_t(h)}, {0, 0}, sharpen};
             times.begin(cmd, pcr::GpuWork::sharpen);
-            pass(cmd, scaled, sharpen_, work->get_view(), false, &sharpening, sizeof(sharpening));
+            pass(cmd, scaled, sharpen_, work->get_view(), false, format, &sharpening, sizeof(sharpening));
         }
     }
 
@@ -1763,6 +1769,7 @@ private:
         frag.sets[0].sampled_image_mask = 1;
         frag.sets[0].fp_mask = 1;
         frag.sets[0].meta[0].array_size = 1;
+        frag.spec_constant_mask = 1; // (pcr_hdr_picture.h's)
         frag.push_constant_size = 5 * sizeof(int32_t);
         scale_ = device_.request_program(
             vs, device_.request_shader(pcr_spv_pcr_present_scale_frag, sizeof(pcr_spv_pcr_present_scale_frag), &frag));
@@ -1775,9 +1782,9 @@ private:
     }
 
     // A pass over the whole of dst, reading src (after whatever wrote it; read after by anything); srgb: through its
-    // sRGB view, the sampler decoding it
+    // sRGB view, the sampler decoding it; picture: the format of the picture being scaled (pcr_hdr_constant.h)
     static void pass(CommandBuffer &cmd, const Image &dst, Program *program, const ImageView &src, bool srgb,
-                     const void *push, size_t push_size) {
+                     VkFormat picture, const void *push, size_t push_size) {
         cmd.barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                     VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
         RenderPassInfo rp;
@@ -1787,6 +1794,7 @@ private:
         cmd.begin_render_pass(rp);
         cmd.set_opaque_state();
         cmd.set_program(program);
+        pcr::set_picture_constant(cmd, picture);
         cmd.set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
         cmd.set_cull_mode(VK_CULL_MODE_NONE);
         cmd.set_depth_test(false, false);
@@ -2004,7 +2012,7 @@ public:
             // (the sharpening left to the Vulkan presenter, drawn by it straight into the window in place of its copy: a
             // picture it shows and nothing reads back. KF4_PRESENT_FOLD=0: drawn here, as before)
             const bool presenter_sharpens = presenter_sharpens_.load(std::memory_order_relaxed) &&
-                                            (want & GSN_PRESENT) && !(want & GSN_WANT_PIXELS) && !present_pixels;
+                                            !hdr() && (want & GSN_PRESENT) && !(want & GSN_WANT_PIXELS) && !present_pixels;
             scaled = scale_for_window(*cmd, slot, times, present_size, fuse ? aa : -1, presenter_sharpens);
             if (fuse && !scaled) {
                 // (no scaled image after all: the picture's FXAA as it would have been)
@@ -2222,7 +2230,7 @@ private:
     // (leave_aa: the anti-aliasing left to the final pass in one)
     bool draw_picture(CommandBuffer &cmd, PictureSize size, const VblankPicture &v, pcr::Drawing *canvas,
                       pcr::GpuTimes &times, bool leave_aa) {
-        format_ = canvas && canvas->hdr() ? VK_FORMAT_R16G16B16A16_UNORM : VK_FORMAT_R8G8B8A8_UNORM;
+        format_ = canvas && canvas->hdr() ? pcr::HDR_PICTURE_FORMAT : VK_FORMAT_R8G8B8A8_UNORM;
         if (!fits(picture_, size.width, size.height)) {
             picture_ = ScanoutRing::make_picture_image(device_, size.width, size.height, format_, true);
             if (!picture_) {
