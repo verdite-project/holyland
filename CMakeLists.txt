@@ -196,6 +196,7 @@ add_library(kf4_port STATIC
     port/platform/frame_interp.c
     port/platform/interp_camera.c
     port/platform/adaptive_sync.c
+    port/platform/hdr.c
     port/platform/field_frames.c
     port/platform/kept_packets.c
     port/platform/video.c
@@ -1211,6 +1212,17 @@ if(NOT WIN32)
 endif()
 if(KF4_TESTS)
     add_test(NAME antialias COMMAND antialias_test)
+endif()
+
+# HDR's maths (port/platform/hdr.c)
+add_executable(hdr_test tests/hdr_test.c port/platform/hdr.c)
+target_include_directories(hdr_test PRIVATE port/include)
+if(NOT WIN32)
+    target_compile_options(hdr_test PRIVATE -Wall -Wextra -Wshadow)
+    target_link_libraries(hdr_test PRIVATE m)
+endif()
+if(KF4_TESTS)
+    add_test(NAME hdr COMMAND hdr_test)
 endif()
 
 # The fog: its modes by name and the volumetric fog's maths against the PS2's (port/include/port/fog.h, header only)
