@@ -43,6 +43,14 @@ int wii_link_pointer(WiiPlace *place) {
     *place = remote.pointer.place;
     return remote.pointer.shown;
 }
+static int speaker_on, heard, loudest;
+int wii_link_speaker_on(void) {
+    return speaker_on;
+}
+void wii_link_speak(const int16_t *samples, size_t count) {
+    heard += (int)count;
+    loudest = samples[count - 1];
+}
 PortDevice port_controls_device(void) {
     return PORT_DEVICE_WII_REMOTE;
 }
@@ -109,6 +117,21 @@ static void test_buttons(SDL_Gamepad *pad) {
     }
 }
 
+static void test_speaker(void) {
+    static const int16_t samples[100] = {[63] = 20000, [99] = -20000};
+
+    check("no speaker, nobody listens", !port_wii_speaker_listens());
+    speaker_on = 1;
+    check("one that is on is listened to", port_wii_speaker_listens());
+    port_wii_set_speaker_volume(50);
+    port_wii_speaker_play(samples, 100);
+    check("every sample, at the volume set", heard == 100 && loudest < -13000 && loudest > -14000);
+    port_wii_set_speaker_volume(0);
+    check("volume 0 is off", !port_wii_speaker_listens());
+    port_wii_set_speaker_volume(300);
+    check("100 at most", port_wii_speaker_volume() == 100);
+}
+
 static WiiState pointing(float x, float y, uint32_t buttons) {
     return (WiiState){.buttons = buttons, .pointer = {.shown = 1, .place = {x, y}}};
 }
@@ -166,7 +189,8 @@ int main(void) {
     SDL_free(pads);
     check("it is a gamepad", pad != NULL);
     if (pad != NULL) {
-        test_buttons(pad);
+        test_speaker();
+    test_buttons(pad);
         test_pointer(pad);
         test_pointer_waits();
         SDL_RumbleGamepad(pad, 0xFFFF, 0, 1000);

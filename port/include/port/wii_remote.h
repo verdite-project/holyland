@@ -38,6 +38,12 @@ int port_wii_remote_reticle(float *x, float *y);
 /* (any thread) How fast it turns the view, each axis -1 to 1 (y down): 0 in the calm zone */
 void port_wii_remote_turn(float *x, float *y);
 
+/* (any thread) The remote's speaker: whether a sound given now would be heard, and samples for it, at WII_SPEAKER_HZ
+   (port/include/port/wii_speaker.h). It has the sounds of the weapon hand (port/include/port/hand_sounds.h), which the main
+   speakers play as well. */
+int port_wii_speaker_listens(void);
+void port_wii_speaker_play(const int16_t *samples, int count);
+
 /* ---- Settings (settings.json "controls") -------------------------------------------------------- */
 int port_wii_swing(void); /* of either hand: a WiiSwingSensitivity (port/include/port/wii_swing.h) */
 void port_wii_set_swing(int sensitivity);
@@ -45,6 +51,9 @@ int port_wii_calm_zone(void); /* percent of the way from the screen's middle to 
 void port_wii_set_calm_zone(int percent);
 int port_wii_bar_above(void); /* the sensor bar is above the screen, not below it */
 void port_wii_set_bar_above(int above);
+#define WII_SPEAKER_VOLUME_DEFAULT 70
+int port_wii_speaker_volume(void); /* percent; 0: off */
+void port_wii_set_speaker_volume(int percent);
 
 #ifdef __cplusplus
 }

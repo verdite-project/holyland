@@ -26,7 +26,7 @@
                     "invert_stick_x": false, "invert_stick_y": false,
                     "instant_wasd_accel": false, "controller_layout": "original", "japanese_buttons": false,
                     "trigger_press": 50,
-                    "wii_swing": "normal", "wii_calm_zone": 25, "wii_sensor_bar": "below",
+                    "wii_swing": "normal", "wii_calm_zone": 25, "wii_sensor_bar": "below", "wii_speaker_volume": 70,
                     "menu_mouse": ["cross", "circle", "cross"],
                     "bindings": {"square": ["key:Space", "mouse:left", "pad:x"]}},
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
@@ -373,6 +373,7 @@ static void read_controls(const cJSON *controls) {
                                                      PORT_TRIGGER_PRESS_MIN, PORT_TRIGGER_PRESS_MAX));
     port_wii_set_swing(wii_swing_from_id(read_string(controls, "wii_swing")));
     port_wii_set_calm_zone((int)read_number(controls, "wii_calm_zone", WII_CALM_DEFAULT, WII_CALM_MIN, WII_CALM_MAX));
+    port_wii_set_speaker_volume((int)read_number(controls, "wii_speaker_volume", WII_SPEAKER_VOLUME_DEFAULT, 0, 100));
     port_wii_set_bar_above(bar != NULL && strcmp(bar, "above") == 0);
     for (i = 0; i < 3 && cJSON_IsArray(menu); i++) {
         const cJSON *item = cJSON_GetArrayItem(menu, i);
@@ -1005,6 +1006,7 @@ static void write_controls(cJSON *controls) {
     put(controls, "trigger_press", cJSON_CreateNumber(port_controls_trigger_press()));
     put(controls, "wii_swing", cJSON_CreateString(wii_swing_ids[port_wii_swing()]));
     put(controls, "wii_calm_zone", cJSON_CreateNumber(port_wii_calm_zone()));
+    put(controls, "wii_speaker_volume", cJSON_CreateNumber(port_wii_speaker_volume()));
     put(controls, "wii_sensor_bar", cJSON_CreateString(port_wii_bar_above() ? "above" : "below"));
     for (i = 0; i < 3; i++) {
         int menu_action = port_controls_menu_mouse(i);

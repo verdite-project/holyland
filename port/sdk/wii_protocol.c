@@ -213,6 +213,37 @@ WiiCommand wii_command_write(uint32_t address, const uint8_t *data, size_t count
     return c;
 }
 
+WiiCommand wii_command_speaker(int on, int motor) {
+    return command(0x14, 2, on ? 0x04 : 0, motor);
+}
+
+WiiCommand wii_command_speaker_mute(int muted, int motor) {
+    return command(0x19, 2, muted ? 0x04 : 0, motor);
+}
+
+WiiCommand wii_command_speaker_restart(int motor) {
+    const uint8_t clear = 0x0E; /* (as the Wii's games write it) */
+
+    return wii_command_write(0xA20007, &clear, 1, motor);
+}
+
+WiiCommand wii_command_sound(const uint8_t *adpcm, size_t count, int motor) {
+    WiiCommand c = command(0x18, WII_REPORT_SIZE, 0, motor);
+
+    count = count > WII_SPEAKER_BYTES ? WII_SPEAKER_BYTES : count;
+    c.bytes[1] = (uint8_t)(count << 3 | (motor != 0));
+    memcpy(c.bytes + 2, adpcm, count);
+    return c;
+}
+
+void wii_speaker_settings(int hz, uint8_t out[WII_SPEAKER_SETTINGS_SIZE]) {
+    const int divisor = 12000000 / hz;
+    const uint8_t settings[WII_SPEAKER_SETTINGS_SIZE] = {
+        0x00, 0x00 /* ADPCM */, (uint8_t)divisor, (uint8_t)(divisor >> 8), 0x7F /* the loudest games go */, 0x0C, 0x0E};
+
+    memcpy(out, settings, sizeof(settings));
+}
+
 int wii_memory_read(const uint8_t *report, size_t size, uint32_t address, uint8_t *out, size_t max) {
     size_t count;
 

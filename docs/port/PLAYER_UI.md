@@ -62,9 +62,10 @@ is not borrowed.
   `wii_protocol.h`) and hands it on as a virtual gamepad; a swing of the remote is a button and one of
   the Nunchuk another, bound like any. In play the pointer is the right stick and a reticle the spells fly to (`game/magic_aim.h`; bows keep to the middle); no menu has it, they are the d-pad's.
   The reticle is a small ember (`pointer_marks.hpp`); it leaves sparks as it moves (`pointer_trail.hpp`) and follows the play (`game/player_action.c`, `reticle_motion.hpp`):
-  it flares at attacks, leans the way the view turns and glows in the spell's colour as the magic gauge fills. Swing, Pointer Calm
-  Zone and Sensor Bar show on Controls while one is connected. `KF4_WII_RECORD=FILE` writes its reports and
-  `KF4_WII_REPLAY=FILE` plays them back.
+  it flares at attacks, leans the way the view turns and glows in the spell's colour as the magic gauge fills. Its speaker plays the weapon
+  hand's sounds (the weapon, what it strikes, the equipped spell: `port/include/port/hand_sounds.h`) along with the main speakers.
+  Swing, Pointer Calm Zone, Sensor Bar and Speaker Volume show on Controls while one is connected. `KF4_WII_RECORD=FILE` writes its reports and
+  `KF4_WII_REPLAY=FILE` plays them back; `KF4_WII_SPEAKER_DUMP=FILE` writes what the speaker is sent as a WAV.
 - **Controller Preset** (Key Bindings): fills the controller's slots, on any controller. Default, GameCube or Wii
   Remote (the Nunchuk swung or C attacks, B casts; the remote only points); the last two also turn on Twin-Stick Controls and set the original Controller Layout. Each sets Trigger Press Point to its default.
   "Custom" once a slot differs (`port/include/port/controller_presets.h`).

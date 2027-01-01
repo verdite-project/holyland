@@ -8,11 +8,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "port/wii_speaker.h"
+
 #define NINTENDO 0x057E
 #define WII_REMOTE 0x0306
 #define ADAPTER_SLOTS 4
 #define PATH_SIZE 256
 
+#define READ_MS 20           /* for a report */
 #define ANSWER_MS 200        /* a remote answers within this, or is not there */
 #define SETTLE_MS 50         /* between the camera's settings, and after an attachment is switched */
 #define LOOK_AGAIN_MS 500    /* between looks for a remote */
@@ -31,6 +34,8 @@ static struct {
     int c_pressed, z_pressed, swing_pressed, nunchuk_swing_pressed;
     WiiLinkSettings settings;
     int rumble;
+    WiiSpeaker speaker;
+    int speaker_on;
     int stop;
 } shared = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER,
             .settings = {.swing = WII_SWING_NORMAL, .bar = WII_BAR_BELOW}};
@@ -44,6 +49,72 @@ static int stopping(void) {
     stop = shared.stop;
     pthread_mutex_unlock(&shared.lock);
     return stop;
+}
+
+/* ---- KF4_WII_SPEAKER_DUMP ----------------------------------------------------------------------- */
+typedef struct {
+    FILE *file;
+    uint64_t from_ns;
+    uint32_t samples;
+    WiiAdpcm adpcm;
+} SpeakerDump;
+
+static void dump_header(SpeakerDump *d) {
+    const uint32_t bytes = d->samples * 2;
+    const struct {
+        char riff[4];
+        uint32_t size;
+        char wave[8];
+        uint32_t format_size;
+        uint16_t format, channels;
+        uint32_t rate, bytes_a_second;
+        uint16_t frame_bytes, bits;
+        char data[4];
+        uint32_t data_size;
+    } header = {{'R', 'I', 'F', 'F'}, 36 + bytes, {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, 16, 1, 1, WII_SPEAKER_HZ,
+                WII_SPEAKER_HZ * 2, 2, 16, {'d', 'a', 't', 'a'}, bytes};
+
+    fwrite(&header, sizeof(header), 1, d->file);
+}
+
+static int dump_open(SpeakerDump *d) {
+    const char *path = getenv("KF4_WII_SPEAKER_DUMP");
+
+    *d = (SpeakerDump){.file = path != NULL ? fopen(path, "wb") : NULL, .from_ns = SDL_GetTicksNS()};
+    if (d->file == NULL) {
+        if (path != NULL) {
+            fprintf(stderr, "[port] KF4_WII_SPEAKER_DUMP: cannot write %s\n", path);
+        }
+        return 0;
+    }
+    dump_header(d);
+    return 1;
+}
+
+/* What a command does to the speaker; silence for the time since the last */
+static void dump_command(SpeakerDump *d, const WiiCommand *command, uint64_t now_ns) {
+    const uint64_t now = (now_ns - d->from_ns) * WII_SPEAKER_HZ / 1000000000;
+    const int16_t silence = 0;
+    int16_t samples[WII_SPEAKER_BYTES * 2];
+
+    if (command->bytes[0] == 0x16) {
+        d->adpcm = WII_ADPCM_START;
+    }
+    if (command->bytes[0] != 0x18) {
+        return;
+    }
+    for (; d->samples < now; d->samples++) {
+        fwrite(&silence, sizeof(silence), 1, d->file);
+    }
+    wii_adpcm_decode(&d->adpcm, command->bytes + 2, samples, WII_SPEAKER_BYTES);
+    fwrite(samples, sizeof(samples), 1, d->file);
+    d->samples += WII_SPEAKER_BYTES * 2;
+}
+
+static void dump_close(SpeakerDump *d) {
+    fseek(d->file, 0, SEEK_SET);
+    dump_header(d);
+    fclose(d->file);
 }
 
 /* ---- The Wii Remote reader ---------------------------------------------------------------------- */
@@ -60,6 +131,7 @@ typedef struct {
     int disagrees; /* reports in turn that say a Nunchuk came or went */
     FILE *record;
     uint64_t record_from_ns;
+    SpeakerDump *dump; /* NULL: none wanted */
 } Remote;
 
 static int sent(Remote *r, WiiCommand command) {
@@ -196,6 +268,55 @@ static int start_camera(Remote *r) {
     return ok && write_byte(r, 0xB00030, 0x08);
 }
 
+/* The speaker, muted and ready; 0: it would not, and the remote goes on without */
+static int start_speaker(Remote *r) {
+    uint8_t settings[WII_SPEAKER_SETTINGS_SIZE];
+
+    wii_speaker_settings(WII_SPEAKER_HZ, settings);
+    return sent(r, wii_command_speaker(1, r->motor)) && sent(r, wii_command_speaker_mute(1, r->motor)) &&
+           write_byte(r, 0xA20009, 0x01) && write_register(r, WII_SPEAKER_SETTINGS, settings, sizeof(settings)) &&
+           write_byte(r, 0xA20008, 0x01);
+}
+
+static void share_speaker(int on) {
+    pthread_mutex_lock(&shared.lock);
+    shared.speaker = (WiiSpeaker){0};
+    shared.speaker_on = on;
+    pthread_mutex_unlock(&shared.lock);
+}
+
+/* Sends the speaker what is due (a remote played from a recording has none: its dump only); 0: the remote went away */
+static int follow_speaker(Remote *r) {
+    for (;;) {
+        const uint64_t now_ns = SDL_GetTicksNS();
+        WiiCommand command;
+        int due;
+
+        pthread_mutex_lock(&shared.lock);
+        due = shared.speaker_on && wii_speaker_next(&shared.speaker, now_ns, r->motor, &command);
+        pthread_mutex_unlock(&shared.lock);
+        if (!due) {
+            return 1;
+        }
+        if (r->dump != NULL) {
+            dump_command(r->dump, &command, now_ns);
+        }
+        if (r->device != NULL && !sent(r, command)) {
+            return 0;
+        }
+    }
+}
+
+/* How long to wait for a report, READ_MS when the speaker wants nothing */
+static int speaker_wait_ms(void) {
+    int ms;
+
+    pthread_mutex_lock(&shared.lock);
+    ms = wii_speaker_wait_ms(&shared.speaker, SDL_GetTicksNS(), READ_MS);
+    pthread_mutex_unlock(&shared.lock);
+    return ms;
+}
+
 /* Everything asked of a remote that has answered; 0: it went away, or would not */
 static int set_up(Remote *r) {
     uint8_t memory[10], drop[WII_REPORT_SIZE];
@@ -210,6 +331,10 @@ static int set_up(Remote *r) {
     start_attached(r);
     if (!start_camera(r)) {
         return 0;
+    }
+    share_speaker(start_speaker(r));
+    if (!wii_link_speaker_on()) {
+        fprintf(stderr, "[port] Wii Remote: its speaker could not be set up\n");
     }
     while (receive(r, drop, 0) > 0) { /* (what came meanwhile, a change of what is attached among it) */
     }
@@ -371,24 +496,24 @@ static int attached_changed(const Remote *r, const uint8_t *report, size_t size)
 /* Reads the remote until it goes away */
 static void serve(Remote *r) {
     uint8_t report[WII_REPORT_SIZE];
-    float silent_s = 0;
+    uint64_t heard_ns = SDL_GetTicksNS();
     int asked = 0;
 
-    while (!stopping() && follow_rumble(r)) {
-        const int size = receive(r, report, 20);
+    while (!stopping() && follow_rumble(r) && follow_speaker(r)) {
+        const int size = receive(r, report, speaker_wait_ms());
+        const float silent_s = (float)(SDL_GetTicksNS() - heard_ns) / 1e9f;
 
-        if (size < 0 || silent_s > SILENT_GONE_S) {
+        if (size < 0 || (size == 0 && silent_s > SILENT_GONE_S)) {
             return;
         }
         if (size == 0) {
-            silent_s += 0.02f;
             if (silent_s > SILENT_ASK_S && !asked) {
                 asked = 1;
                 sent(r, wii_command_ask_status(r->motor));
             }
             continue;
         }
-        silent_s = 0;
+        heard_ns = SDL_GetTicksNS();
         asked = 0;
         record_report(r, report, (size_t)size);
         if (report[0] == WII_DATA_REPORT) {
@@ -402,6 +527,7 @@ static void serve(Remote *r) {
             if (!set_up(r)) {
                 return;
             }
+            heard_ns = SDL_GetTicksNS();
             fprintf(stderr, "[port] Wii Remote: with %s\n", attached_name(r->attached));
             record_attached(r);
         }
@@ -409,8 +535,8 @@ static void serve(Remote *r) {
 }
 
 /* A remote looked for on one of the adapter's slots, and read while it is there */
-static void try_slot(const char *path, FILE *record) {
-    Remote r = {.record = record, .record_from_ns = SDL_GetTicksNS()};
+static void try_slot(const char *path, FILE *record, SpeakerDump *dump) {
+    Remote r = {.record = record, .dump = dump, .record_from_ns = SDL_GetTicksNS()};
     uint8_t report[WII_REPORT_SIZE];
 
     r.device = SDL_hid_open_path(path);
@@ -437,6 +563,8 @@ static void try_slot(const char *path, FILE *record) {
         fprintf(stderr, "[port] Wii Remote: gone\n");
         sent(&r, wii_command_motor(0));
     }
+    share_speaker(0);
+    sent(&r, wii_command_speaker(0, 0));
     SDL_hid_close(r.device);
 }
 
@@ -450,8 +578,8 @@ static size_t bytes_of(const char *hex, uint8_t out[WII_REPORT_SIZE]) {
     return n;
 }
 
-static void replay(const char *path) {
-    Remote r = {.calibration = wii_calibration_usual(), .nunchuk_age_s = PART_KEPT_S, .turning_age_s = PART_KEPT_S};
+static void replay(const char *path, SpeakerDump *dump) {
+    Remote r = {.dump = dump, .calibration = wii_calibration_usual(), .nunchuk_age_s = PART_KEPT_S, .turning_age_s = PART_KEPT_S};
     FILE *file = fopen(path, "r");
     const uint64_t from = SDL_GetTicksNS();
     double last = 0;
@@ -461,6 +589,7 @@ static void replay(const char *path) {
         fprintf(stderr, "[port] KF4_WII_REPLAY: cannot open %s\n", path);
         return;
     }
+    share_speaker(dump != NULL);
     while (fgets(line, sizeof(line), file) != NULL && !stopping()) {
         uint8_t report[WII_REPORT_SIZE];
         double at;
@@ -470,16 +599,20 @@ static void replay(const char *path) {
             r.attached = attached >= 0 && attached <= WII_ATTACHED_MOTION_PLUS_NUNCHUK ? (WiiAttached)attached
                                                                                       : WII_ATTACHED_NOTHING;
         } else if (sscanf(line, "%lf %63s", &at, hex) == 2) {
-            const double now = (double)(SDL_GetTicksNS() - from) / 1e9;
+            const uint64_t at_ns = from + (uint64_t)((at > 0 ? at : 0) * 1e9);
 
-            if (at > now) {
-                SDL_DelayNS((uint64_t)((at - now) * 1e9));
+            for (uint64_t now_ns; (now_ns = SDL_GetTicksNS()) < at_ns && !stopping();) {
+                const uint64_t speaker_ns = (uint64_t)speaker_wait_ms() * 1000000 + 100000;
+
+                SDL_DelayNS(speaker_ns < at_ns - now_ns ? speaker_ns : at_ns - now_ns);
+                follow_speaker(&r);
             }
             take(&r, report, bytes_of(hex, report), at > last ? (float)(at - last) : 0.002f);
             last = at;
         }
     }
     fclose(file);
+    share_speaker(0);
     share_gone();
 }
 
@@ -487,13 +620,17 @@ static void *wii_remote_reader(void *unused) {
     const char *replayed = getenv("KF4_WII_REPLAY"), *recorded = getenv("KF4_WII_RECORD");
     FILE *record = recorded != NULL && replayed == NULL ? fopen(recorded, "w") : NULL;
     char slots[ADAPTER_SLOTS][PATH_SIZE];
+    SpeakerDump dump_file, *dump = dump_open(&dump_file) ? &dump_file : NULL;
 
     (void)unused;
     if (recorded != NULL && replayed == NULL && record == NULL) {
         fprintf(stderr, "[port] KF4_WII_RECORD: cannot write %s\n", recorded);
     }
     if (replayed != NULL) {
-        replay(replayed);
+        replay(replayed, dump);
+        if (dump != NULL) {
+            dump_close(dump);
+        }
         return NULL;
     }
     while (!stopping()) {
@@ -504,7 +641,7 @@ static void *wii_remote_reader(void *unused) {
         memcpy(slots, shared.slots, sizeof(slots));
         pthread_mutex_unlock(&shared.lock);
         for (int i = 0; i < ADAPTER_SLOTS && slots[i][0] != '\0' && !stopping(); i++) {
-            try_slot(slots[i], record);
+            try_slot(slots[i], record, dump);
         }
         for (int waited = 0; waited < LOOK_AGAIN_MS && !stopping(); waited += SETTLE_MS) {
             SDL_Delay(SETTLE_MS);
@@ -512,6 +649,9 @@ static void *wii_remote_reader(void *unused) {
     }
     if (record != NULL) {
         fclose(record);
+    }
+    if (dump != NULL) {
+        dump_close(dump);
     }
     return NULL;
 }
@@ -613,5 +753,22 @@ int wii_link_pointer(WiiPlace *place) {
     *place = shared.state.pointer.place;
     pthread_mutex_unlock(&shared.lock);
     return shown;
+}
+
+int wii_link_speaker_on(void) {
+    int on;
+
+    pthread_mutex_lock(&shared.lock);
+    on = shared.speaker_on;
+    pthread_mutex_unlock(&shared.lock);
+    return on;
+}
+
+void wii_link_speak(const int16_t *samples, size_t count) {
+    pthread_mutex_lock(&shared.lock);
+    if (shared.speaker_on) {
+        wii_speaker_put(&shared.speaker, samples, count, SDL_GetTicksNS());
+    }
+    pthread_mutex_unlock(&shared.lock);
 }
 #endif

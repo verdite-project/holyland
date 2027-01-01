@@ -1331,6 +1331,13 @@ void set_wii_bar(int above) {
     port_wii_set_bar_above(above);
     changed();
 }
+int get_wii_speaker_volume() {
+    return port_wii_speaker_volume();
+}
+void set_wii_speaker_volume(int percent) {
+    port_wii_set_speaker_volume(percent);
+    changed();
+}
 
 const SettingRow controls_rows[] = {
     {"Controller Layout",
@@ -1366,6 +1373,10 @@ const SettingRow controls_rows[] = {
      RowKind::number, {}, {WII_CALM_MIN, WII_CALM_MAX, 5}, get_wii_calm_zone, set_wii_calm_zone, nullptr,
      describe_trigger_press, port_wii_remote_shown},
     {"Sensor Bar", "Where the sensor bar is.", RowKind::choice, wii_bars, {}, get_wii_bar, set_wii_bar, nullptr, nullptr,
+     port_wii_remote_shown},
+    {"Speaker Volume",
+     "The Wii Remote's speaker plays your weapon and the equipped spell, along with the main speakers. 0 turns it off.",
+     RowKind::number, {}, {0, 100, 10}, get_wii_speaker_volume, set_wii_speaker_volume, nullptr, describe_trigger_press,
      port_wii_remote_shown},
     {"Mouse", "", RowKind::heading},
     {"Mouse Sensitivity", "", RowKind::number, {}, {25, 400, 5}, get_sensitivity, set_sensitivity, nullptr,

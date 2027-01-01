@@ -233,10 +233,12 @@ add_library(kf4_port STATIC
     port/sdk/controller_presets.c
     port/sdk/gamecube_pad.c
     port/platform/player_action.c
+    port/sdk/wii_adpcm.c
     port/sdk/wii_link.c
     port/sdk/wii_pointer.c
     port/sdk/wii_protocol.c
     port/sdk/wii_remote.c
+    port/sdk/wii_speaker.c
     port/sdk/wii_swing.c
     port/sdk/menu_buttons.c
     port/sdk/twin_stick.c
@@ -275,6 +277,7 @@ add_library(kf4_port STATIC
     port/audio/output.c
     port/audio/fsiopsnd.c
     port/audio/modmidi.c
+    port/audio/hand_voices.c
     port/audio/modhsyn.c
     port/audio/sdrdrv.c)
 target_include_directories(kf4_port PUBLIC port/include modding/include)
@@ -822,6 +825,8 @@ target_sources(game_data PRIVATE game/hands.c game/hands_cross.c game/hands_put.
 # the Recollection page scrolling a long text (game/recollection_scroll.c; ui.patch)
 target_sources(game_data PRIVATE game/recollection_scroll.c)
 target_sources(game_data PRIVATE game/menu_sounds.c)
+# which sounds a Wii Remote's speaker plays too (sound.patch)
+target_sources(game_data PRIVATE game/hand_sounds.c)
 # Smith Job Timers: the smith's Receive list with the time left (game/smith_jobs.c; ui.patch)
 target_sources(game_data PRIVATE game/smith_jobs.c)
 # the font layout of the disc's release (game/release_text.h; ui.patch)
@@ -1518,10 +1523,10 @@ if(TARGET SDL3::SDL3)
     endif()
 endif()
 
-# The Wii Remote's reports and commands (port/sdk/wii_protocol.c), its pointer and its swing (wii_pointer.c, wii_swing.c)
-foreach(KF4_WII_TEST wii_protocol wii_pointer)
+# The Wii Remote's reports and commands (port/sdk/wii_protocol.c), its pointer, its swing and its speaker
+foreach(KF4_WII_TEST wii_protocol wii_pointer wii_speaker)
     add_executable(${KF4_WII_TEST}_test tests/${KF4_WII_TEST}_test.c port/sdk/wii_protocol.c port/sdk/wii_pointer.c
-                   port/sdk/wii_swing.c)
+                   port/sdk/wii_swing.c port/sdk/wii_speaker.c port/sdk/wii_adpcm.c)
     target_include_directories(${KF4_WII_TEST}_test PRIVATE port/include)
     if(NOT WIN32)
         target_link_libraries(${KF4_WII_TEST}_test PRIVATE m)
@@ -1532,9 +1537,28 @@ foreach(KF4_WII_TEST wii_protocol wii_pointer)
     endif()
 endforeach()
 
+# ... the weapon hand's sounds its speaker has (port/audio/hand_voices.c), against the SPU2's own
+add_executable(hand_voices_test tests/hand_voices_test.c port/audio/hand_voices.c $<TARGET_OBJECTS:ico_audio>)
+target_include_directories(hand_voices_test PRIVATE port/audio third_party/ico-audio)
+if(NOT WIN32)
+    target_link_libraries(hand_voices_test PRIVATE m)
+    target_compile_options(hand_voices_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME hand_voices COMMAND hand_voices_test)
+endif()
+
+# ... which sounds those are (game/hand_sounds.c)
+add_executable(hand_sounds_test tests/hand_sounds_test.c game/hand_sounds.c)
+target_include_directories(hand_sounds_test PRIVATE port/include tests/hand_sounds)
+if(KF4_TESTS)
+    add_test(NAME hand_sounds COMMAND hand_sounds_test)
+endif()
+
 # ... and the gamepad it is handed on as (port/sdk/wii_remote.c)
 if(TARGET SDL3::SDL3)
-    add_executable(wii_remote_test tests/wii_remote_test.c port/sdk/wii_remote.c port/sdk/wii_pointer.c)
+    add_executable(wii_remote_test tests/wii_remote_test.c port/sdk/wii_remote.c port/sdk/wii_pointer.c
+                   port/sdk/wii_speaker.c port/sdk/wii_adpcm.c port/sdk/wii_protocol.c)
     target_include_directories(wii_remote_test PRIVATE port/include)
     target_compile_definitions(wii_remote_test PRIVATE KF4_HAVE_SDL)
     target_link_libraries(wii_remote_test PRIVATE SDL3::SDL3)

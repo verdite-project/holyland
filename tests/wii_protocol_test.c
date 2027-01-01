@@ -153,6 +153,20 @@ static void commands(void) {
     c = wii_command_lights(1, 0);
     check("the first light", c.size == 2 && c.bytes[0] == 0x11 && c.bytes[1] == 0x10);
     c = wii_command_send_data(0);
+    {
+        uint8_t settings[WII_SPEAKER_SETTINGS_SIZE];
+        WiiCommand s = wii_command_sound((const uint8_t[]){1, 2, 3}, 3, 1);
+
+        check("sound: how much of it above the motor", s.size == 22 && memcmp(s.bytes, (const uint8_t[]){0x18, 0x19, 1, 2, 3, 0}, 6) == 0);
+        s = wii_command_speaker(1, 0);
+        check("the speaker on", s.size == 2 && s.bytes[0] == 0x14 && s.bytes[1] == 4);
+        s = wii_command_speaker_mute(0, 1);
+        check("not muted, the motor kept on", s.size == 2 && s.bytes[0] == 0x19 && s.bytes[1] == 1);
+        s = wii_command_speaker_restart(0);
+        check("its decoder restarted", memcmp(s.bytes, (const uint8_t[]){0x16, 4, 0xA2, 0, 7, 1, 0x0E}, 7) == 0);
+        wii_speaker_settings(6000, settings);
+        check("6000 Hz is 2000, low byte first", settings[2] == 0xD0 && settings[3] == 0x07);
+    }
     check("all the data, always", c.size == 3 && memcmp(c.bytes, (const uint8_t[]){0x12, 4, 0x37}, 3) == 0);
 }
 

@@ -103,6 +103,17 @@ typedef enum { WII_MEMORY, WII_REGISTERS } WiiSpace;
 WiiCommand wii_command_read(WiiSpace space, uint32_t address, uint16_t count, int motor);
 WiiCommand wii_command_write(uint32_t address, const uint8_t *data, size_t count, int motor); /* registers; 16 at most */
 
+/* The speaker: fed, or not; muted, or not; its decoder's settings, for registers from WII_SPEAKER_SETTINGS on; and up to
+   WII_SPEAKER_BYTES of sound */
+#define WII_SPEAKER_BYTES 20
+#define WII_SPEAKER_SETTINGS 0xA20001u
+#define WII_SPEAKER_SETTINGS_SIZE 7
+WiiCommand wii_command_speaker(int on, int motor);
+WiiCommand wii_command_speaker_mute(int muted, int motor);
+WiiCommand wii_command_speaker_restart(int motor); /* its decoder starts afresh, at WII_ADPCM_START */
+WiiCommand wii_command_sound(const uint8_t *adpcm, size_t count, int motor);
+void wii_speaker_settings(int hz, uint8_t out[WII_SPEAKER_SETTINGS_SIZE]);
+
 /* ---- What comes back --------------------------------------------------------------------------- */
 #define WII_STATUS_REPORT 0x20
 #define WII_MEMORY_REPORT 0x21

@@ -8,6 +8,7 @@
 static WiiSwingSensitivity swing = WII_SWING_NORMAL;
 static int calm_percent = WII_CALM_DEFAULT;
 static WiiBarPlace bar = WII_BAR_BELOW;
+static _Atomic int speaker_percent = WII_SPEAKER_VOLUME_DEFAULT;
 
 int port_wii_swing(void) {
     return swing;
@@ -34,6 +35,14 @@ void port_wii_set_bar_above(int above) {
     bar = above ? WII_BAR_ABOVE : WII_BAR_BELOW;
 }
 
+int port_wii_speaker_volume(void) {
+    return atomic_load(&speaker_percent);
+}
+
+void port_wii_set_speaker_volume(int percent) {
+    atomic_store(&speaker_percent, percent < 0 ? 0 : percent > 100 ? 100 : percent);
+}
+
 #ifdef KF4_HAVE_SDL
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -46,6 +55,7 @@ void port_wii_set_bar_above(int above) {
 #include "port/player_ui.h"
 #include "port/present_vk.h"
 #include "port/wii_link.h"
+#include "port/wii_speaker.h"
 
 static struct {
     SDL_JoystickID id; /* 0: no remote */
@@ -262,11 +272,35 @@ int port_wii_remote_reticle(float *x, float *y) {
     return 1;
 }
 
+int port_wii_speaker_listens(void) {
+    return port_wii_speaker_volume() > 0 && wii_link_speaker_on();
+}
+
+void port_wii_speaker_play(const int16_t *samples, int count) {
+    const int percent = port_wii_speaker_volume();
+
+    for (int i = 0; i < count;) {
+        int16_t scaled[64];
+        int n = 0;
+
+        for (; n < (int)SDL_arraysize(scaled) && i < count; n++, i++) {
+            scaled[n] = (int16_t)(wii_speaker_louder(samples[i]) * percent / 100);
+        }
+        wii_link_speak(scaled, (size_t)n);
+    }
+}
+
 void port_wii_remote_turn(float *x, float *y) {
     *x = atomic_load(&turn_x);
     *y = atomic_load(&turn_y);
 }
 #else
+int port_wii_speaker_listens(void) {
+    return 0;
+}
+void port_wii_speaker_play(const int16_t *samples, int count) {
+    (void)samples, (void)count;
+}
 void port_wii_remote_start(void) {
 }
 void port_wii_remote_poll(void) {

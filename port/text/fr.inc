@@ -233,6 +233,8 @@
 {"How far from the middle of the screen the reticle moves before the view turns.", "La distance du viseur au milieu de l'écran avant que la vue tourne."},
 {"Sensor Bar", "Sensor Bar"},
 {"Where the sensor bar is.", "L'emplacement de la Sensor Bar."},
+{"Speaker Volume", "Volume du haut-parleur"},
+{"The Wii Remote's speaker plays your weapon and the equipped spell, along with the main speakers. 0 turns it off.", "Le haut-parleur de la télécommande Wii joue votre arme et le sort équipé, en plus des haut-parleurs principaux. 0 le coupe."},
 {"Mouse", "Souris"},
 {"Mouse Sensitivity", "Sensibilité de la souris"},
 {"Invert Y Axis", "Inverser l'axe Y"},

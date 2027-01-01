@@ -233,6 +233,8 @@
 {"How far from the middle of the screen the reticle moves before the view turns.", "照準が画面の中央からどれだけ離れると視点が動くかです。"},
 {"Sensor Bar", "センサーバー"},
 {"Where the sensor bar is.", "センサーバーの位置です。"},
+{"Speaker Volume", "スピーカーの音量"},
+{"The Wii Remote's speaker plays your weapon and the equipped spell, along with the main speakers. 0 turns it off.", "Wiiリモコンのスピーカーから、武器と装備中の魔法の音も鳴ります。0でオフになります。"},
 {"Mouse", "マウス"},
 {"Mouse Sensitivity", "マウス感度"},
 {"Invert Y Axis", "Y軸反転"},

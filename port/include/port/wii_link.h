@@ -2,13 +2,16 @@
    (its camera, MotionPlus, a Nunchuk), read and made to rumble on a thread of its own, the "Wii Remote reader", as setting
    it up takes a second of waits (port/sdk/wii_link.c). One remote: the first that answers.
 
-   Everything here is the main thread's, but wii_link_pointer. Remotes paired with the computer itself over Bluetooth are
+   Everything here is the main thread's, but what says any thread. Remotes paired with the computer itself over Bluetooth are
    not looked for: there the system's own driver has them.
 
    For developers: KF4_WII_RECORD=FILE writes the reports as they come, KF4_WII_REPLAY=FILE plays such a file instead of
-   a remote, in its own time. */
+   a remote, in its own time; with either, KF4_WII_SPEAKER_DUMP=FILE writes what the speaker is sent, as it would sound, as
+   a WAV file in real time. */
 #ifndef PORT_WII_LINK_H
 #define PORT_WII_LINK_H
+
+#include <stddef.h>
 
 #include "port/wii_pointer.h"
 #include "port/wii_swing.h"
@@ -43,6 +46,9 @@ void wii_link_set(WiiLinkSettings settings);
 void wii_link_rumble(int on);
 /* (any thread) Where it points, by the newest report: 0 nowhere */
 int wii_link_pointer(WiiPlace *place);
+/* (any thread) Whether its speaker is set up, and samples for it, at WII_SPEAKER_HZ; dropped while it is not */
+int wii_link_speaker_on(void);
+void wii_link_speak(const int16_t *samples, size_t count);
 
 #ifdef __cplusplus
 }
