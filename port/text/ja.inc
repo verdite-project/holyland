@@ -306,6 +306,8 @@
 {"Heavy hits jolt the camera down. Flash, rumble and knockback still apply when off.", "強い攻撃でカメラが下に揺れます。OFFでも、フラッシュ、振動、ノックバックは残ります。"},
 {"Auto-Loot Gold", "GOLD自動回収"},
 {"Picks up gold from defeated enemies automatically.", "倒した敵のGOLDを自動で拾います。"},
+{"Easier Interaction", "かんたん操作判定"},
+{"Pick up items and use keys without aiming right at the spot.", "正確に狙わなくても、アイテムを拾ったり鍵を使ったりできます。"},
 {"Detailed Notices", "詳細な通知"},
 {"Notices say what changed: the magic learned, the level reached, the weapon and magic levels, the new Physical and Magic Power.", "変わった内容を通知します。覚えた魔法、上がったレベル、武器と魔法のレベル、新しい体力と魔力です。"},
 {"Instant Smith", "即時鍛冶"},

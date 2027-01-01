@@ -196,6 +196,10 @@ typedef struct {
        (port_auto_loot_gold()); settings.json's mods.auto_loot_gold, off by default */
     int auto_loot_gold;
     int auto_loot_gold_forced; /* --auto-loot-gold: on for this run whatever settings.json says */
+    /* items are picked up and used on things without aiming right at them (port_easy_reach()); settings.json's
+       mods.easy_reach, off by default */
+    int easy_reach;
+    int easy_reach_forced; /* --easy-reach: on for this run whatever settings.json says */
     /* the shops' and the smith's lists show " (E)" after what is equipped (port_equipped_mark()); settings.json's
        mods.equipped_mark, off by default (no command-line switch) */
     int equipped_mark;

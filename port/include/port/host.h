@@ -195,6 +195,9 @@ int port_door_speed(void);
    with the pickup's own notice, rather than a pile to press the action button for (settings.json's
    mods.auto_loot_gold, the player menu's Gameplay tab; off by default). */
 int port_auto_loot_gold(void);
+/* port_easy_reach(): 1 while items are picked up, and used on what takes them, without aiming right at it
+   (game/easy_reach.h; settings.json's mods.easy_reach, the player menu's Gameplay tab; off by default). */
+int port_easy_reach(void);
 /* port_equipped_mark(): 1 while the lists of what the player owns in the shops (selling) and at the smith (repair,
    upgrade, receive) show " (E)" after what he has equipped (settings.json's mods.equipped_mark, the player menu's
    Gameplay tab; off by default). Read by the patched ui/trade.c. */

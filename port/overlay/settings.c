@@ -29,7 +29,7 @@
                     "wii_swing": "normal", "wii_calm_zone": 25, "wii_sensor_bar": "below", "wii_speaker_volume": 70,
                     "menu_mouse": ["cross", "circle", "cross"],
                     "bindings": {"square": ["key:Space", "mouse:left", "pad:x"]}},
-       "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
+       "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false, "easy_reach": false,
                     "equipped_mark": false, "item_categories": false, "narrow_map_arrow": false, "detailed_notices": false, "instant_smith": false,
                     "smith_jobs": false, "slash_defence": false,
                     "attack_tracking": 0, "sidestep_room": 100, "hud_fade": "off",
@@ -183,6 +183,11 @@ int port_door_speed(void) {
 /* (the game's gold drop: game/item/gold.c, via port/host.h) */
 int port_auto_loot_gold(void) {
     return port_options.auto_loot_gold != 0;
+}
+
+/* (what the player reaches: game/easy_reach.c, via port/host.h) */
+int port_easy_reach(void) {
+    return port_options.easy_reach != 0;
 }
 
 /* (the shops' and the smith's lists: src/game/ui/trade.c, via port/host.h) */
@@ -762,6 +767,7 @@ void port_settings_load(void) {
         s->game_speed, PORT_GAME_SPEED_LOW, PORT_GAME_SPEED_HIGH);
     s->no_hit_jolt = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "no_hit_jolt", s->no_hit_jolt);
     s->auto_loot_gold = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "auto_loot_gold", s->auto_loot_gold);
+    s->easy_reach = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "easy_reach", s->easy_reach);
     s->equipped_mark = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "equipped_mark", s->equipped_mark);
     s->item_categories = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "item_categories",
         s->item_categories);
@@ -858,6 +864,9 @@ void port_settings_load(void) {
     }
     if (!port_options.auto_loot_gold_forced) {
         port_options.auto_loot_gold = s->auto_loot_gold;
+    }
+    if (!port_options.easy_reach_forced) {
+        port_options.easy_reach = s->easy_reach;
     }
     port_options.equipped_mark = s->equipped_mark; /* (no command-line switch) */
     port_options.item_categories = s->item_categories; /* (no command-line switch) */
@@ -1153,6 +1162,7 @@ void port_settings_save(void) {
     put(section("mods"), "no_hit_jolt", cJSON_CreateBool(s->no_hit_jolt));
     put(section("mods"), "door_speed", cJSON_CreateNumber(s->door_speed));
     put(section("mods"), "auto_loot_gold", cJSON_CreateBool(s->auto_loot_gold));
+    put(section("mods"), "easy_reach", cJSON_CreateBool(s->easy_reach));
     put(section("mods"), "equipped_mark", cJSON_CreateBool(s->equipped_mark));
     put(section("mods"), "item_categories", cJSON_CreateBool(s->item_categories));
     put(section("mods"), "narrow_map_arrow", cJSON_CreateBool(s->narrow_map_arrow));
