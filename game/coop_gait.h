@@ -65,6 +65,8 @@ typedef struct {
 /* One frame on, in which the figure went by travel. A way no one walks (a map change) puts the feet down afresh. */
 void CoopGait_Step(CoopGait *gait, const CoopFootHome homes[COOP_FEET], const float travel[3], float facing, float seconds);
 CoopStride CoopGait_Stride(const CoopGait *gait);
+/* The ankle of a foot rolled about its ball, heel up, or about its heel, toes up (pitch below 0) */
+void CoopGait_RollFoot(float height, float pitch, float yaw, float ankle[3]);
 void CoopGait_Pose(const CoopGait *gait, const CoopFootHome homes[COOP_FEET], CoopGaitPose *pose);
 
 #endif

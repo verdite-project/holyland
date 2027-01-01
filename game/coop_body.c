@@ -115,6 +115,27 @@ static int read_stance(CoopSkeleton *skeleton, const CoopWorn *worn) {
     return ok;
 }
 
+/* How its arms go with the weapon, from the player's own motions of it. Without, they have one blow made up for all */
+static void read_swing(CoopSwing *swing, int weapon) {
+    static const CoopGrip grips[] = {COOP_GRIP_ONE_HAND, COOP_GRIP_TWO_HANDS, COOP_GRIP_BOW}; /* by action_handler_index */
+    const PlayerItemDef *def = &weapon_defs[weapon];
+    const CoopSwingHit hit = {def->draw_ready_frame, def->draw_last_frame};
+    char name[32];
+    uint8_t *data;
+    size_t size;
+
+    memset(swing, 0, sizeof(*swing));
+    if (def->action_handler_index >= sizeof(grips) / sizeof(grips[0])) {
+        return;
+    }
+    snprintf(name, sizeof(name), "item_arm/i%04d.arm", (int)item_name_defs[ITEM_WEAPON_FIRST + weapon].file_number);
+    data = read_member(name, &size);
+    if (data != NULL && !CoopSwing_Read(data, size, grips[def->action_handler_index], hit, swing)) {
+        port_event("co-op: no motion to attack with in %s", name);
+    }
+    free(data);
+}
+
 /* the model file and its textures of these things worn, at out; where the textures start, 0: not made */
 static size_t make_model(const CoopWorn *worn, char *out) {
     /* (an empty hand has a file too, an empty mesh: left out, or the shield's would hide the second weapon) */
@@ -158,6 +179,7 @@ static void make_figure(Body *body, int index, const CoopWorn *worn) {
     if (!read_stance(&body->skeleton, worn) || (textures_at = make_model(worn, models[index])) == 0) {
         return;
     }
+    read_swing(&body->skeleton.swing, worn->weapon);
     memset(&body->model, 0, sizeof(body->model));
     memset(&body->entity, 0, sizeof(body->entity));
     memset(parts[index], 0, sizeof(parts[index]));
@@ -186,7 +208,7 @@ static int pose_valid(const CoopBodyPose *pose) {
             return 0;
         }
     }
-    return pose->act < COOP_ACT_COUNT && fabsf(pose->heading) < 7.0f && CoopWorn_Valid(&pose->worn);
+    return pose->act < COOP_ACT_COUNT && fabsf(pose->heading) < 7.0f && fabsf(pose->look) < 7.0f && fabsf(pose->act_frame) < 1000.0f && CoopWorn_Valid(&pose->worn);
 }
 
 int CoopBody_Show(int index, const CoopBodyPose *pose) {
@@ -215,6 +237,8 @@ int CoopBody_Show(int index, const CoopBodyPose *pose) {
     } else if (body->act != pose->act || body->act_count != pose->act_count) {
         CoopMove_Begin(&body->move, pose->act);
     }
+    CoopMove_Told(&body->move, pose->act_frame);
+    CoopMove_Look(&body->move, pose->look);
     body->act = pose->act;
     body->act_count = pose->act_count;
     if (pose->flash) {

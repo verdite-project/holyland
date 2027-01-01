@@ -2,6 +2,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "coop_arm.h"
+#include "coop_bones.h"
 #include "coop_leg.h"
 #include "coop_pose.h"
 
@@ -11,12 +13,14 @@
 #define PI 3.14159265f
 #define ANGLE_MOST 100.0f  /* a stance's angles and places are far below these; more is a broken file */
 #define PLACE_MOST 10000.0f
+#define LOOK_MOST 1.1f /* radians, as the game lets its player */
+#define LOOK_CHEST 0.35f /* of it, what the chest leans back or over after the weapon, and the neck */
+#define LOOK_NECK 0.35f
 #define EASE_SECONDS 0.07f
+#define MOTION_RATE 30.0f    /* a weapon's motion's frames a second */
+#define RECOIL_FRAMES 15.0f
 #define CHEST_BACK 0.45f     /* of the hips' turn towards where it goes, what the chest takes back towards where it looks */
 
-/* the bones by what they are: legs hang from the hips, the rest from the spine (the figure faces -z; `right` is the side that holds the weapon) */
-enum { HIPS = 0, RIGHT_THIGH = 1, RIGHT_SHIN, RIGHT_FOOT, LEFT_THIGH, LEFT_SHIN, LEFT_FOOT, WAIST, CHEST, NECK, HEAD,
-       RIGHT_SHOULDER, RIGHT_ARM, RIGHT_FOREARM, RIGHT_HAND, RIGHT_HELD, LEFT_SHOULDER, LEFT_ARM, LEFT_FOREARM, LEFT_HAND, LEFT_HELD };
 
 static uint32_t get32(const uint8_t *at) {
     uint32_t v;
@@ -149,19 +153,29 @@ static void fall(CoopMove *to, float t) {
     to->pitch = -PI / 2.0f * down;
 }
 
+static int has_swing(const CoopSkeleton *skeleton) {
+    return skeleton->swing.motions[0].frames != 0;
+}
+
 static float act_seconds(uint8_t act) {
     switch (act) {
     case COOP_ACT_ATTACK: return 0.65f;
+    case COOP_ACT_RECOIL: return RECOIL_FRAMES / MOTION_RATE;
     case COOP_ACT_CAST: return 0.8f;
     case COOP_ACT_HURT: return 0.45f;
+    case COOP_ACT_LOOSE: return 0.5f;
     default: return 0.0f; /* until another begins */
     }
 }
 
-static void act_target(const CoopMove *move, float t, CoopMove *to) {
+static void act_target(const CoopMove *move, const CoopSkeleton *skeleton, float t, CoopMove *to) {
     memset(to, 0, sizeof(*to));
     switch (move->act) {
-    case COOP_ACT_ATTACK: swing(to, t); break;
+    case COOP_ACT_ATTACK:
+        if (!has_swing(skeleton)) {
+            swing(to, t);
+        }
+        break;
     case COOP_ACT_CAST: cast(to, t); break;
     case COOP_ACT_HURT: flinch(to, t); break;
     case COOP_ACT_DOWN: fall(to, t); break;
@@ -172,6 +186,82 @@ static void act_target(const CoopMove *move, float t, CoopMove *to) {
 void CoopMove_Begin(CoopMove *move, uint8_t act) {
     move->act = act < COOP_ACT_COUNT ? act : COOP_ACT_NONE;
     move->act_frame = 0;
+    move->swing_from = move->swing;
+    move->struck_frame = move->swing_frame;
+    move->swing_frame = 0.0f;
+    move->told_frame = COOP_FRAME_NOT_TOLD;
+}
+
+void CoopMove_Told(CoopMove *move, float frame) {
+    move->told_frame = frame;
+}
+
+void CoopMove_Look(CoopMove *move, float up) {
+    move->told_look = fminf(fmaxf(up, -LOOK_MOST), LOOK_MOST);
+}
+
+/* ---- The weapon's motion --------------------------------------------------------------------------- */
+
+/* One step on through it: at its own pace, or a little faster or slower to where its player's is */
+static void swing_on(CoopMove *move, float frames) {
+    float behind = move->told_frame - move->swing_frame, pace = 1.0f;
+
+    if (move->told_frame != COOP_FRAME_NOT_TOLD && fabsf(behind) > 1.0f) {
+        pace = fminf(fmaxf(1.0f + 0.4f * (behind > 0.0f ? behind - 1.0f : behind + 1.0f), 0.0f), 2.5f);
+    }
+    move->swing_frame += frames * pace;
+}
+
+/* where the act takes the arms; how many frames it takes to go over to that */
+static float swing_target(const CoopMove *move, const CoopSwing *swing, CoopSwingPose *to) {
+    static const CoopSwingPose stance;
+    float frame = move->swing_frame;
+
+    *to = stance;
+    switch (move->act) {
+    case COOP_ACT_ATTACK:
+        CoopSwing_Pose(swing, COOP_SWING_STRIKE, frame, to);
+        return 5.0f;
+    case COOP_ACT_AIM:
+        CoopSwing_Pose(swing, COOP_SWING_AIM, frame, to);
+        return 5.0f;
+    case COOP_ACT_LOOSE:
+        CoopSwing_Pose(swing, COOP_SWING_LOOSE, frame, to);
+        return 2.0f;
+    case COOP_ACT_RECOIL: /* thrown back the way it came, then let down */
+        CoopSwing_Pose(swing, COOP_SWING_STRIKE, move->struck_frame - 4.5f * ramp(frame, 0.0f, 4.0f), to);
+        CoopSwing_Blend(&stance, 0.0f, to, 1.0f - ramp(frame, 3.0f, RECOIL_FRAMES), to);
+        return 2.0f;
+    default:
+        return 9.0f;
+    }
+}
+
+static int swing_over(const CoopMove *move, const CoopSwing *swing) {
+    switch (move->act) {
+    case COOP_ACT_ATTACK: return move->swing_frame >= CoopSwing_Length(swing, COOP_SWING_STRIKE);
+    case COOP_ACT_LOOSE: return move->swing_frame >= CoopSwing_Length(swing, COOP_SWING_LOOSE);
+    default: return 0;
+    }
+}
+
+static void swing_step(CoopMove *move, const CoopSwing *swing, float frames) {
+    CoopSwingPose to;
+    float over, goes, comes;
+
+    swing_on(move, frames);
+    if (swing_over(move, swing)) {
+        CoopMove_Begin(move, COOP_ACT_NONE);
+    }
+    over = swing_target(move, swing, &to);
+    comes = ramp(move->swing_frame, 0.0f, over);
+    goes = 1.0f - comes;
+    if (move->swing_from.weight > 0.0f && (move->act == COOP_ACT_ATTACK || move->act == COOP_ACT_AIM)) {
+        /* one blow upon another: by way of the stance, not straight through itself */
+        goes = 1.0f - ramp(move->swing_frame, 0.0f, 7.0f);
+        comes += (ramp(move->swing_frame, 3.0f, 13.0f) - comes) * move->swing_from.weight;
+    }
+    CoopSwing_Blend(&move->swing_from, goes, &to, comes, &move->swing);
 }
 
 static void stance_feet(const CoopSkeleton *skeleton, CoopFootHome homes[COOP_FEET]);
@@ -183,11 +273,15 @@ void CoopMove_Step(CoopMove *move, const CoopSkeleton *skeleton, const float tra
     CoopMove to;
     int i, axis;
 
-    if (most > 0.0f && t >= most) {
+    if (most > 0.0f && t >= most && !((move->act == COOP_ACT_ATTACK || move->act == COOP_ACT_LOOSE) && has_swing(skeleton))) {
         CoopMove_Begin(move, COOP_ACT_NONE);
         t = 0.0f;
     }
-    act_target(move, t, &to);
+    move->look += (move->told_look - move->look) * ease;
+    if (has_swing(skeleton)) {
+        swing_step(move, &skeleton->swing, MOTION_RATE / frames_a_second);
+    }
+    act_target(move, skeleton, t, &to);
     for (i = 0; i < COOP_POSE_BONES; i++) {
         for (axis = 0; axis < 3; axis++) {
             move->turn[i][axis] += (to.turn[i][axis] - move->turn[i][axis]) * ease;
@@ -419,6 +513,54 @@ static void add_arm(const CoopSkeleton *skeleton, const CoopSwayPose *sway, int 
     add(turns[arms[side].hand], sway->hand[side], swing);
 }
 
+/* The trunk under a weapon's motion: what the stance and the walk turn it is taken back as far as the motion has hold of it,
+   and the head stays on what it strikes at */
+static void add_swing(const CoopSkeleton *skeleton, const CoopSwingPose *swing, const CoopGaitPose *gait, float look, float grip, float turns[COOP_POSE_BONES][3]) {
+    static const int trunk[] = {HIPS, WAIST, CHEST, NECK, HEAD};
+    const CoopSwingBody *body = &swing->body;
+    const float tip[3] = {body->pitch * grip, 0.0f, body->roll * grip}, lean_back[3] = {look * body->looks * grip, 0.0f, 0.0f};
+    const float *forearm = skeleton->bones[LEFT_FOREARM].keys[0].turn;
+    float hips_yaw = body->hips_yaw * (1.0f - 0.5f * gait->pace) * grip, chest_yaw = body->chest_yaw * grip;
+    float still_stance = (1.0f - gait->upright) * swing->weight * grip, off_arm;
+    size_t i;
+
+    for (i = 0; i < sizeof(trunk) / sizeof(trunk[0]); i++) {
+        const float *stance = skeleton->bones[trunk[i]].keys[0].turn;
+        turns[trunk[i]][1] -= stance[1] * still_stance;
+        turns[trunk[i]][2] -= stance[2] * still_stance;
+    }
+    add_tipped(turns[HIPS], tip, hips_yaw + gait->hips_turn, 0.35f);
+    add_tipped(turns[CHEST], tip, chest_yaw, 0.65f);
+    add_tipped(turns[CHEST], lean_back, chest_yaw, LOOK_CHEST);
+    add_tipped(turns[NECK], lean_back, 0.5f * chest_yaw, LOOK_NECK);
+    add_tipped(turns[NECK], tip, 0.5f * chest_yaw, -0.7f);
+    turns[HIPS][1] += hips_yaw;
+    turns[CHEST][1] += chest_yaw - hips_yaw;
+    turns[NECK][1] -= 0.45f * chest_yaw;
+    turns[HEAD][1] -= 0.45f * chest_yaw;
+    if (skeleton->swing.grip == COOP_GRIP_ONE_HAND) { /* (a shield is thrown back less) */
+        off_arm = body->off_arm * grip * (1.0f - 0.55f * ramp(-forearm[0], 0.9f, 1.5f));
+        turns[LEFT_SHOULDER][0] += 0.5f * off_arm;
+        turns[LEFT_SHOULDER][2] -= 0.28f * off_arm;
+        turns[LEFT_FOREARM][0] -= 0.4f * off_arm;
+    }
+}
+
+/* Standing, it steps into the blow with the foot that is ahead, and comes up on the toes of the other; walking, the legs
+   have their own to do */
+static void step_in(const CoopSwingPose *swing, const CoopFootHome homes[COOP_FEET], CoopGaitPose *gait) {
+    int ahead = homes[COOP_FOOT_RIGHT].ankle[2] < homes[COOP_FOOT_LEFT].ankle[2] ? COOP_FOOT_RIGHT : COOP_FOOT_LEFT, behind = COOP_FEET - 1 - ahead;
+    float part = 1.0f - gait->pace, pitch = 0.5f * swing->body.heel * part;
+
+    gait->ankle[ahead][1] -= swing->body.step_height * part;
+    gait->ankle[ahead][2] -= swing->body.step * part;
+    gait->foot_yaw[behind] += 0.5f * swing->body.hips_yaw * part;
+    if (pitch > 0.0f) {
+        CoopGait_RollFoot(-homes[behind].ankle[1], pitch, gait->foot_yaw[behind], gait->ankle[behind]);
+        gait->foot_pitch[behind] += pitch;
+    }
+}
+
 static void add_walk(const CoopSkeleton *skeleton, const CoopGaitPose *gait, const CoopSwayPose *sway, float grip, float busy,
                      float turns[COOP_POSE_BONES][3]) {
     static const int trunk[] = {HIPS, WAIST, CHEST, NECK, HEAD};
@@ -471,15 +613,21 @@ void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float
     stance_feet(skeleton, homes);
     CoopGait_Pose(&move->gait, homes, &pose);
     CoopSway_Pose(&move->sway, &move->gait, &sway);
+    step_in(&move->swing, homes, &pose);
     add_walk(skeleton, &pose, &sway, grip, move->busy, turns);
+    add_swing(skeleton, &move->swing, &pose, move->look, grip, turns);
     hips[0] += sway.hips_aside * cosf(pose.hips_turn) * grip;
     hips[2] -= sway.hips_aside * sinf(pose.hips_turn) * grip;
-    hips[1] += sway.hips_down * grip;
+    hips[1] += (sway.hips_down + move->swing.body.hips_down) * grip;
+    hips[2] -= move->swing.body.hips_ahead * (1.0f - 0.6f * pose.pace) * grip;
     spare_waist(turns);
     chain(skeleton, (float)move->stance_frame, turns, hips, move->pitch, bones);
     drop = drop_to_reach(move, &pose, bones) * grip;
     for (i = 0; i < COOP_POSE_BONES; i++) {
         bones[i][13] += drop;
+    }
+    if (move->swing.weight * grip > 0.0f) {
+        CoopArms_Place(&skeleton->swing, &move->swing, move->look, grip, bones);
     }
     for (i = 0; i < COOP_FEET && grip > 0.0f; i++) {
         place_leg(&legs[i], stance, &pose, i, grip, bones);

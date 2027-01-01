@@ -57,7 +57,7 @@ static void play(const CoopSkeleton *skeleton) {
                 CHECK(fabsf(m[12]) < 500.0f && fabsf(m[13]) < 500.0f && fabsf(m[14]) < 500.0f);
             }
         }
-        CHECK(move.act == (act % COOP_ACT_COUNT == COOP_ACT_DOWN ? COOP_ACT_DOWN : COOP_ACT_NONE));
+        CHECK(move.act == (act % COOP_ACT_COUNT == COOP_ACT_DOWN || act % COOP_ACT_COUNT == COOP_ACT_AIM ? act % COOP_ACT_COUNT : COOP_ACT_NONE)); /* (held) */
         CHECK((fabsf(move.pitch) > 1.5f) == (act % COOP_ACT_COUNT == COOP_ACT_DOWN)); /* only the fallen lie, and stay */
     }
 }
@@ -109,7 +109,7 @@ static void make_fighter(CoopSkeleton *fighter) {
 /* Going ahead it faces ahead, leans to neither side, and keeps its trunk still, though the way it is told comes in fits;
    started and stopped, it does not swing back past upright */
 static void keep_balance(float speed) {
-    enum { CHEST = 8, BEGINS = 60, STOPS = 360, ENDS = 480 };
+    enum { BEGINS = 60, STOPS = 360, ENDS = 480 };
     CoopSkeleton fighter;
     CoopMove move = {0};
     float yaw_least = 9.0f, yaw_most = -9.0f, side_least = 9.0f, side_most = -9.0f, before[2] = {0.0f, 0.0f};
@@ -154,7 +154,7 @@ static float splay(const float hips[16], const float thigh[16], const float shin
 /* Whichever way it goes, it goes as people do: legs in line with the hips, each arm with the other side's leg, and its
    face where the player looks */
 static void go_every_way(float speed) {
-    enum { THIGHS = 1, SHINS, FEET, SIDE = 3, HEAD = 10, RIGHT_ARM = 11, RIGHT_HAND = 14, LEFT_ARM = 16, LEFT_HAND = 19, WAYS = 24, BEGINS = 45, ENDS = 240 };
+    enum { THIGHS = 1, SHINS, FEET, SIDE = 3, WAYS = 24, BEGINS = 45, ENDS = 240 };
     CoopSkeleton fighter;
     int way, frame, side;
 
@@ -177,7 +177,7 @@ static void go_every_way(float speed) {
             }
             CHECK(fabsf(atan2f(bones[HEAD][8], bones[HEAD][10])) < 0.2f);
             stride = part_along(bones[FEET + SIDE], bones[FEET], bones[0] + 8);
-            reach = part_along(bones[RIGHT_ARM], bones[RIGHT_HAND], bones[8] + 8) - part_along(bones[LEFT_ARM], bones[LEFT_HAND], bones[8] + 8);
+            reach = part_along(bones[RIGHT_SHOULDER], bones[RIGHT_HAND], bones[8] + 8) - part_along(bones[LEFT_SHOULDER], bones[LEFT_HAND], bones[8] + 8);
             together += stride * reach;
         }
         CHECK(together < 0.0f);

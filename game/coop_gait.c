@@ -457,11 +457,18 @@ static float lift_height(float swing, const CoopStride *stride) {
     return highest * (1.0f - 0.25f * back) * sinf(PI * powf(swing, 1.0f + 0.5f * back));
 }
 
+void CoopGait_RollFoot(float height, float pitch, float yaw, float ankle[3]) {
+    /* over the ball of the foot the ankle goes up and forwards */
+    float roll = fmaxf(0.0f, pitch), ahead = FOOT_LENGTH * (1.0f - cosf(roll)) + height * sinf(roll);
+
+    ankle[0] -= sinf(yaw) * ahead;
+    ankle[1] -= FOOT_LENGTH * sinf(roll) - height * (1.0f - cosf(roll));
+    ankle[2] -= cosf(yaw) * ahead;
+}
+
 static void pose_foot(const CoopGait *gait, const CoopFootHome *stance, int i, const CoopStride *stride, CoopGaitPose *pose) {
     const CoopFoot *foot = &gait->feet[i];
-    float pitch = foot->pitch;
-    float ground = stance->ankle[1], roll = fmaxf(0.0f, pitch), heel_height = -ground;
-    float ahead, yaw = wrapped(foot->yaw - gait->facing), off = hypotf(foot->place[0], foot->place[2]);
+    float ground = stance->ankle[1], yaw = wrapped(foot->yaw - gait->facing), off = hypotf(foot->place[0], foot->place[2]);
 
     to_figure(gait->facing, foot->place, pose->ankle[i]);
     if (off > REACH_ACROSS) {
@@ -472,13 +479,9 @@ static void pose_foot(const CoopGait *gait, const CoopFootHome *stance, int i, c
     if (foot->lifted) {
         pose->ankle[i][1] -= lift_height(foot->swing, stride);
     }
-    /* over the ball of the foot the ankle goes up and forwards */
-    pose->ankle[i][1] -= FOOT_LENGTH * sinf(roll) - heel_height * (1.0f - cosf(roll));
-    ahead = FOOT_LENGTH * (1.0f - cosf(roll)) + heel_height * sinf(roll);
-    pose->ankle[i][0] -= sinf(yaw) * ahead;
-    pose->ankle[i][2] -= cosf(yaw) * ahead;
+    CoopGait_RollFoot(-ground, foot->pitch, yaw, pose->ankle[i]);
     pose->foot_yaw[i] = yaw;
-    pose->foot_pitch[i] = pitch;
+    pose->foot_pitch[i] = foot->pitch;
 }
 
 void CoopGait_Pose(const CoopGait *gait, const CoopFootHome homes[COOP_FEET], CoopGaitPose *pose) {

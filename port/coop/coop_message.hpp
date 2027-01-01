@@ -58,11 +58,13 @@ struct Pose {
     float heading = 0;
     std::uint8_t act = 0;            // CoopAct, below acts
     std::uint8_t act_count = 0;
+    std::uint8_t act_frame = 255;    // of its weapon's motion, 255: none to tell
+    float look = 0;                  // radians up
     bool hurt = false;
     std::uint8_t health = 0;         // hundredths, to 100
     Worn worn;
 };
-inline constexpr std::uint8_t acts = 5; // COOP_ACT_COUNT
+inline constexpr std::uint8_t acts = 8; // COOP_ACT_COUNT
 // A player to everyone (unreliable): the creatures its machine runs on a map, and how near its player is to each
 struct Creature {
     std::uint8_t spawn = 0;          // below spawns_of_map

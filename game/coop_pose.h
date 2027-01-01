@@ -7,10 +7,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "coop_bones.h"
 #include "coop_gait.h"
 #include "coop_sway.h"
+#include "coop_swing.h"
 
-#define COOP_POSE_BONES 21
 #define COOP_POSE_KEYS 8 /* of a bone at most; the disc's have 3 */
 
 /* What it does besides going somewhere, which its place alone tells */
@@ -20,6 +21,9 @@ typedef enum {
     COOP_ACT_CAST,
     COOP_ACT_HURT,
     COOP_ACT_DOWN, /* played once and held: lying there until another act */
+    COOP_ACT_AIM,  /* a bow drawn and held, until another */
+    COOP_ACT_LOOSE,
+    COOP_ACT_RECOIL, /* the swing it was in struck what does not give */
     COOP_ACT_COUNT
 } CoopAct;
 
@@ -38,7 +42,10 @@ typedef struct {
     } bones[COOP_POSE_BONES]; /* a parent comes before its children */
     uint8_t order[COOP_POSE_BONES];
     uint8_t armed; /* not the file's: whoever reads it says whether a weapon is in the right hand, which then swings less */
+    CoopSwing swing; /* nor is this: what its arms do with that weapon; without frames, one blow made up for all */
 } CoopSkeleton;
+
+#define COOP_FRAME_NOT_TOLD (-1.0f)
 
 typedef struct {
     uint32_t stance_frame;
@@ -47,6 +54,10 @@ typedef struct {
     float turn[COOP_POSE_BONES][3]; /* what is added to the stance now, radians; eased towards the act's */
     float lift, pitch;              /* of the whole figure: how far up, and lying on its back at -pi/2 */
     float busy;                     /* 0 to 1: its arms are at something other than walking */
+    CoopSwingPose swing, swing_from; /* with its weapon now, and when the act began, from which it goes over */
+    float swing_frame, struck_frame; /* of the weapon's motion: now, and when it struck something hard */
+    float told_frame;                /* where its player's own motion is; COOP_FRAME_NOT_TOLD: it goes at its own pace */
+    float look, told_look;           /* how far up its player looks, radians: now, and as last told */
     CoopGait gait;
     CoopSway sway;
 } CoopMove;
@@ -55,6 +66,11 @@ typedef struct {
 int CoopSkeleton_Read(const uint8_t *file, size_t size, CoopSkeleton *skeleton);
 
 void CoopMove_Begin(CoopMove *move, uint8_t act);
+/* Before a step: how far its player's own motion is, which the figure's keeps to without a jump (it stands still while the
+   player's does, when a sword casts its magic) */
+void CoopMove_Told(CoopMove *move, float frame);
+/* How far up its player looks (radians, down below 0): where its weapon goes, as in its own player's view */
+void CoopMove_Look(CoopMove *move, float up);
 /* One game frame on, of which there are frames_a_second, in which the figure went by travel (in its own lengths, along
    the world's axes) and came to face facing (coop_gait.h) */
 void CoopMove_Step(CoopMove *move, const CoopSkeleton *skeleton, const float travel[3], float facing, float frames_a_second);

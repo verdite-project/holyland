@@ -399,6 +399,8 @@ void port_coop_tell_pose(const PortCoopPose *pose) {
     told.heading = pose->at.heading;
     told.act = pose->act;
     told.act_count = pose->act_count;
+    told.act_frame = pose->act_frame;
+    told.look = pose->look;
     told.hurt = pose->hurt != 0;
     told.health = pose->health;
     told.worn = {pose->worn[0], pose->worn[1], pose->worn[2], pose->worn[3], pose->worn[4], pose->worn[5]};
@@ -493,7 +495,7 @@ int port_coop_player(int n, PortCoopPose *pose, uint64_t *peer) {
     if (n < 0 || static_cast<std::size_t>(n) >= s.players.size() || !s.players[n].here)
         return 0;
     const Pose &from = s.players[n].pose;
-    *pose = {{from.map, {from.place[0], from.place[1], from.place[2]}, from.heading}, from.act, from.act_count, from.hurt, from.health,
+    *pose = {{from.map, {from.place[0], from.place[1], from.place[2]}, from.heading}, from.act, from.act_count, from.hurt, from.act_frame, from.look, from.health,
              {from.worn.weapon, from.worn.shield, from.worn.head, from.worn.body, from.worn.arms, from.worn.legs}, from.told_ms};
     *peer = s.players[n].peer;
     return 1;

@@ -49,6 +49,8 @@
 
 extern PlayerState player_state;
 extern GameStatus game_status;
+extern PlayerItemDef weapon_defs[];
+extern DisplayContext *held_item_model_ptr;
 extern MapSlot map_slots[2];
 extern int current_map_slot;
 extern MapLoadState map_load_state;
@@ -77,6 +79,8 @@ int Game_GetObjectState(int map, int entry);
 int Game_GetObjectFlag(int map, int entry, int bit);
 void Game_ResetProgress(void);
 void Player_ResetForNewGame(void);
+void Player_RecomputeStats(void);
+void Player_LoadArmModels(void);
 void Game_NormalizeStartState(void);
 void Ini_Load(int arg);
 s32 MapItem_Drop(s32 map, s32 item, s32 priority, f32 *position, f32 floor_y, f32 *offset, f32 *rotation, f32 *scale, u32 order);
@@ -102,7 +106,8 @@ static struct {
     u32 world;                /* the host's world's number */
     u32 vblanks, pose_at, creatures_at, world_at, character_at, trace_at, traced_objects, saved_at;
     u8 act, act_count;
-    s32 last_power, last_magic, last_hp, hurt_frames;
+    s32 last_magic, last_hp, hurt_frames;
+    u8 last_step, last_bounced; /* PlayerState's item_action_step and weapon_bounced */
     int down_frames;
     Puppet puppets[2][SPAWNS];
 } coop;
@@ -499,9 +504,35 @@ int Coop_SaveIsTheHosts(void) {
 
 /* ---- What this player does, told to the others ---- */
 
-/* What it does now, but for walking, which its place tells: a swing and a spell are told by the gauge each empties */
+/* What its weapon began to do this frame, by the steps of the game's own handlers of it (Player_SwingWeapon, and for what
+   shoots Player_FireProjectile, which draws, then Player_DrawBow, which looses or lowers it); COOP_ACT_COUNT: nothing new */
+static int weapon_began(void) {
+    enum { STEP_NONE, STEP_DRAWN, STEP_LOOSED, STEP_LOOSED_ON, STEP_LOWERED };
+    int step = player_state.item_action_step, before = coop.last_step, bounced = player_state.weapon_bounced && !coop.last_bounced;
+
+    coop.last_step = (u8)step;
+    coop.last_bounced = player_state.weapon_bounced;
+    if (weapon_defs[player_state.weapon].action_handler_index != 2) {
+        if (step != 0 && before == 0) {
+            return COOP_ACT_ATTACK;
+        }
+        return step != 0 && bounced ? COOP_ACT_RECOIL : COOP_ACT_COUNT;
+    }
+    if (step == before) {
+        return COOP_ACT_COUNT;
+    }
+    switch (step) {
+    case STEP_DRAWN: return COOP_ACT_AIM;
+    case STEP_LOOSED: return COOP_ACT_LOOSE;
+    case STEP_LOWERED: return COOP_ACT_NONE;
+    default: return COOP_ACT_COUNT;
+    }
+}
+
+/* What it does now, but for walking, which its place tells. A spell is told by the gauge it empties; one a sword casts is
+   part of its swing */
 static void watch_player(void) {
-    int swung = coop.last_power - player_state.power_gauge > 1000, cast = coop.last_magic - player_state.magic_gauge > 1000;
+    int cast = coop.last_magic - player_state.magic_gauge > 1000 && player_state.item_action_step == 0, began = weapon_began();
 
     if (player_state.hp_now < coop.last_hp) {
         coop.hurt_frames = 6;
@@ -510,15 +541,26 @@ static void watch_player(void) {
     }
     if (player_state.death_timer != 0) {
         coop.act = COOP_ACT_DOWN;
-    } else if (swung || cast) {
-        coop.act = swung ? COOP_ACT_ATTACK : COOP_ACT_CAST;
+    } else if (began != COOP_ACT_COUNT || cast) {
+        coop.act = began != COOP_ACT_COUNT ? (u8)began : COOP_ACT_CAST;
         coop.act_count++;
     } else if (coop.act == COOP_ACT_DOWN) {
         coop.act = COOP_ACT_NONE; /* (a swing stays told: it is played once) */
     }
-    coop.last_power = player_state.power_gauge;
     coop.last_magic = player_state.magic_gauge;
     coop.last_hp = player_state.hp_now;
+}
+
+/* how far its swing's motion is, which stands still while a sword casts its magic */
+static u8 swing_frame(void) {
+    const ModelInstance *weapon = (const ModelInstance *)held_item_model_ptr;
+    s16 frame;
+
+    if (coop.act != COOP_ACT_ATTACK || player_state.item_action_step == 0 || weapon == NULL) {
+        return PORT_COOP_NO_FRAME;
+    }
+    frame = MODEL_CHANNEL(weapon)->frame;
+    return frame >= 0 && frame < PORT_COOP_NO_FRAME ? (u8)frame : PORT_COOP_NO_FRAME;
 }
 
 static f32 wrapped(f32 angle) {
@@ -536,6 +578,8 @@ static void tell_pose(void) {
     pose.at.heading = wrapped(player_state.rotation.y);
     pose.act = coop.act;
     pose.act_count = coop.act_count;
+    pose.act_frame = swing_frame();
+    pose.look = player_state.rotation.x;
     pose.hurt = coop.hurt_frames > 0;
     pose.health = (u8)(health < 0 ? 0 : health > 100 ? 100 : health);
     pose.worn[0] = player_state.weapon;
@@ -566,6 +610,8 @@ static void show_others(void) {
         pose.worn = (CoopWorn){from.worn[0], from.worn[1], from.worn[2], from.worn[3], from.worn[4], from.worn[5]};
         pose.act = from.act;
         pose.act_count = from.act_count;
+        pose.act_frame = from.act_frame == PORT_COOP_NO_FRAME ? COOP_FRAME_NOT_TOLD : (f32)from.act_frame;
+        pose.look = from.look;
         pose.flash = from.hurt;
         CoopBody_Show(n, &pose);
     }
@@ -1003,7 +1049,7 @@ static void trace(void) {
 
 #ifndef KF4_PLAYER_BUILD
 /* ---- KF4_COOP_SCRIPT="VBLANK WHAT A B;...": what a test does at a vblank, which a player would take minutes to ----
-   hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; kill 0: this player falls; object N ON: as its lever; kind K ON: every one of a kind;
+   hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; wear WEAPON (and arrows for it); look N: hundredths of a radian up; kill 0: this player falls; object N ON: as its lever; kind K ON: every one of a kind;
    drop ITEM, pile GOLD: before the player; garble N: N bytes of the shared world;
    map N: this player there; save: as at a save point; leave */
 
@@ -1021,6 +1067,16 @@ static void do_scripted(const char *what, int a, int b) {
         player_state.gold += a;
     } else if (strcmp(what, "item") == 0 && a > 0 && a < ITEM_COUNT) {
         item_counts[a] = (u8)(item_counts[a] + b);
+    } else if (strcmp(what, "wear") == 0 && a >= 0 && a < ITEM_WORN_FIRST - ITEM_WEAPON_FIRST) {
+        item_counts[ITEM_WEAPON_FIRST + a] = 1;
+        if (weapon_defs[a].action_handler_index == 2) {
+            item_counts[weapon_defs[a].ammo_item_index] = 99;
+        }
+        player_state.weapon = (u8)a;
+        Player_RecomputeStats();
+        Player_LoadArmModels();
+    } else if (strcmp(what, "look") == 0) {
+        player_state.rotation.x = (f32)a * 0.01f;
     } else if (strcmp(what, "kill") == 0) {
         player_state.hp_now = 0;
     } else if (strcmp(what, "object") == 0 && a >= 0 && a < map_object_counts[current_map_slot]) {

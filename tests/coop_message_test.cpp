@@ -21,7 +21,9 @@ std::vector<Message> samples() {
     pose.map = 127;
     pose.place = {1.5f, -2.0f, 99999.0f};
     pose.heading = -3.1f;
-    pose.act = 4;
+    pose.act = acts - 1;
+    pose.act_frame = 40;
+    pose.look = -1.0f;
     pose.health = 100;
     pose.hurt = true;
     pose.worn = {69, 29, 54, 79, 104, 129};
@@ -38,7 +40,7 @@ void check_in_range(const Message &message) {
         CHECK(pose->map < map_tags && pose->act < acts && pose->health <= 100 && worn_valid(pose->worn));
         for (const float axis : pose->place)
             CHECK(std::fabs(axis) <= place_most);
-        CHECK(std::fabs(pose->heading) <= angle_most);
+        CHECK(std::fabs(pose->heading) <= angle_most && std::fabs(pose->look) <= angle_most);
     } else if (const auto *creatures = std::get_if<Creatures>(&message)) {
         CHECK(!creatures->creatures.empty() && creatures->creatures.size() <= creatures_most);
         for (const Creature &each : creatures->creatures)
@@ -72,6 +74,9 @@ void out_of_range() {
     pose.place[1] = std::numeric_limits<float>::infinity();
     CHECK(refused(pose));
     pose = {};
+    pose.look = std::numeric_limits<float>::quiet_NaN();
+    CHECK(refused(pose));
+    pose = {};
     pose.worn.weapon = 70;
     CHECK(refused(pose));
     pose = {};
@@ -86,7 +91,7 @@ void out_of_range() {
     twice.creatures.resize(2);
     CHECK(refused(twice)); // one creature named twice
     CHECK(refused(World{}) && refused(World{std::vector<std::uint8_t>(world_bytes_most + 1)}));
-    CHECK(!decode(std::vector<std::uint8_t>{2, 200}) && !decode(std::vector<std::uint8_t>{1, 6}));
+    CHECK(!decode(std::vector<std::uint8_t>{3, 200}) && !decode(std::vector<std::uint8_t>{1, 6}));
 }
 
 void names() {

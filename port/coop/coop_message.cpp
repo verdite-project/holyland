@@ -8,7 +8,7 @@
 namespace port::coop {
 namespace {
 
-constexpr std::uint8_t message_version = 2;
+constexpr std::uint8_t message_version = 3;
 
 bool between(std::uint8_t value, int first, int next) {
     return value >= first && value < next;
@@ -93,6 +93,8 @@ void put(ByteWriter &out, const Pose &pose) {
     put_place(out, pose.place, pose.heading);
     out.u8(pose.act);
     out.u8(pose.act_count);
+    out.u8(pose.act_frame);
+    out.f32(pose.look);
     out.u8(pose.hurt ? 1 : 0);
     out.u8(pose.health);
     put(out, pose.worn);
@@ -104,6 +106,8 @@ bool take(ByteReader &in, Pose &pose) {
     take_place(in, pose.place, pose.heading);
     pose.act = in.u8();
     pose.act_count = in.u8();
+    pose.act_frame = in.u8();
+    pose.look = in.f32(angle_most);
     const std::uint8_t hurt = in.u8();
     pose.hurt = hurt == 1;
     pose.health = in.u8();

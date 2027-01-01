@@ -26,6 +26,8 @@ typedef struct {
     CoopWorn worn;
     u8 act;          /* CoopAct */
     u8 act_count;    /* changes when an act is done again */
+    f32 act_frame;   /* of its player's own motion of the weapon; COOP_FRAME_NOT_TOLD */
+    f32 look;        /* radians up, as player_state.rotation.x */
     u8 flash;        /* nonzero: drawn red, as a creature just hit is */
 } CoopBodyPose;
 

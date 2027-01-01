@@ -39,6 +39,7 @@ Pose between(const Pose &a, const Pose &b, float part) {
     for (int axis = 0; axis < 3; ++axis)
         pose.place[axis] = a.place[axis] + (b.place[axis] - a.place[axis]) * part;
     pose.heading = turned(a.heading, b.heading, part);
+    pose.look = a.look + (b.look - a.look) * part;
     return pose;
 }
 

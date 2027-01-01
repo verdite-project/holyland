@@ -37,9 +37,12 @@ typedef struct {
     float heading;
 } PortCoopPlace;
 
+#define PORT_COOP_NO_FRAME 255
 typedef struct {
     PortCoopPlace at;
     uint8_t act, act_count, hurt; /* CoopAct (game/coop_pose.h) */
+    uint8_t act_frame;            /* of its weapon's motion; PORT_COOP_NO_FRAME: none to tell */
+    float look;                   /* radians up */
     uint8_t health;               /* hundredths */
     uint8_t worn[6];              /* weapon, shield, head, body, arms, legs: PlayerState's numbers */
     uint32_t told_ms; /* by the vblanks, which the game walks by */
