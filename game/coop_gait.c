@@ -1,0 +1,319 @@
+/* coop_gait.c: PC-only. (game/coop_gait.h) */
+#include <math.h>
+#include <string.h>
+
+#include "coop_gait.h"
+
+#define PI 3.14159265f
+#define TRAVEL_MOST 60.0f        /* in a frame: three times a run */
+#define STRIDE_BEGINS 14.0f      /* a second */
+#define STRIDE_ENDS 8.0f
+#define LAND_AHEAD 0.42f         /* of the way a foot is on the ground for, how much lies ahead of the hips */
+#define SETTLE_SECONDS 0.24f     /* a step on the spot */
+#define SETTLE_DISTANCE 5.0f     /* a standing foot further from its place than this steps back to it */
+#define SETTLE_TURN 0.45f
+#define STRAY_MOST 70.0f         /* a foot left further behind than this is lifted at once */
+#define GROUND_MOST 30.0f        /* how far above or below the body the ground under a foot is taken to be */
+#define FALL_SPEED 250.0f        /* faster down or up than this is no slope */
+#define FOOT_LENGTH 17.0f        /* ankle to the ball it rolls over */
+
+/* 0 before from, 1 after to, smooth between */
+static float ramp(float t, float from, float to) {
+    float x = (t - from) / (to - from);
+    x = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+    return x * x * (3.0f - 2.0f * x);
+}
+
+static float mix(float a, float b, float part) {
+    return a + (b - a) * part;
+}
+
+static float held(float v, float most) {
+    return fmaxf(-most, fminf(most, v));
+}
+
+static float wrapped(float angle) {
+    return remainderf(angle, 2.0f * PI);
+}
+
+static float eased(float seconds, float settle_seconds) {
+    return 1.0f - expf(-seconds / settle_seconds);
+}
+
+static void to_world(float facing, const float v[3], float out[3]) {
+    float s = sinf(facing), c = cosf(facing);
+    out[0] = v[0] * c + v[2] * s;
+    out[1] = v[1];
+    out[2] = v[2] * c - v[0] * s;
+}
+
+static void to_figure(float facing, const float v[3], float out[3]) {
+    to_world(-facing, v, out);
+}
+
+/* ---- What a speed is walked like ---- */
+
+typedef struct {
+    float speed, pace, run; /* run: 0 walking to 1 running */
+    float ahead, aside;     /* the way it goes, of a unit's length: ahead and to the figure's +x */
+    float cycle_seconds;    /* a step of each foot */
+    float ground_part;      /* how much of that a foot is on the ground */
+} Stride;
+
+static Stride stride_of(const CoopGait *gait) {
+    Stride stride;
+    float v[3];
+
+    to_figure(gait->facing, gait->velocity, v);
+    stride.speed = sqrtf(v[0] * v[0] + v[2] * v[2]);
+    stride.pace = ramp(stride.speed, STRIDE_ENDS, 60.0f);
+    stride.run = ramp(stride.speed, 210.0f, 330.0f);
+    stride.ahead = stride.speed > 1.0f ? -v[2] / stride.speed : 0.0f;
+    stride.aside = stride.speed > 1.0f ? v[0] / stride.speed : 0.0f;
+    /* (sideways and backwards it takes shorter, quicker steps) */
+    stride.cycle_seconds = (35.0f + 0.45f * stride.speed) * (1.0f - 0.35f * fabsf(stride.aside)) * (stride.ahead < 0.0f ? 1.0f + 0.2f * stride.ahead : 1.0f) /
+                           fmaxf(stride.speed, STRIDE_ENDS);
+    stride.ground_part = mix(0.58f, 0.38f, stride.run);
+    return stride;
+}
+
+static float foot_phase(const CoopGait *gait, int foot) {
+    float phase = gait->phase + (foot == COOP_FOOT_LEFT ? 0.5f : 0.0f);
+    return phase >= 1.0f ? phase - 1.0f : phase;
+}
+
+/* ---- Where the feet belong ---- */
+
+static CoopFootHome on_ground(const CoopFootHome *stance) {
+    CoopFootHome home = *stance;
+    home.ankle[1] = 0.0f;
+    return home;
+}
+
+/* under a figure going like this: the stance's own place, or side by side and pointing where it goes */
+static CoopFootHome home_of(const CoopFootHome *stance, int foot, const Stride *stride, float hips_turn) {
+    float side = foot == COOP_FOOT_RIGHT ? -1.0f : 1.0f;
+    CoopFootHome home = on_ground(stance);
+
+    home.ankle[0] = mix(stance->ankle[0], side * (7.0f + 9.0f * fabsf(stride->aside)), stride->pace);
+    home.ankle[2] = mix(stance->ankle[2], 2.0f, stride->pace);
+    home.yaw = mix(stance->yaw, hips_turn - side * 0.08f, stride->pace);
+    return home;
+}
+
+static void place_at_home(CoopFoot *foot, const CoopFootHome *home, float facing) {
+    memset(foot, 0, sizeof(*foot));
+    to_world(facing, home->ankle, foot->place);
+    foot->yaw = facing + home->yaw;
+}
+
+static void lift(CoopFoot *foot) {
+    memcpy(foot->from, foot->place, sizeof(foot->from));
+    foot->from_yaw = foot->yaw;
+    foot->swing = 0.0f;
+    foot->lifted = 1;
+}
+
+/* A lifted foot on its way to where it comes down, lead_seconds of the body's way on from home */
+static void carry(const CoopGait *gait, CoopFoot *foot, const CoopFootHome *home, float swing, float lead_seconds) {
+    float to[3], part = ramp(swing, 0.0f, 1.0f);
+    int i;
+
+    to_world(gait->facing, home->ankle, to);
+    for (i = 0; i < 3; i++) {
+        to[i] += gait->velocity[i] * lead_seconds;
+    }
+    to[1] = held(to[1], GROUND_MOST);
+    for (i = 0; i < 3; i++) {
+        foot->place[i] = mix(foot->from[i], to[i], part);
+    }
+    foot->yaw = foot->from_yaw + wrapped(gait->facing + home->yaw - foot->from_yaw) * part;
+    foot->swing = swing;
+}
+
+/* ---- Going ---- */
+
+/* The foot further behind goes first, or the one already in the air goes on */
+static void begin_striding(CoopGait *gait, const Stride *stride) {
+    const float *v = gait->velocity;
+    float behind[COOP_FEET], phase;
+    int i, first;
+
+    for (i = 0; i < COOP_FEET; i++) {
+        behind[i] = -(gait->feet[i].place[0] * v[0] + gait->feet[i].place[2] * v[2]);
+    }
+    first = behind[COOP_FOOT_LEFT] > behind[COOP_FOOT_RIGHT] ? COOP_FOOT_LEFT : COOP_FOOT_RIGHT;
+    if (gait->feet[COOP_FOOT_RIGHT].lifted != gait->feet[COOP_FOOT_LEFT].lifted) {
+        first = gait->feet[COOP_FOOT_LEFT].lifted ? COOP_FOOT_LEFT : COOP_FOOT_RIGHT;
+    }
+    phase = stride->ground_part + (1.0f - stride->ground_part) * (gait->feet[first].lifted ? gait->feet[first].swing : 0.0f);
+    phase += first == COOP_FOOT_LEFT ? 0.5f : 0.0f;
+    gait->phase = phase - floorf(phase);
+    gait->striding = 1;
+}
+
+static void stride_on(CoopGait *gait, const CoopFootHome homes[COOP_FEET], const Stride *stride, float seconds) {
+    float ground = stride->ground_part, ground_seconds = stride->cycle_seconds * ground, air_seconds = stride->cycle_seconds - ground_seconds;
+    int i;
+
+    gait->phase += seconds / stride->cycle_seconds;
+    gait->phase -= floorf(gait->phase);
+    for (i = 0; i < COOP_FEET; i++) {
+        CoopFoot *foot = &gait->feet[i];
+        CoopFootHome home = home_of(&homes[i], i, stride, gait->hips_turn);
+        float phase = foot_phase(gait, i);
+
+        if (phase >= ground) {
+            float swing = (phase - ground) / (1.0f - ground);
+            if (!foot->lifted) {
+                lift(foot);
+            }
+            swing = fmaxf(swing, foot->swing); /* (the speed moves the moment of lifting a little) */
+            carry(gait, foot, &home, swing, (1.0f - swing) * air_seconds + LAND_AHEAD * ground_seconds);
+        } else if (foot->lifted) { /* down, and it has been for the first of this phase */
+            carry(gait, foot, &home, 1.0f, (LAND_AHEAD - phase / ground) * ground_seconds);
+            foot->lifted = 0;
+        } else if (hypotf(foot->place[0], foot->place[2]) > STRAY_MOST) {
+            place_at_home(foot, &home, gait->facing);
+        }
+    }
+}
+
+/* Standing: a foot in the air comes down, then one at a time those out of their place step back to it */
+static void settle(CoopGait *gait, const CoopFootHome homes[COOP_FEET], float seconds) {
+    float worst = 1.0f;
+    int i, next = -1, lifted = 0;
+
+    gait->striding = 0;
+    for (i = 0; i < COOP_FEET; i++) {
+        CoopFoot *foot = &gait->feet[i];
+        CoopFootHome home = on_ground(&homes[i]);
+        float at[3], off;
+
+        if (foot->lifted) {
+            lifted = 1;
+            carry(gait, foot, &home, fminf(1.0f, foot->swing + seconds / SETTLE_SECONDS), 0.0f);
+            foot->lifted = foot->swing < 1.0f;
+            continue;
+        }
+        to_world(gait->facing, home.ankle, at);
+        off = fmaxf(hypotf(foot->place[0] - at[0], foot->place[2] - at[2]) / SETTLE_DISTANCE,
+                    fabsf(wrapped(foot->yaw - gait->facing - home.yaw)) / SETTLE_TURN);
+        if (off > worst) {
+            worst = off;
+            next = i;
+        }
+        foot->place[1] -= foot->place[1] * eased(seconds, 0.15f); /* (what it stands on is taken to be level) */
+    }
+    if (next >= 0 && !lifted) {
+        lift(&gait->feet[next]);
+    }
+}
+
+static int walkable(const float travel[3]) {
+    return fabsf(travel[0]) < TRAVEL_MOST && fabsf(travel[1]) < TRAVEL_MOST && fabsf(travel[2]) < TRAVEL_MOST; /* (not a NaN) */
+}
+
+static void stand_afresh(CoopGait *gait, const CoopFootHome homes[COOP_FEET], float facing) {
+    int i;
+
+    memset(gait, 0, sizeof(*gait));
+    gait->facing = facing;
+    gait->placed = 1;
+    for (i = 0; i < COOP_FEET; i++) {
+        CoopFootHome home = on_ground(&homes[i]);
+        place_at_home(&gait->feet[i], &home, facing);
+    }
+}
+
+void CoopGait_Step(CoopGait *gait, const CoopFootHome homes[COOP_FEET], const float travel[3], float facing, float seconds) {
+    Stride stride;
+    int i, axis;
+
+    if (!gait->placed || !walkable(travel)) {
+        stand_afresh(gait, homes, facing);
+        return;
+    }
+    gait->facing = facing;
+    for (axis = 0; axis < 3; axis++) {
+        float now = travel[axis] / seconds;
+        if (axis == 1 && fabsf(now) > FALL_SPEED) {
+            now = 0.0f;
+        }
+        gait->velocity[axis] += (now - gait->velocity[axis]) * eased(seconds, axis == 1 ? 0.15f : 0.08f);
+        for (i = 0; i < COOP_FEET; i++) {
+            gait->feet[i].place[axis] -= travel[axis];
+            gait->feet[i].from[axis] -= travel[axis];
+        }
+    }
+    for (i = 0; i < COOP_FEET; i++) {
+        gait->feet[i].place[1] = held(gait->feet[i].place[1], GROUND_MOST);
+        gait->feet[i].from[1] = held(gait->feet[i].from[1], GROUND_MOST);
+    }
+    stride = stride_of(gait);
+    /* hips turn into a diagonal; straight ahead, back or aside they stay square */
+    gait->hips_turn += (-1.1f * stride.ahead * stride.aside * stride.pace - gait->hips_turn) * eased(seconds, 0.12f);
+    if (!gait->striding && stride.speed > STRIDE_BEGINS) {
+        begin_striding(gait, &stride);
+    }
+    if (gait->striding && stride.speed > STRIDE_ENDS) {
+        stride_on(gait, homes, &stride, seconds);
+    } else {
+        settle(gait, homes, seconds);
+    }
+}
+
+/* ---- Seen ---- */
+
+/* The heel rises before the foot leaves the ground, and the toes before it comes down */
+static float pitch_of(const CoopFoot *foot, float phase, const Stride *stride) {
+    float on_ground = phase / stride->ground_part, roll;
+
+    if (foot->lifted) {
+        roll = mix(0.75f, -0.3f, ramp(foot->swing, 0.0f, 0.85f));
+    } else {
+        roll = -0.3f * (1.0f - ramp(on_ground, 0.0f, 0.2f)) + 0.75f * ramp(on_ground, 0.5f, 1.0f);
+    }
+    return roll * stride->pace * fmaxf(0.0f, stride->ahead);
+}
+
+static void pose_foot(const CoopGait *gait, const CoopFootHome *stance, int i, const Stride *stride, CoopGaitPose *pose) {
+    const CoopFoot *foot = &gait->feet[i];
+    float pitch = gait->striding ? pitch_of(foot, foot_phase(gait, i), stride) : 0.0f;
+    float ground = stance->ankle[1], roll = fmaxf(0.0f, pitch), heel_height = -ground;
+    float ahead, yaw = wrapped(foot->yaw - gait->facing);
+
+    to_figure(gait->facing, foot->place, pose->ankle[i]);
+    pose->ankle[i][1] += ground;
+    if (foot->lifted) {
+        pose->ankle[i][1] -= (6.0f + 5.0f * stride->pace + 16.0f * stride->run) * sinf(PI * foot->swing);
+    }
+    /* over the ball of the foot the ankle goes up and forwards */
+    pose->ankle[i][1] -= FOOT_LENGTH * sinf(roll) - heel_height * (1.0f - cosf(roll));
+    ahead = FOOT_LENGTH * (1.0f - cosf(roll)) + heel_height * sinf(roll);
+    pose->ankle[i][0] -= sinf(yaw) * ahead;
+    pose->ankle[i][2] -= cosf(yaw) * ahead;
+    pose->foot_yaw[i] = yaw;
+    pose->foot_pitch[i] = pitch;
+}
+
+void CoopGait_Pose(const CoopGait *gait, const CoopFootHome homes[COOP_FEET], CoopGaitPose *pose) {
+    Stride stride = stride_of(gait);
+    float pace = stride.pace, run = stride.run, way = 2.0f * PI * gait->phase;
+    float right_mid = way - PI * stride.ground_part; /* 0 when the right foot is under the hips */
+    int i;
+
+    memset(pose, 0, sizeof(*pose));
+    for (i = 0; i < COOP_FEET; i++) {
+        pose_foot(gait, &homes[i], i, &stride, pose);
+    }
+    pose->pace = pace;
+    pose->hips_turn = gait->hips_turn - 0.13f * pace * stride.ahead * cosf(way);
+    pose->chest_turn = 0.2f * pace * stride.ahead * cosf(way);
+    pose->hips[0] = -1.8f * pace * cosf(right_mid);
+    /* walking it is highest over a foot, running lowest; upright at a walk, knees bent at a run */
+    pose->hips[1] = pace * (mix(-2.0f, 6.5f, run) + mix(-1.4f, 3.5f, run) * cosf(2.0f * right_mid));
+    pose->lean = pace * (0.03f + 0.15f * run) * stride.ahead;
+    pose->arm_swing = pace * (0.26f + 0.34f * run) * stride.ahead * cosf(way);
+    pose->arm_bend = 0.5f * run;
+}

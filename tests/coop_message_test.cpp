@@ -20,7 +20,7 @@ std::vector<Message> samples() {
     pose.map = 127;
     pose.place = {1.5f, -2.0f, 99999.0f};
     pose.heading = -3.1f;
-    pose.act = 9;
+    pose.act = 4;
     pose.health = 100;
     pose.hurt = true;
     pose.worn = {69, 29, 54, 79, 104, 129};

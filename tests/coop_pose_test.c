@@ -42,12 +42,13 @@ static void make_chain(uint8_t *file) {
 static void play(const CoopSkeleton *skeleton) {
     int act, frame, bone;
 
-    for (act = 0; act < COOP_ACT_COUNT; act++) {
+    for (act = 0; act < 2 * COOP_ACT_COUNT; act++) { /* standing, then walking */
+        const float travel[3] = {act < COOP_ACT_COUNT ? 0.0f : 2.0f, 0.0f, act < COOP_ACT_COUNT ? 0.0f : 7.0f};
         CoopMove move = {0};
-        CoopMove_Begin(&move, (uint8_t)act);
+        CoopMove_Begin(&move, (uint8_t)(act % COOP_ACT_COUNT));
         for (frame = 0; frame < 150; frame++) {
             float bones[COOP_POSE_BONES][16];
-            CoopMove_Step(&move, skeleton, 30.0f);
+            CoopMove_Step(&move, skeleton, travel, 0.3f, 30.0f);
             CoopMove_Matrices(&move, skeleton, bones);
             for (bone = 0; bone < COOP_POSE_BONES; bone++) {
                 const float *m = bones[bone];
@@ -56,8 +57,8 @@ static void play(const CoopSkeleton *skeleton) {
                 CHECK(fabsf(m[12]) < 500.0f && fabsf(m[13]) < 500.0f && fabsf(m[14]) < 500.0f);
             }
         }
-        CHECK(move.act == (act >= COOP_ACT_ATTACK && act < COOP_ACT_DOWN ? COOP_ACT_STAND : act));
-        CHECK((fabsf(move.pitch) > 1.5f) == (act == COOP_ACT_DOWN)); /* only the fallen lie, and stay */
+        CHECK(move.act == (act % COOP_ACT_COUNT == COOP_ACT_DOWN ? COOP_ACT_DOWN : COOP_ACT_NONE));
+        CHECK((fabsf(move.pitch) > 1.5f) == (act % COOP_ACT_COUNT == COOP_ACT_DOWN)); /* only the fallen lie, and stay */
     }
 }
 

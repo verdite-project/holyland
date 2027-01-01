@@ -103,7 +103,6 @@ static struct {
     u32 vblanks, pose_at, creatures_at, world_at, character_at, trace_at, traced_objects, saved_at;
     u8 act, act_count;
     s32 last_power, last_magic, last_hp, hurt_frames;
-    f32 last_place[3];
     int down_frames;
     Puppet puppets[2][SPAWNS];
 } coop;
@@ -500,26 +499,9 @@ int Coop_SaveIsTheHosts(void) {
 
 /* ---- What this player does, told to the others ---- */
 
-static u8 walking_act(void) {
-    f32 ahead = player_state.walk_speed, aside = player_state.strafe_speed;
-    f32 moved = distance_between((const f32 *)&player_state.position, coop.last_place);
-
-    if (moved < 1.0f) {
-        return COOP_ACT_STAND;
-    }
-    if (fabsf(aside) > fabsf(ahead)) {
-        return aside > 0.0f ? COOP_ACT_RIGHT : COOP_ACT_LEFT;
-    }
-    if (ahead < 0.0f) {
-        return COOP_ACT_BACK;
-    }
-    return moved > 14.0f ? COOP_ACT_RUN : COOP_ACT_WALK;
-}
-
-/* What it does now: a swing and a spell are told by the gauge each empties */
+/* What it does now, but for walking, which its place tells: a swing and a spell are told by the gauge each empties */
 static void watch_player(void) {
     int swung = coop.last_power - player_state.power_gauge > 1000, cast = coop.last_magic - player_state.magic_gauge > 1000;
-    u8 act = walking_act();
 
     if (player_state.hp_now < coop.last_hp) {
         coop.hurt_frames = 6;
@@ -531,13 +513,12 @@ static void watch_player(void) {
     } else if (swung || cast) {
         coop.act = swung ? COOP_ACT_ATTACK : COOP_ACT_CAST;
         coop.act_count++;
-    } else if ((coop.act != COOP_ACT_ATTACK && coop.act != COOP_ACT_CAST) || act != COOP_ACT_STAND) {
-        coop.act = act;
+    } else if (coop.act == COOP_ACT_DOWN) {
+        coop.act = COOP_ACT_NONE; /* (a swing stays told: it is played once) */
     }
     coop.last_power = player_state.power_gauge;
     coop.last_magic = player_state.magic_gauge;
     coop.last_hp = player_state.hp_now;
-    memcpy(coop.last_place, &player_state.position, sizeof(coop.last_place));
 }
 
 static f32 wrapped(f32 angle) {

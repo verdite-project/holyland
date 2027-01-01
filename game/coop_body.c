@@ -38,6 +38,7 @@ typedef struct {
     u8 act;
     u8 act_count;
     u8 flash_frames;
+    f32 stood[3];            /* where it was the last frame, in the world */
 } Body;
 
 extern PlayerItemDef weapon_defs[];
@@ -206,10 +207,11 @@ int CoopBody_Show(int index, const CoopBodyPose *pose) {
     body->model.position.z = pose->position[2];
     body->model.position.w = 1.0f;
     body->model.rotation.y = pose->heading;
-    if (!body->shown) {
+    if (!body->shown) { /* (a swing made before it was seen is over) */
         memset(&body->move, 0, sizeof(body->move));
-    }
-    if (!body->shown || body->act != pose->act || body->act_count != pose->act_count) {
+        memcpy(body->stood, pose->position, sizeof(body->stood));
+        CoopMove_Begin(&body->move, pose->act == COOP_ACT_DOWN ? COOP_ACT_DOWN : COOP_ACT_NONE);
+    } else if (body->act != pose->act || body->act_count != pose->act_count) {
         CoopMove_Begin(&body->move, pose->act);
     }
     body->act = pose->act;
@@ -245,6 +247,25 @@ static void light(Body *body) {
     body->model.texture_packet_5 = (sptr)Map_GetSlotPacket(slot, 5);
 }
 
+/* the turn of the model about y: the figure faces -z, a heading of 0 looks along +z */
+static f32 facing(const Body *body) {
+    f32 heading = body->model.rotation.y;
+
+    return heading > 0.0f ? heading - 3.14159265f : heading + 3.14159265f;
+}
+
+static void move_on(Body *body) {
+    const f32 place[3] = {body->model.position.x, body->model.position.y, body->model.position.z};
+    f32 travel[3];
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        travel[i] = (place[i] - body->stood[i]) / FIGURE_SCALE;
+        body->stood[i] = place[i];
+    }
+    CoopMove_Step(&body->move, &body->skeleton, travel, facing(body), GAME_FRAMES_A_SECOND);
+}
+
 static void pose_model(Body *body) {
     float bones[COOP_FIGURE_BONES][16], sized[16];
     int i;
@@ -255,8 +276,7 @@ static void pose_model(Body *body) {
     }
     memcpy(sized, identity_matrix, sizeof(sized));
     sized[0] = sized[5] = sized[10] = FIGURE_SCALE;
-    /* (the figure faces -z, a heading of 0 looks along +z) */
-    sceVu0RotMatrixY(body->model.model_matrix, sized, body->model.rotation.y > 0.0f ? body->model.rotation.y - 3.14159265f : body->model.rotation.y + 3.14159265f);
+    sceVu0RotMatrixY(body->model.model_matrix, sized, facing(body));
     sceVu0TransMatrix(body->model.model_matrix, body->model.model_matrix, &body->model.position);
     Model_UpdateSkinnedBonePoints(&body->model);
 }
@@ -275,7 +295,7 @@ void CoopBodies_Update(void) {
         if (body->entity.map_record == NULL) {
             continue;
         }
-        CoopMove_Step(&body->move, &body->skeleton, GAME_FRAMES_A_SECOND);
+        move_on(body);
         if (body->flash_frames != 0) {
             body->flash_frames--;
         }

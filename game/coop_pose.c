@@ -2,6 +2,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "coop_leg.h"
 #include "coop_pose.h"
 
 #define FILE_HEAD 0x10u
@@ -102,29 +103,6 @@ static float ramp(float t, float from, float to) {
     return x * x * (3.0f - 2.0f * x);
 }
 
-/* a stride: how far the thighs swing, how much the shins bend and the arms swing with them (forwards is a negative x turn) */
-static void stride(CoopMove *to, float phase, float swing, float bend, float arms) {
-    float right = sinf(phase), left = -right;
-
-    to->turn[RIGHT_THIGH][0] = -swing * right;
-    to->turn[LEFT_THIGH][0] = -swing * left;
-    to->turn[RIGHT_SHIN][0] = bend * (0.25f + 0.75f * fmaxf(0.0f, cosf(phase)));
-    to->turn[LEFT_SHIN][0] = bend * (0.25f + 0.75f * fmaxf(0.0f, -cosf(phase)));
-    to->turn[RIGHT_SHOULDER][0] = arms * right;
-    to->turn[LEFT_SHOULDER][0] = arms * left;
-    to->turn[CHEST][1] = 0.12f * arms * right;
-    to->lift = -2.0f * fabsf(swing) * (1.0f - fabsf(right));
-}
-
-static void side_step(CoopMove *to, float phase, float way) {
-    float open = sinf(phase);
-
-    to->turn[RIGHT_THIGH][2] = way * 0.22f * open;
-    to->turn[LEFT_THIGH][2] = -way * 0.22f * open;
-    to->turn[RIGHT_SHIN][0] = 0.25f * fmaxf(0.0f, cosf(phase));
-    to->turn[LEFT_SHIN][0] = 0.25f * fmaxf(0.0f, -cosf(phase));
-}
-
 /* the arm lifted over the shoulder, then brought down and across with the chest behind it */
 static void swing(CoopMove *to, float t) {
     float up = ramp(t, 0.0f, 0.16f) * (1.0f - ramp(t, 0.18f, 0.30f));
@@ -135,9 +113,7 @@ static void swing(CoopMove *to, float t) {
     to->turn[RIGHT_FOREARM][0] = -0.6f * up + 0.5f * down;
     to->turn[CHEST][1] = -0.35f * up + 0.5f * down;
     to->turn[WAIST][0] = 0.22f * down;
-    to->turn[RIGHT_THIGH][0] = 0.15f * down;
-    to->turn[LEFT_THIGH][0] = -0.35f * down;
-    to->turn[LEFT_SHIN][0] = 0.3f * down;
+    to->lift = -3.0f * down;
 }
 
 static void cast(CoopMove *to, float t) {
@@ -184,14 +160,6 @@ static float act_seconds(uint8_t act) {
 static void act_target(const CoopMove *move, float t, CoopMove *to) {
     memset(to, 0, sizeof(*to));
     switch (move->act) {
-    case COOP_ACT_WALK: stride(to, 2.0f * PI * t / 1.0f, 0.42f, 0.55f, 0.3f); break;
-    case COOP_ACT_RUN:
-        stride(to, 2.0f * PI * t / 0.66f, 0.75f, 1.1f, 0.6f);
-        to->turn[WAIST][0] = 0.14f;
-        break;
-    case COOP_ACT_BACK: stride(to, -2.0f * PI * t / 1.0f, 0.34f, 0.45f, 0.2f); break;
-    case COOP_ACT_LEFT: side_step(to, 2.0f * PI * t / 0.8f, -1.0f); break;
-    case COOP_ACT_RIGHT: side_step(to, 2.0f * PI * t / 0.8f, 1.0f); break;
     case COOP_ACT_ATTACK: swing(to, t); break;
     case COOP_ACT_CAST: cast(to, t); break;
     case COOP_ACT_HURT: flinch(to, t); break;
@@ -201,22 +169,21 @@ static void act_target(const CoopMove *move, float t, CoopMove *to) {
 }
 
 void CoopMove_Begin(CoopMove *move, uint8_t act) {
-    int strides = (move->act == COOP_ACT_WALK && act == COOP_ACT_RUN) || (move->act == COOP_ACT_RUN && act == COOP_ACT_WALK);
-
-    move->act = act < COOP_ACT_COUNT ? act : COOP_ACT_STAND;
-    if (!strides) {
-        move->act_frame = 0;
-    }
+    move->act = act < COOP_ACT_COUNT ? act : COOP_ACT_NONE;
+    move->act_frame = 0;
 }
 
-void CoopMove_Step(CoopMove *move, const CoopSkeleton *skeleton, float frames_a_second) {
+static void stance_feet(const CoopSkeleton *skeleton, CoopFootHome homes[COOP_FEET]);
+
+void CoopMove_Step(CoopMove *move, const CoopSkeleton *skeleton, const float travel[3], float facing, float frames_a_second) {
     float t = (float)move->act_frame / frames_a_second, most = act_seconds(move->act);
     float ease = 1.0f - expf(-1.0f / (EASE_SECONDS * frames_a_second));
+    CoopFootHome homes[COOP_FEET];
     CoopMove to;
     int i, axis;
 
     if (most > 0.0f && t >= most) {
-        CoopMove_Begin(move, COOP_ACT_STAND);
+        CoopMove_Begin(move, COOP_ACT_NONE);
         t = 0.0f;
     }
     act_target(move, t, &to);
@@ -229,6 +196,8 @@ void CoopMove_Step(CoopMove *move, const CoopSkeleton *skeleton, float frames_a_
     move->pitch += (to.pitch - move->pitch) * ease;
     move->act_frame++;
     move->stance_frame = skeleton->frames > 1 ? (move->stance_frame + 1) % (skeleton->frames - 1) : 0;
+    stance_feet(skeleton, homes);
+    CoopGait_Step(&move->gait, homes, travel, facing, 1.0f / frames_a_second);
 }
 
 /* ---- The bones ---------------------------------------------------------------------------------- */
@@ -284,8 +253,10 @@ static void multiply(const float parent[16], const float child[16], float out[16
     }
 }
 
-void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float bones[COOP_POSE_BONES][16]) {
-    const float tip_turn[3] = {move->pitch, 0.0f, 0.0f}, nowhere[3] = {0.0f, 0.0f, 0.0f};
+/* the bones with these turns on top of the stance, and the hips moved and tipped over */
+static void chain(const CoopSkeleton *skeleton, float frame, const float turns[COOP_POSE_BONES][3], const float hips[3], float pitch,
+                  float bones[COOP_POSE_BONES][16]) {
+    const float tip_turn[3] = {pitch, 0.0f, 0.0f}, nowhere[3] = {0.0f, 0.0f, 0.0f};
     float tip[16];
     int i, axis;
 
@@ -294,9 +265,9 @@ void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float
         int bone = skeleton->order[i], parent = skeleton->bones[bone].parent;
         float place[3], turn[3], local[16];
 
-        stance_bone(skeleton, bone, (float)move->stance_frame, place, turn);
+        stance_bone(skeleton, bone, frame, place, turn);
         for (axis = 0; axis < 3; axis++) {
-            turn[axis] += move->turn[bone][axis];
+            turn[axis] += turns[bone][axis];
         }
         place_matrix(turn, place, local);
         if (parent >= 0) {
@@ -306,8 +277,148 @@ void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float
         /* the hips: what tips the figure over turns it about them, and they come down with it */
         local[12] = local[13] = local[14] = 0.0f;
         multiply(tip, local, bones[bone]);
-        bones[bone][12] = place[0];
-        bones[bone][13] = place[1] * cosf(move->pitch) - move->lift;
-        bones[bone][14] = place[2];
+        bones[bone][12] = place[0] + hips[0];
+        bones[bone][13] = place[1] * cosf(pitch) + hips[1];
+        bones[bone][14] = place[2] + hips[2];
+    }
+}
+
+/* ---- The legs, to where the feet are ---------------------------------------------------------------- */
+
+typedef struct {
+    int thigh, shin, foot;
+} LegBones;
+
+static const LegBones legs[COOP_FEET] = {{RIGHT_THIGH, RIGHT_SHIN, RIGHT_FOOT}, {LEFT_THIGH, LEFT_SHIN, LEFT_FOOT}};
+
+static void stance_chain(const CoopSkeleton *skeleton, float bones[COOP_POSE_BONES][16]) {
+    static const float still[COOP_POSE_BONES][3], nowhere[3];
+
+    chain(skeleton, 0.0f, still, nowhere, 0.0f, bones);
+}
+
+static float yaw_of(const float bone[16]) {
+    return atan2f(bone[8], bone[10]);
+}
+
+static void stance_feet(const CoopSkeleton *skeleton, CoopFootHome homes[COOP_FEET]) {
+    float bones[COOP_POSE_BONES][16];
+    int i;
+
+    stance_chain(skeleton, bones);
+    for (i = 0; i < COOP_FEET; i++) {
+        const float *foot = bones[legs[i].foot];
+        memcpy(homes[i].ankle, foot + 12, sizeof(homes[i].ankle));
+        homes[i].yaw = yaw_of(foot);
+    }
+}
+
+/* the foot as it is in the stance, turned to where it points now and rolled about its own side */
+static void turn_foot(float foot[16], const float stance[16], float pitch, float yaw) {
+    const float back[3] = {0.0f, -yaw_of(stance), 0.0f}, on[3] = {pitch, yaw, 0.0f}, nowhere[3] = {0.0f, 0.0f, 0.0f};
+    float square[16], flat[16], turned[16];
+
+    place_matrix(back, nowhere, square);
+    multiply(square, stance, flat);
+    place_matrix(on, nowhere, square);
+    multiply(square, flat, turned);
+    memcpy(foot, turned, 12 * sizeof(float));
+}
+
+static void place_leg(const LegBones *leg, const float stance[COOP_POSE_BONES][16], const CoopGaitPose *pose, int i, float grip,
+                      float bones[COOP_POSE_BONES][16]) {
+    float *thigh = bones[leg->thigh], *shin = bones[leg->shin], *foot = bones[leg->foot];
+    float stance_way[3], way[3], ankle[3], points = 0.5f * (pose->foot_yaw[i] + pose->hips_turn);
+    int axis;
+
+    CoopLeg_KneeWay(stance[leg->thigh], stance[leg->shin], stance[leg->foot], stance_way);
+    way[0] = -sinf(points);
+    way[1] = 0.0f;
+    way[2] = -cosf(points);
+    for (axis = 0; axis < 3; axis++) {
+        way[axis] = stance_way[axis] * (1.0f - pose->pace) + 20.0f * way[axis] * (pose->pace + 0.02f);
+        ankle[axis] = foot[12 + axis] + (pose->ankle[i][axis] - foot[12 + axis]) * grip;
+    }
+    if (grip > 0.5f) {
+        turn_foot(foot, stance[leg->foot], pose->foot_pitch[i], pose->foot_yaw[i]);
+    }
+    CoopLeg_Reach(thigh, shin, foot, ankle, way);
+}
+
+/* How much lower the hips must be for the standing legs to reach their feet */
+static float drop_to_reach(const CoopMove *move, const CoopGaitPose *pose, const float bones[COOP_POSE_BONES][16]) {
+    float drop = 0.0f;
+    int i;
+
+    for (i = 0; i < COOP_FEET; i++) {
+        const float *hip = bones[legs[i].thigh] + 12, *knee = bones[legs[i].shin] + 12, *heel = bones[legs[i].foot] + 12, *to = pose->ankle[i];
+        float length = hypotf(hypotf(knee[0] - hip[0], knee[1] - hip[1]), knee[2] - hip[2]) + hypotf(hypotf(heel[0] - knee[0], heel[1] - knee[1]), heel[2] - knee[2]);
+        float across = hypotf(to[0] - hip[0], to[2] - hip[2]), reach = 0.985f * length;
+        float need = to[1] - hip[1] - sqrtf(fmaxf(0.0f, reach * reach - across * across));
+
+        /* (less of a foot that is leaving or coming, so that the hips do not jump) */
+        if (move->gait.feet[i].lifted) {
+            float swing = move->gait.feet[i].swing;
+            need *= fmaxf(0.0f, 1.0f - 4.0f * fminf(swing, 1.0f - swing));
+        }
+        drop = fmaxf(drop, need);
+    }
+    return fminf(drop, 20.0f);
+}
+
+/* (a skeleton from a mod may have its legs elsewhere) */
+static int has_legs(const CoopSkeleton *skeleton) {
+    int i;
+
+    for (i = 0; i < COOP_FEET; i++) {
+        if (skeleton->bones[legs[i].thigh].parent != HIPS || skeleton->bones[legs[i].shin].parent != legs[i].thigh ||
+            skeleton->bones[legs[i].foot].parent != legs[i].shin) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void add_walk(const CoopGaitPose *pose, float stance_hips_yaw, float grip, float turns[COOP_POSE_BONES][3]) {
+    /* (the stance stands aslant: going somewhere, the hips square up under a chest that stays as it is) */
+    float hips_turn = (pose->hips_turn - 0.7f * pose->pace * stance_hips_yaw) * grip;
+
+    turns[HIPS][1] += hips_turn;
+    turns[WAIST][1] -= hips_turn;
+    turns[WAIST][0] += pose->lean * grip;
+    turns[CHEST][1] += pose->chest_turn * grip;
+    turns[RIGHT_SHOULDER][0] += pose->arm_swing * grip;
+    turns[LEFT_SHOULDER][0] -= pose->arm_swing * grip;
+    turns[RIGHT_FOREARM][0] -= pose->arm_bend * grip;
+    turns[LEFT_FOREARM][0] -= pose->arm_bend * grip;
+}
+
+void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float bones[COOP_POSE_BONES][16]) {
+    float grip = 1.0f - ramp(fabsf(move->pitch), 0.1f, 0.9f); /* a figure falling over leaves the ground with its feet */
+    float stance[COOP_POSE_BONES][16], turns[COOP_POSE_BONES][3], hips[3] = {0.0f, -move->lift, 0.0f};
+    CoopFootHome homes[COOP_FEET];
+    CoopGaitPose pose;
+    float drop;
+    int i;
+
+    memcpy(turns, move->turn, sizeof(turns));
+    if (!move->gait.placed || !has_legs(skeleton)) {
+        chain(skeleton, (float)move->stance_frame, turns, hips, move->pitch, bones);
+        return;
+    }
+    stance_chain(skeleton, stance);
+    stance_feet(skeleton, homes);
+    CoopGait_Pose(&move->gait, homes, &pose);
+    add_walk(&pose, yaw_of(stance[HIPS]), grip, turns);
+    for (i = 0; i < 3; i++) {
+        hips[i] += pose.hips[i] * grip;
+    }
+    chain(skeleton, (float)move->stance_frame, turns, hips, move->pitch, bones);
+    drop = drop_to_reach(move, &pose, bones) * grip;
+    for (i = 0; i < COOP_POSE_BONES; i++) {
+        bones[i][13] += drop;
+    }
+    for (i = 0; i < COOP_FEET && grip > 0.0f; i++) {
+        place_leg(&legs[i], stance, &pose, i, grip, bones);
     }
 }
