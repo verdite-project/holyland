@@ -4,9 +4,12 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <future>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -71,12 +74,13 @@ int main() {
     config.certificatePemFile = service_certificate;
     config.keyPemFile = service_key;
     rtc::WebSocketServer service(config);
-    std::shared_ptr<rtc::WebSocket> kept;
-    service.onClient([&](std::shared_ptr<rtc::WebSocket> client) { kept = std::move(client); });
+    std::vector<std::shared_ptr<rtc::WebSocket>> clients; // (the service's thread alone touches it)
+    service.onClient([&](std::shared_ptr<rtc::WebSocket> client) { clients.push_back(std::move(client)); });
 
     const bool right = opens(service.port(), service_certificate), wrong = opens(service.port(), another_certificate);
     std::printf("the certificate trusted: %s; another trusted: %s\n", right ? "opens" : "REFUSED", wrong ? "OPENS" : "refused");
-    service.stop();
-    kept.reset();
-    return right && !wrong ? 0 : 1;
+    std::fflush(stdout);
+    // Nothing is taken down. The one refused may have left while a thread of the library's still signs its handshake, with a key that
+    // only the service and its connections own; the library has no way to wait for that. (The game is never the service.)
+    std::_Exit(right && !wrong ? 0 : 1);
 }
