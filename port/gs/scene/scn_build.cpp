@@ -5168,10 +5168,18 @@ private:
     }
 
     // ---- The GIF's batches (pcr_canvas.cpp's) ----
+    // HDR: a draw of the 2D (F_SCN_WHITE_MOST's) that adds its light to the picture's, the HUD's orb. The GPU's blend would
+    // go on above white: the shader's, from a copy of what is under it, stops there (pcr_prim.h's blended)
+    bool adds_over_white(const DrawState &s) const {
+        const bool blends = bits(s.prim, 6, 1) != 0, tests_z = bits(s.test, 16, 1) != 0 && bits(s.test, 17, 2) != 1;
+        const uint64_t a = bits(s.alpha, 0, 2), b = bits(s.alpha, 2, 2), d = bits(s.alpha, 6, 2);
+        return hdr_ && blends && !tests_z && a == 0 && b == 2 && d == 1; // ((Cs - 0) * C + Cd)
+    }
+
     void open_batch(const DrawState &s, const GifPrimitive &p) {
         batch_ = Batch();
         batch_.state = s;
-        batch_.shader_blend = !choose_blend(s.alpha, bits(s.prim, 6, 1) != 0).supported;
+        batch_.shader_blend = !choose_blend(s.alpha, bits(s.prim, 6, 1) != 0).supported || adds_over_white(s);
         if (bits(s.prim, 4, 1)) {
             uint32_t cols = 0, rows = 0;
             texels_read(p, s.tex0, cols, rows);

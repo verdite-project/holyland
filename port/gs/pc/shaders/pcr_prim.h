@@ -517,6 +517,11 @@ uvec3 blended(uvec4 cs) {
     int ad = (pc.alpha & 0x40000u) != 0u ? 0x80 : int(cd.a);
     int c = sel_c == 0u ? int(cs.a) : sel_c == 1u ? ad : int((pc.alpha >> 8) & 0xFFu);
     ivec3 r = (((a - b) * c) >> 7) + dd;
+#ifdef SCN_HDR
+    if (scn_hdr && (pc.flags & PCR_F_SCN_WHITE_MOST) != 0u) {
+        r = min(r, max(d, ivec3(255))); // (the 2D adds light up to white, and takes none from what is brighter)
+    }
+#endif
     return (pc.alpha & 0x10000u) != 0u ? uvec3(clamp(r, 0, int(PCR_TARGET_MOST))) : uvec3(r & 0xFF);
 }
 

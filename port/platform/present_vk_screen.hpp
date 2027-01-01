@@ -17,6 +17,7 @@ struct ScreenVkSetup {
     VkPhysicalDevice gpu;
     VkDevice device;
     VkRenderPass pass; // the presenter's: one colour attachment, loaded and stored
+    VkRenderPass hdr_pass; // hdr_vk_shaded_pass, an HDR picture's (port/hdr.h); null: none is drawn
     uint32_t frames;   // command buffers in flight: each has its own sets and lines image
 };
 
@@ -24,6 +25,7 @@ struct ScreenVkSetup {
 struct ScreenVkDraw {
     int shader;            // PORT_SCREEN_, not PORT_SCREEN_OFF
     VkImageView picture;   // the picture at its own size, in the GENERAL layout, written before the command buffer
+    bool hdr;              // the picture is RGBA16 over PORT_HDR_RANGE, and drawn in the setup's hdr_pass
     PortScreenGrid grid;   // port_screen_grid's for the picture and the letterbox
     int x, y, w, h;        // the letterbox in the window's pixels
     int mask;              // PORT_CRT_MASK_ (Hyllian's)
@@ -43,6 +45,6 @@ bool screen_vk_up();
 // (each beam filtered along its line into the slot's lines image). False (logged once) when the draw cannot be made:
 // the caller copies the picture instead and does not call screen_vk_draw.
 bool screen_vk_prepare(VkCommandBuffer cmd, uint32_t slot, const ScreenVkDraw &draw);
-// Inside the presenter's render pass, after screen_vk_prepare returned true for the same draw: the shader into the
+// Inside the presenter's render pass (draw.hdr: the HDR one), after screen_vk_prepare returned true for the same draw: the shader into the
 // letterbox (the part of it inside the window, width x height pixels)
 void screen_vk_draw(VkCommandBuffer cmd, uint32_t slot, const ScreenVkDraw &draw, uint32_t width, uint32_t height);

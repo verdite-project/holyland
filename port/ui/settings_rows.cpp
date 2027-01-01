@@ -574,6 +574,9 @@ const char *hdr_note() {
     case PORT_VK_HDR_NOT_OFFERED:
         return "This screen or system doesn't offer HDR.";
     case PORT_VK_HDR_NO_ROOM:
+        return "Normal white is as bright as this screen gets now, so nothing can shine brighter. Turn Picture "
+               "Brightness down.";
+    case PORT_VK_HDR_SCREEN_OFF:
         return "No HDR on this screen now. Turn HDR on in your system's display settings. If it is on, turn the SDR "
                "brightness there down.";
     default:
@@ -651,8 +654,7 @@ const SettingRow display_rows[] = {
     {"HDR", "", RowKind::heading},
     {"HDR",
      "For HDR screens: fire, lava and magic shine brighter than white, as bright as the game works them out. The PS2 cut "
-     "that light off. HDR must be on in your system's display settings too. The CRT and Retro screen shaders stay at "
-     "normal brightness.",
+     "that light off. HDR must be on in your system's display settings too.",
      RowKind::toggle, on_off, {}, get_hdr, set_hdr, nullptr, nullptr, nullptr, hdr_can, hdr_overridden, hdr_note},
     {"Picture Brightness", "How bright normal white is. The rest of the picture follows it.", RowKind::number, {},
      {PORT_HDR_WHITE_LEAST, PORT_HDR_WHITE_MOST, 20}, get_hdr_white, set_hdr_white, nullptr, describe_nits, hdr_on},

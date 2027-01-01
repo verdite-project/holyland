@@ -35,6 +35,16 @@ layout(push_constant) uniform ScreenConstants {
 
 layout(location = 0) out vec4 out_color;
 
+// An HDR window's (port/include/port/hdr.h): the picture and the pass's target hold a colour over PORT_HDR_RANGE, light
+// above white kept. Without it every line below is what it was for an ordinary window.
+layout(constant_id = 0) const bool hdr_picture = false;
+#define LIGHT_MOST (hdr_picture ? 4.0 : 1.0) // (PORT_HDR_RANGE)
+
+// A display value written to the target
+vec4 shown(vec3 c) {
+    return vec4(hdr_picture ? c / LIGHT_MOST : c, 1.0);
+}
+
 // 0..1 across the letterbox, top left first.
 vec2 screen_uv() {
     return (gl_FragCoord.xy - screen.rect.xy) / screen.rect.zw;
@@ -43,7 +53,8 @@ vec2 screen_uv() {
 // One of the picture's texels, clamped to its edge.
 vec3 picture_texel(ivec2 texel) {
     ivec2 size = textureSize(picture, 0);
-    return texelFetch(picture, clamp(texel, ivec2(0), size - 1), 0).rgb;
+    vec3 c = texelFetch(picture, clamp(texel, ivec2(0), size - 1), 0).rgb;
+    return hdr_picture ? c * LIGHT_MOST : c;
 }
 
 // A cell of the game's grid: the picture's texel at the centre of each of the cell's game lines (averaged), at
@@ -87,5 +98,5 @@ vec3 to_linear(vec3 c) {
     return pow(c, vec3(2.2));
 }
 vec3 to_display(vec3 c) {
-    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+    return pow(clamp(c, 0.0, hdr_picture ? pow(LIGHT_MOST, 2.2) : 1.0), vec3(1.0 / 2.2));
 }

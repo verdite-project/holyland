@@ -54,6 +54,16 @@ VkRenderPass hdr_vk_window_pass();
 // What the screen is told of the picture, where the driver takes it (VK_EXT_hdr_metadata): its most light
 void hdr_vk_tell_screen(VkSwapchainKHR swapchain, float white_nits, float peak_nits);
 
+// The image a screen shader draws an HDR picture into (present_vk_screen.hpp), the window's size, over PORT_HDR_RANGE: it is
+// then the HdrVkDraw's picture. Its pass clears it to black and leaves it in the GENERAL layout, to be read by the draws
+// below.
+struct HdrVkShaded {
+    VkImageView view = VK_NULL_HANDLE;
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+};
+VkRenderPass hdr_vk_shaded_pass(); // (from hdr_vk_open)
+HdrVkShaded hdr_vk_shaded();       // (from hdr_vk_fit)
+
 // The overlay, and the image hdr_vk_draw_ordinary's picture is made in for screenshots
 const HdrVkImage &hdr_vk_overlay();
 const HdrVkImage &hdr_vk_ordinary();

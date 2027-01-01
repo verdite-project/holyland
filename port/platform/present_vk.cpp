@@ -570,12 +570,32 @@ VkSurfaceFormatKHR hdr_format_offered() {
     return hdr_vk_format(formats.data(), count);
 }
 
-// What the window's screen can show now. headroom: its most light in times normal white's, 1 none (HDR off in the
-// system's settings, or its normal white turned up to the screen's most); 0 not known: X11 says nothing, gamescope's
-// either, where a surface that offers HDR10 is in HDR.
+// What the window's screen shows now, by the system
 struct ScreenLight {
-    float headroom = 0, peak_nits = 0; // (peak_nits: in the HDR10 signal; 0 not known)
+    bool hdr = true;     // it is in HDR, or the system does not say: X11, gamescope's too, where a surface that offers
+                         // HDR10 is in HDR
+    float peak_nits = 0; // its most light in the HDR10 signal; 0 not known
 };
+
+// Wayland's: KWin dims an idle PC's screens, and is asked to by its brightness slider, by their normal white alone, so that
+// headroom is no sign of HDR: an SDR screen has some while dimmed, an HDR one none at full SDR brightness. The screen's most
+// light is the sign, 200 nits or so in SDR whatever the screen. SDL tells no white under 80 nits, and with it the most is
+// not known: the screen is then what it was.
+ScreenLight wayland_light(float headroom, float white_nits) {
+    constexpr float SDR_MOST_NITS = 250;
+    constexpr float SIGNAL_WHITE_NITS = 203; // (an HDR10 signal's, shown as the system's normal white, the rest in proportion)
+    static SDL_DisplayID display = 0;
+    static bool display_hdr = false;
+    const SDL_DisplayID now = SDL_GetDisplayForWindow(pr.window);
+    if (white_nits > 80.0f) {
+        display_hdr = headroom * white_nits > SDR_MOST_NITS;
+    } else if (now != display) {
+        display_hdr = false;
+    }
+    display = now;
+    return {display_hdr, headroom * SIGNAL_WHITE_NITS};
+}
+
 ScreenLight screen_light() {
     static const bool forced = getenv("KF4_HDR_WINDOW") && std::strcmp(getenv("KF4_HDR_WINDOW"), "1") == 0;
     const char *driver = SDL_GetCurrentVideoDriver();
@@ -583,46 +603,32 @@ ScreenLight screen_light() {
         return {};
     }
     const SDL_PropertiesID window = SDL_GetWindowProperties(pr.window);
-    ScreenLight light;
-    // (normal white in units of 80 nits)
+    const float headroom = std::max(1.0f, SDL_GetFloatProperty(window, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f));
     const float white_nits = 80.0f * SDL_GetFloatProperty(window, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
-    light.headroom = std::max(1.0f, SDL_GetFloatProperty(window, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f));
-    light.peak_nits = light.headroom * white_nits;
     if (driver != nullptr && std::strcmp(driver, "wayland") == 0) {
-        // KWin dims an idle PC's screens by their normal white alone, which reads as headroom on an SDR screen too: one is
-        // told by its most light, 200 nits whatever it is, and by a white below the 80 SDL stops at
-        constexpr float SDR_SCREEN_MOST_NITS = 250;
-        if (white_nits <= 80.0f || light.peak_nits <= SDR_SCREEN_MOST_NITS) {
-            light.headroom = 1.0f;
-        }
-        // (an HDR10 signal's 203 nits are shown as the system's normal white, and the rest in proportion)
-        constexpr float SIGNAL_WHITE_NITS = 203;
-        light.peak_nits = light.headroom * SIGNAL_WHITE_NITS;
+        return wayland_light(headroom, white_nits);
     }
-    return light;
+    return {headroom > 1.01f, headroom * white_nits};
 }
 
 // (each picture) Whether the window is to be an HDR one, and how bright its picture is
 bool hdr_asked() {
     const ScreenLight light = screen_light();
-    const bool no_room = light.headroom > 0 && light.headroom <= 1.01f;
-    static float headroom_logged = -1;
-    if (port_options.hdr && light.headroom != headroom_logged) {
-        headroom_logged = light.headroom;
-        std::fprintf(stderr, "[present] HDR: the screen shows up to %.2f times normal white (0: not told), %.0f nits\n",
-                     double(light.headroom), double(light.peak_nits));
-    }
     if (!port_options.hdr) {
         pr.hdr_failed = false;
-    }
-    if (hdr_state.load(std::memory_order_relaxed) != PORT_VK_HDR_NOT_OFFERED) {
-        hdr_state.store(no_room ? PORT_VK_HDR_NO_ROOM : PORT_VK_HDR_READY, std::memory_order_relaxed);
     }
     pr.hdr_white = float(port_settings.hdr_white);
     pr.hdr_peak = port_settings.hdr_peak > 0 ? float(port_settings.hdr_peak)
                   : light.peak_nits > 0      ? light.peak_nits
                                              : float(PORT_HDR_PEAK_DEFAULT);
-    return port_options.hdr && !no_room && !pr.hdr_failed;
+    if (hdr_state.load(std::memory_order_relaxed) != PORT_VK_HDR_NOT_OFFERED) {
+        constexpr float ROOM_LEAST = 1.1f; // (under it nothing looks brighter than white)
+        hdr_state.store(!light.hdr                                    ? PORT_VK_HDR_SCREEN_OFF
+                        : pr.hdr_peak < pr.hdr_white * ROOM_LEAST ? PORT_VK_HDR_NO_ROOM
+                                                                  : PORT_VK_HDR_READY,
+                        std::memory_order_relaxed);
+    }
+    return port_options.hdr && light.hdr && !pr.hdr_failed;
 }
 
 bool make_swapchain() {
@@ -1784,7 +1790,7 @@ extern "C" int port_vk_open(void *sdl_window) {
         std::fprintf(stderr, "[present] no pipeline for the sharpening: the PC renderer sharpens the pictures\n");
         free_sharpen();
     }
-    ScreenVkSetup screen_setup = {pr.get_instance_proc_addr, pr.instance, pr.gpu, pr.device, pr.pass, FRAMES};
+    ScreenVkSetup screen_setup = {pr.get_instance_proc_addr, pr.instance, pr.gpu, pr.device, pr.pass, hdr_vk_shaded_pass(), FRAMES};
     screen_vk_open(screen_setup); // (logged: without it the picture is copied as before)
 #ifdef KF4_HAVE_PLAYER_UI
     UiVkSetup ui_setup = {pr.get_instance_proc_addr, pr.instance, pr.gpu, pr.device, pr.pass, FRAMES};
@@ -1973,9 +1979,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     port_video_fit(int(pr.extent.width), int(pr.extent.height), &x, &y, &w, &h);
     // (a screen shader draws from the picture at its own size: the PC renderer need not scale it)
     const int screen_shader = screen_vk_up() ? port_video_screen_shader() : PORT_SCREEN_OFF;
-    // (HDR pictures for an HDR window alone; not for a screen shader, whose maths is a CRT's, of light up to white: its
-    // picture is shown at normal white)
-    gsr_set_hdr(pr.hdr_made && screen_shader == PORT_SCREEN_OFF);
+    gsr_set_hdr(pr.hdr_made); // (HDR pictures for an HDR window alone)
     {
         int scaling = port_video_scaling();
         float sharpen = port_video_sharpen();
@@ -2094,6 +2098,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     if (screen_here) {
         screen.shader = screen_shader;
         screen.picture = VkImageView(scanout.image_view);
+        screen.hdr = scanout.hdr;
         screen.grid = port_screen_grid(int(scanout.width), int(scanout.height), port_gs_native_scale_x(),
                                        port_gs_native_scale(), h);
         screen.x = x;
@@ -2148,6 +2153,25 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         under.w = w;
         under.h = h;
         under.filter = !scaled && port_video_scaling() != PORT_SCALING_SHARP ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    }
+    if (hdr_under && screen_here) {
+        // (the screen shader's picture, the window's size, is the one under the overlay)
+        const HdrVkShaded shaded = hdr_vk_shaded();
+        const VkClearValue black = {{{0, 0, 0, 1}}};
+        VkRenderPassBeginInfo pass = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        pass.renderPass = hdr_vk_shaded_pass();
+        pass.framebuffer = shaded.framebuffer;
+        pass.renderArea.extent = pr.extent;
+        pass.clearValueCount = 1;
+        pass.pClearValues = &black;
+        vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
+        screen_vk_draw(cmd, pr.frame, screen, pr.extent.width, pr.extent.height);
+        vk.vkCmdEndRenderPass(cmd);
+        under.picture = shaded.view;
+        under.x = under.y = 0;
+        under.w = int(pr.extent.width);
+        under.h = int(pr.extent.height);
+        under.filter = VK_FILTER_NEAREST;
     }
     under.white_nits = pr.hdr_white;
     under.peak_nits = pr.hdr_peak;

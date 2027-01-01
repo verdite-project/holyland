@@ -67,6 +67,9 @@ struct Constants {
 };
 const uint32_t SHOWN_PICTURE = 1, SHOWN_OVERLAY = 2;
 
+// A screen shader's picture: as the renderer's own HDR ones (pcr_hdr_constant.h's HDR_PICTURE_FORMAT)
+const VkFormat SHADED_FORMAT = VK_FORMAT_R16G16B16A16_UNORM;
+
 struct OwnImage {
     HdrVkImage shown; // (what the presenter gets)
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -87,12 +90,13 @@ struct Drawer {
     std::array<VkDescriptorSet, MAX_SLOTS> sets = {};
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline ordinary_pipeline = VK_NULL_HANDLE;
+    VkRenderPass shaded_pass = VK_NULL_HANDLE; // (a screen shader's, into shaded)
     // the swapchain's (hdr_vk_fit)
     VkFormat window_format = VK_FORMAT_UNDEFINED;
     VkRenderPass window_pass = VK_NULL_HANDLE;
     VkPipeline window_pipeline = VK_NULL_HANDLE;
     uint32_t width = 0, height = 0;
-    OwnImage overlay, ordinary;
+    OwnImage overlay, ordinary, shaded;
 };
 Drawer d;
 
@@ -121,11 +125,11 @@ void free_image(OwnImage &i) {
     i = OwnImage();
 }
 
-// An image the presenter's pass draws into, copied to and from as the swapchain's are, and read by the shader
-bool make_image(OwnImage &i, uint32_t width, uint32_t height) {
+// An image of the format that pass draws into, copied to and from as the swapchain's are, and read by the shader
+bool make_image(OwnImage &i, VkFormat format, VkRenderPass pass, uint32_t width, uint32_t height) {
     VkImageCreateInfo info = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     info.imageType = VK_IMAGE_TYPE_2D;
-    info.format = d.ordinary_format;
+    info.format = format;
     info.extent = {width, height, 1};
     info.mipLevels = 1;
     info.arrayLayers = 1;
@@ -155,14 +159,14 @@ bool make_image(OwnImage &i, uint32_t width, uint32_t height) {
     VkImageViewCreateInfo view = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     view.image = i.shown.image;
     view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = d.ordinary_format;
+    view.format = format;
     view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     if (d.vk.vkCreateImageView(d.device, &view, nullptr, &i.view) != VK_SUCCESS) {
         i.view = VK_NULL_HANDLE;
         return false;
     }
     VkFramebufferCreateInfo fb = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-    fb.renderPass = d.ordinary_pass;
+    fb.renderPass = pass;
     fb.attachmentCount = 1;
     fb.pAttachments = &i.view;
     fb.width = width;
@@ -326,6 +330,51 @@ VkRenderPass make_window_pass(VkFormat format) {
     return d.vk.vkCreateRenderPass(d.device, &info, nullptr, &made) == VK_SUCCESS ? made : VK_NULL_HANDLE;
 }
 
+// A screen shader's pass: cleared, then read by this module's shader
+VkRenderPass make_shaded_pass() {
+    VkAttachmentDescription colour = {};
+    colour.format = SHADED_FORMAT;
+    colour.samples = VK_SAMPLE_COUNT_1_BIT;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    colour.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colour.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    colour.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    colour.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+    VkAttachmentReference ref = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass = {};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &ref;
+    // (the frame before read it, in the same queue; this one's draws read it after)
+    VkSubpassDependency around[2] = {};
+    around[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    around[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    around[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    around[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    around[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    around[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    around[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    around[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    around[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    around[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    VkRenderPassCreateInfo info = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    info.attachmentCount = 1;
+    info.pAttachments = &colour;
+    info.subpassCount = 1;
+    info.pSubpasses = &subpass;
+    info.dependencyCount = 2;
+    info.pDependencies = around;
+    VkRenderPass made = VK_NULL_HANDLE;
+    return d.vk.vkCreateRenderPass(d.device, &info, nullptr, &made) == VK_SUCCESS ? made : VK_NULL_HANDLE;
+}
+
+void free_images() {
+    free_image(d.overlay);
+    free_image(d.ordinary);
+    free_image(d.shaded);
+}
+
 void free_window() {
     if (d.window_pipeline != VK_NULL_HANDLE) {
         d.vk.vkDestroyPipeline(d.device, d.window_pipeline, nullptr);
@@ -389,6 +438,7 @@ bool hdr_vk_open(const HdrVkSetup &setup) {
     d.vk.vkGetPhysicalDeviceMemoryProperties(setup.gpu, &d.memory_types);
     d.up = true; // (from here hdr_vk_close frees what was made)
     if (!make_sampler(VK_FILTER_NEAREST, &d.nearest) || !make_sampler(VK_FILTER_LINEAR, &d.linear) || !make_layouts() ||
+        (d.shaded_pass = make_shaded_pass()) == VK_NULL_HANDLE ||
         (d.ordinary_pipeline = make_pipeline(d.ordinary_pass, VK_FALSE)) == VK_NULL_HANDLE) {
         std::fprintf(stderr, "[hdr] the HDR window's pipeline could not be made: no HDR\n");
         hdr_vk_close();
@@ -401,9 +451,11 @@ void hdr_vk_close() {
     if (!d.up) {
         return;
     }
-    free_image(d.overlay);
-    free_image(d.ordinary);
+    free_images();
     free_window();
+    if (d.shaded_pass != VK_NULL_HANDLE) {
+        d.vk.vkDestroyRenderPass(d.device, d.shaded_pass, nullptr);
+    }
     if (d.ordinary_pipeline != VK_NULL_HANDLE) {
         d.vk.vkDestroyPipeline(d.device, d.ordinary_pipeline, nullptr);
     }
@@ -457,11 +509,11 @@ bool hdr_vk_fit(VkFormat swapchain, uint32_t width, uint32_t height) {
     if (d.overlay.shown.image != VK_NULL_HANDLE && d.width == width && d.height == height) {
         return true;
     }
-    free_image(d.overlay);
-    free_image(d.ordinary);
-    if (!make_image(d.overlay, width, height) || !make_image(d.ordinary, width, height)) {
-        free_image(d.overlay);
-        free_image(d.ordinary);
+    free_images();
+    if (!make_image(d.overlay, d.ordinary_format, d.ordinary_pass, width, height) ||
+        !make_image(d.ordinary, d.ordinary_format, d.ordinary_pass, width, height) ||
+        !make_image(d.shaded, SHADED_FORMAT, d.shaded_pass, width, height)) {
+        free_images();
         std::fprintf(stderr, "[hdr] no images for an HDR window of %ux%u\n", width, height);
         return false;
     }
@@ -488,6 +540,14 @@ void hdr_vk_tell_screen(VkSwapchainKHR swapchain, float white_nits, float peak_n
     told.minLuminance = 0.0f;
     told.maxFrameAverageLightLevel = white_nits;
     d.vk.vkSetHdrMetadataEXT(d.device, 1, &swapchain, &told);
+}
+
+VkRenderPass hdr_vk_shaded_pass() {
+    return d.shaded_pass;
+}
+
+HdrVkShaded hdr_vk_shaded() {
+    return {d.shaded.view, d.shaded.shown.framebuffer};
 }
 
 const HdrVkImage &hdr_vk_overlay() {
