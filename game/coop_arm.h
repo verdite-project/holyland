@@ -5,6 +5,7 @@
 #define COOP_ARM_H
 
 #include "coop_bones.h"
+#include "coop_hand.h"
 #include "coop_swing.h"
 
 #define COOP_LOOK_CHEST 0.35f /* how much of its player's look the chest follows; the arms do the rest */
@@ -14,6 +15,7 @@ typedef struct {
     float part;       /* of the motion there is to be, 0 to 1 */
     float moving;     /* 0 standing in the stance, to 1 walking or thrown about: how far it is to be kept clear of itself beside the motion */
     float left_free;  /* 0 to 1: how far the left hand is off a two-handed weapon, at something else */
+    CoopHandle handle; /* of what the right hand has: a second hand goes onto it */
     uint8_t shielded; /* the empty arm of the motion has a shield on it, and keeps it before the body */
 } CoopArmsWay;
 

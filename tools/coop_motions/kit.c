@@ -82,6 +82,13 @@ void kit_tip(Kit *kit, float tip[3]) {
     memcpy(tip, kit->file.tip, sizeof(kit->file.tip));
 }
 
+/* the middle's x and y, the radius, the edge's angle */
+void kit_handle(Kit *kit, float handle[4]) {
+    memcpy(handle, kit->skeleton.handle.middle, sizeof(kit->skeleton.handle.middle));
+    handle[2] = kit->skeleton.handle.radius;
+    handle[3] = kit->skeleton.handle.edge;
+}
+
 /* frames `first`, and `step` on from that: the bones, both arms' joints, and the pose */
 void kit_play(Kit *kit, int part, float look, float first, float step, int count, float *bones, float *joints, float *poses) {
     int i;

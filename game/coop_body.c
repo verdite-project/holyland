@@ -164,7 +164,7 @@ static void wield(CoopSkeleton *skeleton, const CoopWorn *worn) {
 }
 
 /* the model file and its textures of these things worn, at out; where the textures start, 0: not made */
-static size_t make_model(const CoopWorn *worn, char *out) {
+static size_t make_model(const CoopWorn *worn, const CoopGrips *grips, char *out) {
     /* (an empty hand has a file too, an empty mesh: left out, or the shield's would hide the second weapon) */
     const int items[COOP_PIECE_COUNT] = {
         ITEM_WORN_FIRST + worn->legs, ITEM_WORN_FIRST + worn->body, ITEM_WORN_FIRST + worn->head, ITEM_WORN_FIRST + worn->arms,
@@ -186,7 +186,7 @@ static size_t make_model(const CoopWorn *worn, char *out) {
         files[i].data = data[i];
         ok = data[i] != NULL;
     }
-    if (ok && CoopFigure_Build(files, (uint8_t *)out, MODEL_BYTES, &textures_at) == 0) {
+    if (ok && CoopFigure_Build(files, grips, (uint8_t *)out, MODEL_BYTES, &textures_at) == 0) {
         port_event("co-op: a player's figure could not be made (weapon %d, shield %d, head %d, body %d, arms %d, legs %d)", worn->weapon,
                    worn->shield, worn->head, worn->body, worn->arms, worn->legs);
         textures_at = 0;
@@ -199,14 +199,20 @@ static size_t make_model(const CoopWorn *worn, char *out) {
 
 static void make_figure(Body *body, int index, const CoopWorn *worn) {
     char *file = models[index], *work = parts[index];
+    CoopGrips grips;
     size_t textures_at;
 
     body->worn = *worn;
     body->figure = FIGURE_FAILED;
-    if (!read_stance(&body->skeleton, worn) || (textures_at = make_model(worn, models[index])) == 0) {
+    if (!read_stance(&body->skeleton, worn)) {
         return;
     }
     wield(&body->skeleton, worn);
+    grips = CoopGrips_Of(item_name_defs[ITEM_WEAPON_FIRST + worn->weapon].file_number, body->skeleton.swing.hands, body->skeleton.shielded);
+    textures_at = make_model(worn, &grips, models[index]);
+    if (textures_at == 0) {
+        return;
+    }
     memset(&body->model, 0, sizeof(body->model));
     memset(&body->entity, 0, sizeof(body->entity));
     memset(parts[index], 0, sizeof(parts[index]));

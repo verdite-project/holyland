@@ -18,7 +18,7 @@ STRIKE, AIM, LOOSE = range(3)
 
 def build():
     out = os.path.join(tempfile.gettempdir(), f'coop_kit_{os.getuid()}.so')
-    units = ['gait', 'leg', 'sway', 'pose', 'swing', 'arm', 'turn', 'trunk', 'joints', 'motions', 'clear', 'figure']
+    units = ['gait', 'leg', 'sway', 'pose', 'swing', 'arm', 'turn', 'trunk', 'joints', 'motions', 'clear', 'figure', 'hand']
     source = [os.path.join(HERE, 'kit.c')] + [os.path.join(GAME, f'coop_{u}.c') for u in units]
     if not os.path.exists(out) or any(os.path.getmtime(s) > os.path.getmtime(out) for s in source):
         made = f'{out}.{os.getpid()}'
@@ -55,6 +55,10 @@ class Figure:
         tip = np.zeros(3, np.float32)
         LIB.kit_tip(self.kit, _floats(tip))
         self.tip = tip
+        handle = np.zeros(4, np.float32)
+        LIB.kit_handle(self.kit, _floats(handle))
+        self.middle, self.radius, angle = handle[:2], handle[2], handle[3]
+        self.cuts = np.array([-np.sin(angle), np.cos(angle), 0.])  # the way its edge is, in the bone that is held
     def set(self, part, settles, keys):
         """keys: rows of when and KEY channels"""
         k = np.ascontiguousarray(keys, np.float32)

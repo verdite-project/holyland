@@ -8,7 +8,7 @@
 
 #define GROUND_CLEAR 3.0f      /* how far above the ground a weapon's point is kept */
 #define SHOULDER_GIVES 5.0f    /* how far a shoulder comes forward after a hand that cannot reach */
-#define FIST_GIVES 0.5f        /* (radians) how far from straight through a fist a haft may lie */
+#define FIST_GIVES 0.3f        /* (radians) how far from straight through a fist a haft may lie */
 #define SLIDE_MOST 0.8f        /* of the way to the other hand */
 #define SHIELD_MOVES 0.3f      /* of what the motion does with an empty arm, what one with a shield does */
 #define BOW_LEANS 0.18f        /* (radians) its top to the side of the arrow */
@@ -130,12 +130,15 @@ typedef struct {
     CoopTurn lies;  /* the hand on the weapon */
 } Hold;
 
-static Hold hold_of(float bones[COOP_POSE_BONES][16]) {
+static Hold hold_of(const CoopHandle *handle, float bones[COOP_POSE_BONES][16]) {
     CoopTurn hand = CoopTurn_Of(bones[LEFT_HAND]), weapon = CoopTurn_Of(bones[RIGHT_HELD]);
     Hold hold;
 
     palm_of(COOP_ARM_LEFT, bones, hold.palm);
     CoopBone_Inside(bones[RIGHT_HELD], hold.palm, hold.palm);
+    if (handle->radius > 0.0f) { /* (the Equip screen has the hand beside it) */
+        memcpy(hold.palm, handle->middle, sizeof(handle->middle));
+    }
     CoopTurn_Apply(CoopTurn_Back(hand), bones[RIGHT_HELD] + 8, hold.haft);
     hold.lies = CoopTurn_Then(hand, CoopTurn_Back(weapon));
     return hold;
@@ -201,10 +204,10 @@ static CoopTurn close_on(const float through[3], const float haft[3], float give
     return off > gives ? CoopTurn_Between(CoopTurn_None(), CoopTurn_FromTo(through, haft), (off - gives) / off) : CoopTurn_None();
 }
 
-/* The left arm is where the motion has it, near the weapon; its hand closes on it. A fist goes round a haft: whichever way the
-   stance has the hand on it, in the motion the haft goes through. Under a crossbow's stock it stays as it lay. `holds`, 0 to 1: how
+/* The left arm is where the motion has it, near the weapon; its hand closes on it. A fist goes round a haft, whichever way the
+   Equip screen has the hand on it. Under a crossbow's stock it stays as it lay. `holds`, 0 to 1: how
    far the hand is to come to it at all */
-static void take_hold(const CoopSwing *swing, Hold hold, float slide, float weight, float holds, float bones[COOP_POSE_BONES][16]) {
+static void take_hold(const CoopSwing *swing, Hold hold, float slide, float holds, float bones[COOP_POSE_BONES][16]) {
     static const int hand[] = {LEFT_HAND, LEFT_HELD};
     float through[3] = {0.0f, 0.0f, hold.haft[2] < 0.0f ? -1.0f : 1.0f}, wrist[3], about[3], length;
     CoopTurn now = CoopTurn_Of(bones[LEFT_HAND]), to;
@@ -212,10 +215,8 @@ static void take_hold(const CoopSwing *swing, Hold hold, float slide, float weig
     if (swing->hands == COOP_HANDS_CROSSBOW) {
         to = CoopTurn_Then(hold.lies, CoopTurn_Of(bones[RIGHT_HELD]));
     } else {
-        mix3(hold.haft, through, weight, through);
-        unit(through);
         CoopTurn_Apply(now, through, through);
-        to = CoopTurn_Then(now, close_on(through, bones[RIGHT_HELD] + 8, FIST_GIVES * weight));
+        to = CoopTurn_Then(now, close_on(through, bones[RIGHT_HELD] + 8, FIST_GIVES));
     }
     if (holds <= 0.0f) {
         return;
@@ -291,10 +292,10 @@ static CoopTurn bow_upright(const float to_string[3], float look) {
 
 /* The bow, which the left arm holds out: its string goes with the right hand while that has an arrow on it, and the arrow
    lies from the string over the left hand */
-static void hold_bow(const CoopSwingPose *pose, const float stance_grip[3], const float stance_arrow[3], float look, float part, float bones[COOP_POSE_BONES][16]) {
+static void hold_bow(const CoopSwingPose *pose, const float stance_arrow[3], float look, float part, float bones[COOP_POSE_BONES][16]) {
     static const float points[3] = {0.0f, 0.0f, -1.0f};
     const int gone = pose->at[COOP_ARROW_GONE] > 0.5f;
-    float up = part * pose->at[COOP_DRAW], on = smooth(0.6f, 0.95f, up), grip[3], nock[3], left[3], right[3], rest[3], now[3], far, string_far, drawn = STRING_AT_REST;
+    float up = part * pose->at[COOP_DRAW], on = smooth(0.6f, 0.95f, up), nock[3], left[3], right[3], rest[3], now[3], far, string_far, drawn = STRING_AT_REST;
     CoopTurn bow = CoopTurn_Of(bones[LEFT_HELD]), arrow = CoopTurn_Of(bones[RIGHT_HELD]);
     int i;
 
@@ -308,13 +309,12 @@ static void hold_bow(const CoopSwingPose *pose, const float stance_grip[3], cons
     if (unit(now)) {
         bow = CoopTurn_Between(bow, bow_upright(now, look), smooth(0.0f, 1.0f, up));
     }
-    mix3(stance_grip, bow_grip, up, grip);
-    put_held(COOP_ARM_LEFT, bow, grip, bones);
+    put_held(COOP_ARM_LEFT, bow, bow_grip, bones);
     if (!gone) {
         drawn = mix(STRING_AT_REST, fminf(fmaxf(far / string_far, STRING_AT_REST), STRING_DRAWN), on);
     }
     CoopBone_Point(bones[LEFT_HELD], arrow_rest, rest);
-    bend_bow(mix(1.0f, drawn, up), grip, bones[LEFT_HELD]);
+    bend_bow(mix(1.0f, drawn, up), bow_grip, bones[LEFT_HELD]);
 
     for (i = 0; i < 3; i++) {
         rest[i] -= right[i] + 40.0f * now[i]; /* (and on past the bow, or two hands close together would point it anywhere) */
@@ -332,30 +332,28 @@ static void hold_bow(const CoopSwingPose *pose, const float stance_grip[3], cons
 
 /* A bow kept clear of the figure. What it and the arrow were turned to is from before they were drawn, and the hands then
    have them anew */
-static void clear_bow(const CoopSwing *swing, const CoopSwingPose *pose, const float stance_grip[3], const float stance_arrow[3], float look, float part, float clear,
+static void clear_bow(const CoopSwing *swing, const CoopSwingPose *pose, const float stance_arrow[3], float look, float part, float clear,
                       float bones[COOP_POSE_BONES][16]) {
     const CoopTurn bow = CoopTurn_Of(bones[LEFT_HELD]), arrow = CoopTurn_Of(bones[RIGHT_HELD]);
 
-    hold_bow(pose, stance_grip, stance_arrow, look, part, bones);
+    hold_bow(pose, stance_arrow, look, part, bones);
     CoopClear_Hand(COOP_ARM_LEFT, &swing->left_holds, COOP_CLEAR_OF_BODY, clear, bones);
     CoopTurn_Put(bow, bones[LEFT_HELD]);
     CoopTurn_Put(arrow, bones[RIGHT_HELD]);
-    hold_bow(pose, stance_grip, stance_arrow, look, part, bones);
+    hold_bow(pose, stance_arrow, look, part, bones);
 }
 
 /* ---- All of it ------------------------------------------------------------------------------------------ */
 
 void CoopArms_Place(const CoopSwing *swing, const CoopSwingPose *pose, const CoopArmsWay *way, float stance[COOP_POSE_BONES][16],
                     float bones[COOP_POSE_BONES][16]) {
-    const Hold hold = hold_of(stance);
-    const float part = way->part, weight = part * pose->at[COOP_WEIGHT];
+    const Hold hold = hold_of(&way->handle, stance);
+    const float part = way->part;
     /* (soon all of it: a blade is not to go half through a leg) */
     const float clear = part * fmaxf(fminf(1.0f, 3.0f * pose->at[COOP_WEIGHT]), way->moving);
     const float left = part * (1.0f - way->left_free) * (way->shielded ? SHIELD_MOVES : 1.0f);
-    float bow_in_stance[3], arrow_in_stance[3];
+    float arrow_in_stance[3];
 
-    palm_of(COOP_ARM_LEFT, bones, bow_in_stance);
-    CoopBone_Inside(bones[LEFT_HELD], bow_in_stance, bow_in_stance);
     palm_of(COOP_ARM_RIGHT, bones, arrow_in_stance);
     CoopBone_Inside(bones[RIGHT_HELD], arrow_in_stance, arrow_in_stance);
 
@@ -373,14 +371,14 @@ void CoopArms_Place(const CoopSwing *swing, const CoopSwingPose *pose, const Coo
     case COOP_HANDS_TWO:
         keep_off_ground(swing->file.tip, clear, bones);
         CoopClear_Hand(COOP_ARM_RIGHT, &swing->right_holds, COOP_CLEAR_OF_BODY, clear, bones);
-        take_hold(swing, hold, part * pose->at[COOP_LEFT_SLIDE], weight, part * (1.0f - way->left_free), bones);
+        take_hold(swing, hold, part * pose->at[COOP_LEFT_SLIDE], part * (1.0f - way->left_free), bones);
         break;
     case COOP_HANDS_CROSSBOW:
         CoopClear_Hand(COOP_ARM_RIGHT, &swing->right_holds, COOP_CLEAR_OF_BODY, clear, bones);
-        take_hold(swing, hold, part * pose->at[COOP_LEFT_SLIDE], weight, part * (1.0f - way->left_free), bones);
+        take_hold(swing, hold, part * pose->at[COOP_LEFT_SLIDE], part * (1.0f - way->left_free), bones);
         break;
     case COOP_HANDS_BOW:
-        clear_bow(swing, pose, bow_in_stance, arrow_in_stance, way->look, part, clear, bones);
+        clear_bow(swing, pose, arrow_in_stance, way->look, part, clear, bones);
         break;
     }
     CoopClear_Elbow(COOP_ARM_RIGHT, clear, bones);

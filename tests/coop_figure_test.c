@@ -86,6 +86,7 @@ static uint32_t walk(const uint8_t *file, size_t model_bytes, size_t all_bytes) 
 
 /* builds with exact room, so that the sanitizer sees any byte past it; the vertices, or 0: refused */
 static uint32_t build(const CoopPieceFile pieces[COOP_PIECE_COUNT]) {
+    const CoopGrips grips = {{COOP_HAND_FIST, COOP_HAND_HOLDS}, 1.5f};
     size_t room = CoopFigure_Room(pieces), textures = 0;
     uint8_t *out;
     uint32_t vertices;
@@ -95,8 +96,8 @@ static uint32_t build(const CoopPieceFile pieces[COOP_PIECE_COUNT]) {
     }
     out = malloc(room);
     CHECK(out != NULL);
-    CHECK(CoopFigure_Build(pieces, out, room - 1, &textures) == 0);
-    CHECK(CoopFigure_Build(pieces, out, room, &textures) == room);
+    CHECK(CoopFigure_Build(pieces, &grips, out, room - 1, &textures) == 0);
+    CHECK(CoopFigure_Build(pieces, &grips, out, room, &textures) == room);
     vertices = walk(out, textures, room);
     free(out);
     return vertices;

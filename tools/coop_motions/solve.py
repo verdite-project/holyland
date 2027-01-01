@@ -16,6 +16,7 @@ MOST = np.array([95., 62, 75, 138, 88, 24, 45])
 EASY = np.array([0., -15, -15, 60, 10, -3, 0])
 EASE = np.array([.10, .10, .16, .05, .22, .75, .75])
 OWN = ['right', 'left']
+SLANT = 30.  # degrees from straight through a fist that a handle may lie, and the hand still be closed on it
 
 def least_squares(residuals, x, rounds, step=.05):
     """Levenberg and Marquardt's way down, with a Jacobian by differences"""
@@ -88,6 +89,14 @@ def clearances(b, tip, butt, wide, hands, edge=None):
             add(a, s[a], None, o, -5.0 if a[:3] == o[:3] == 'thi' else -2.0)
     return out
 
+PALM = {RHAND: (2.2, 11.5, -.5), LHAND: (-2.2, 11.5, -.5)}  # coop_arm_bones
+
+def leads(f, b, step):
+    """how a blow's edge goes, a row a step: (what part of its way is across the flat of the blade, along the edge, how fast of the fastest)"""
+    far = point(b, RHELD, (*f.middle, f.tip[2] * .75)); went = np.diff(far, axis=0) / step; R = b[:-1, RHELD, :3, :3]
+    own = np.einsum('fj,fkj->fk', went, R); speed = np.hypot(own[:, 0], own[:, 1]) + 1e-6; flat = np.array([f.cuts[1], -f.cuts[0], 0.])
+    return own @ flat / speed, own @ f.cuts / speed, speed / speed.max()
+
 def figure_way(v):
     """(to its right, up, ahead) as the figure's own axes"""
     return np.array([-v[0], -v[1], -v[2]], float)
@@ -113,7 +122,13 @@ class Solver:
         self.ease = np.concatenate([EASE, EASE]); self.easy = np.concatenate([EASY, EASY])
         self.least, self.most = np.concatenate([LEAST, LEAST]), np.concatenate([MOST, MOST])
         self.tilts = self.hands == 0 or self.hands == 1
-        if self.tilts: self.free.append(1 + AT['tilt']); self.ease = np.append(self.ease, .3); self.easy = np.append(self.easy, 8); self.least = np.append(self.least, -12); self.most = np.append(self.most, 42)
+        if self.tilts: self.free.append(1 + AT['tilt']); self.ease = np.append(self.ease, .3); self.easy = np.append(self.easy, 8); self.least = np.append(self.least, -12); self.most = np.append(self.most, max(2., SLANT - max(self.slants())))
+
+    def slants(self):
+        """degrees from straight through the fist that the stances have the handles"""
+        for f in self.figures:
+            b = f.play(self.part, 0., 1., 1)[0][0] if f.radius > 0 else None
+            yield 0. if b is None else float(np.degrees(np.arccos(min(1., abs(b[RHAND, 2, :3] @ b[RHELD, 2, :3])))))
 
     def table(self, x):
         t = self.base.copy(); t[:, self.free] = x.reshape(len(self.keys), -1); return t
@@ -140,11 +155,11 @@ class Solver:
                 kb, kj, _ = f.play(self.part, f.when(i + offset, self.part), 1., 1)
                 mid = (kb[0, RSHO, 3, :3] + kb[0, LSHO, 3, :3]) / 2
                 w = k.get('sure', 1.)
-                palm = lambda s: point(kb, RHAND if s == 0 else LHAND, (1.2 if s == 0 else -1.2, 12, -1))[0]
+                palm = lambda s: point(kb, RHAND if s == 0 else LHAND, PALM[RHAND if s == 0 else LHAND])[0]
                 if 'hand' in k: r.append((palm(0) - mid - figure_way(k['hand'])) * .16 * w)
                 if 'left' in k: r.append((palm(1) - mid - figure_way(k['left'])) * .10 * w)
                 if 'blade' in k: r.append((-kb[0, RHELD, 2, :3] - unit(figure_way(k['blade']))) * 3.2 * w)
-                if 'edge' in k: r.append((kb[0, RHELD, 1, :3] - unit(figure_way(k['edge']))) * k.get('edge_sure', 1.2) * w)
+                if 'edge' in k: r.append((f.cuts @ kb[0, RHELD, :3, :3] - unit(figure_way(k['edge']))) * k.get('edge_sure', .8) * w)
                 if 'left_thumb' in k: r.append((-kb[0, LHAND, 2, :3] - unit(figure_way(k['left_thumb']))) * 2. * w)
                 if 'thumb' in k: r.append((-kb[0, RHAND, 2, :3] - unit(figure_way(k['thumb']))) * 2. * w)
                 if 'butt' in k: r.append((point(kb, RHELD, (0, -32, -10))[0] - kb[0, RSHO, 3, :3] - figure_way(k['butt'])) * .2)
@@ -157,14 +172,18 @@ class Solver:
             r.append((over * away[:, None, None] * np.array([.02, .02, .02, .02, .025, .05, .05])).ravel())
             jerk = j[2:] - 2 * j[1:-1] + j[:-2]
             r.append((jerk * np.array([.012, .012, .01, .012, .008, .014, .014])).ravel())
-            r.append((np.maximum(0, np.abs(np.diff(j, axis=0)) - 34) * .03).ravel())  # no joint whips round
+            r.append((np.maximum(0, np.abs(np.diff(j, axis=0)) - 32) * .05).ravel())  # no joint whips round
             if self.part == STRIKE:  # nothing heavy stops at once: from the blow on, the weapon's far end slows down little by little
                 end = point(b, RHELD, f.tip if self.m.get('armed', True) else (0, 0, 0)); begins = int(f.weapon.hit[0]) + 1
                 r.append(((end[2:] - 2 * end[1:-1] + end[:-2])[begins:] * self.m.get('heavy', .016)).ravel())
+            if self.part == STRIKE and self.m.get('cuts', True):  # it cuts with its edge, not with its flat, from before it strikes until it has lost its speed
+                across, along, fast = leads(f, b, L / (n - 1)); first, last = int(f.weapon.hit[0]) - 3, min(int(f.weapon.hit[1]), int(f.weapon.hit[0]) + 5)
+                much = np.clip((fast - .2) / .3, 0, 1); much[:max(first, 0)] = 0; much[last + 7:] = 0; much[max(first + 2, 0):last + 1] *= 2.
+                r.append(across * much * 1.6); r.append(np.maximum(0, .3 - along) * much * 1.6)
             if self.hands == 1 or f.weapon.index in (60, 61):  # the left hand is on it: how far it had to slide
-                hp = point(b, LHAND, (-1.2, 12, -1)); stance = f.play(self.part, 0., 1., 1)[0]
-                at = (point(stance, LHAND, (-1.2, 12, -1)) - stance[:, RHELD, 3, :3]) @ stance[0, RHELD, :3, :3].T
-                want = np.repeat(at, n, 0); want[:, 2] -= p[:, AT['left_slide']]
+                hp = point(b, LHAND, PALM[LHAND]); stance = f.play(self.part, 0., 1., 1)[0]
+                at = (point(stance, LHAND, PALM[LHAND]) - stance[:, RHELD, 3, :3]) @ stance[0, RHELD, :3, :3].T
+                want = np.repeat(at, n, 0); want[:, :2] = f.middle if f.radius > 0 else want[:, :2]; want[:, 2] -= p[:, AT['left_slide']]
                 gap = np.linalg.norm(np.einsum('fj,fjk->fk', want, b[:, RHELD, :3, :3]) + b[:, RHELD, 3, :3] - hp, axis=1)
                 r.append(gap * .12)
             if self.hands < 2 and self.m.get('armed', True):
@@ -183,6 +202,12 @@ class Solver:
         x, cost = least_squares(self.lines, x.ravel(), rounds)
         return self.begun(x), cost
 
+    def edges(self, f, b, step):
+        """degrees off its edge, from two frames before it strikes to seven after it has, for as long as it is fast"""
+        if self.part != STRIKE or not self.m.get('cuts', True): return ''
+        across, along, fast = leads(f, b, step); first, last = int(f.weapon.hit[0]), min(int(f.weapon.hit[1]), int(f.weapon.hit[0]) + 5)
+        return '  | off edge ' + ' '.join(f'{d:.0f}' if v > .3 else '.' for d, v in list(zip(np.degrees(np.arctan2(np.abs(across), along)), fast))[first - 2:last + 8])
+
     def report(self, x):
         few, self.figures = self.figures, [Figure(Weapon(w)) for w in self.m['weapons']]
         _, worst = self.lines(x.ravel(), True); out = [f'{self.name}:']; self.figures = few
@@ -191,11 +216,11 @@ class Solver:
             o = over.reshape(n, 14).max(0); names = [s[0] + '.' + q for s in OWN for q in JOINTS]
             speed = np.abs(np.diff(j, axis=0)).reshape(n - 1, 14)
             out.append(f'  w{f.weapon.index:<2} st{f.weapon.stance:<2} {L:4.1f}f  inside ' + ', '.join(f'{d:.1f} {m}@{i}' for d, m, i in deep if d > 0) +
-                       '  | past limits ' + ', '.join(f'{names[i]} {o[i]:.0f}' for i in np.argsort(-o)[:4] if o[i] > 1) + f'  | fastest {speed.max():.0f} {names[speed.max(0).argmax()]}@{speed.max(1).argmax()}')
+                       '  | past limits ' + ', '.join(f'{names[i]} {o[i]:.0f}' for i in np.argsort(-o)[:4] if o[i] > 1) + f'  | fastest {speed.max():.0f} {names[speed.max(0).argmax()]}@{speed.max(1).argmax()}' + self.edges(f, b, L / (n - 1)))
         f = self.figures[0]; f.set(self.part, self.m['settles'], self.table(x)); offs = []
         for i, k in enumerate(self.keys):
             b = f.play(self.part, f.when(i + (self.part != LOOSE), self.part), 1., 1)[0]; mid = (b[0, RSHO, 3, :3] + b[0, LSHO, 3, :3]) / 2; t = f'{k["when"]}:'
-            if 'hand' in k: d = figure_way((1, 1, 1)) * (point(b, RHAND, (1.2, 12, -1))[0] - mid) - np.array(k['hand']); t += ' hand ' + ' '.join(f'{v:+.0f}' for v in d)
+            if 'hand' in k: d = figure_way((1, 1, 1)) * (point(b, RHAND, PALM[RHAND])[0] - mid) - np.array(k['hand']); t += ' hand ' + ' '.join(f'{v:+.0f}' for v in d)
             if 'blade' in k: w = -figure_way((1, 1, 1)) * b[0, RHELD, 2, :3]; t += f' blade {np.degrees(np.arccos(np.clip(w @ unit(np.array(k["blade"], float)), -1, 1))):.0f}deg ({w[0]:.1f} {w[1]:.1f} {w[2]:.1f})'
             offs.append(t)
         out.append('  off: ' + ' | '.join(offs))

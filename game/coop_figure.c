@@ -59,6 +59,9 @@ typedef struct {
     uint32_t parent_points, parent_normals; /* the first ones follow the parent bone */
     uint8_t parent;
     uint8_t piece;
+    uint8_t side;         /* of a hand */
+    CoopHandShape closes; /* (anything but a hand: open) */
+    float holds_radius;
 } BoneMesh;
 
 typedef struct {
@@ -217,6 +220,18 @@ static int read_piece(const CoopPieceFile *file, int piece, Figure *figure) {
     return 1;
 }
 
+static void close_hands(const CoopGrips *grips, Figure *figure) {
+    static const uint8_t hands[2] = {14, 19}; /* by COOP_ARM_RIGHT and _LEFT */
+    uint8_t side;
+
+    for (side = 0; side < 2; side++) {
+        BoneMesh *hand = &figure->bones[hands[side]];
+        hand->side = side;
+        hand->closes = grips->shape[side];
+        hand->holds_radius = grips->radius;
+    }
+}
+
 static int read_figure(const CoopPieceFile pieces[COOP_PIECE_COUNT], Figure *figure) {
     int i;
 
@@ -240,15 +255,27 @@ static uint64_t piece_tex0(const Figure *figure, int piece) {
     return tex0 | (TEXTURE_BLOCK + (uint64_t)piece * TEXTURE_BLOCKS) | (uint64_t)(CLUT_BLOCK + (uint32_t)piece * CLUT_BLOCKS) << 37 | 4ull << 61;
 }
 
+/* a point and a normal as the file has them, or where a closing hand takes them; the wrist's points are the forearm's */
+static void put_place(uint8_t *at, const BoneMesh *mesh, uint32_t place, uint32_t normal, int on_parent) {
+    float point[3], faces[3];
+
+    memcpy(point, mesh->points + place * QW, sizeof(point));
+    memcpy(faces, mesh->normals + normal * QW, sizeof(faces));
+    if (!on_parent) {
+        CoopHand_Close(mesh->side, mesh->closes, mesh->holds_radius, point, faces);
+    }
+    memcpy(at, point, sizeof(point));
+    memcpy(at + 16, faces, sizeof(faces));
+}
+
 /* one vertex: position, normal and the bone it follows, texture place, colour */
 static uint8_t *put_vertex(uint8_t *at, const BoneMesh *mesh, const uint8_t *point, int first_two) {
     uint32_t place = get16(point), normal = get16(point + 2);
     /* the matrix set, chosen for the whole vertex: the points' own count says which bone it hangs on */
     int on_parent = mesh->parent != NO_PARENT && place < mesh->parent_points;
 
-    memcpy(at, mesh->points + place * QW, 12);
+    put_place(at, mesh, place, normal, on_parent);
     put32(at + 12, 0x3F800000u);
-    memcpy(at + 16, mesh->normals + normal * QW, 12);
     put32(at + 28, first_two ? 0x8000u : 0);
     memcpy(at + 32, point + 8, 8);
     put32(at + 40, 0x3F800000u);
@@ -412,12 +439,13 @@ size_t CoopFigure_Room(const CoopPieceFile pieces[COOP_PIECE_COUNT]) {
     return read_figure(pieces, &figure) ? figure.model_bytes + figure.table_bytes : 0;
 }
 
-size_t CoopFigure_Build(const CoopPieceFile pieces[COOP_PIECE_COUNT], uint8_t *out, size_t room, size_t *textures_at) {
+size_t CoopFigure_Build(const CoopPieceFile pieces[COOP_PIECE_COUNT], const CoopGrips *grips, uint8_t *out, size_t room, size_t *textures_at) {
     Figure figure;
 
     if (!read_figure(pieces, &figure) || figure.model_bytes + figure.table_bytes > room) {
         return 0;
     }
+    close_hands(grips, &figure);
     memset(out, 0, figure.model_bytes + figure.table_bytes);
     *textures_at = put_model(&figure, out);
     return *textures_at + put_textures(&figure, out + *textures_at);

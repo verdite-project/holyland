@@ -9,6 +9,7 @@
 
 #include "coop_bones.h"
 #include "coop_gait.h"
+#include "coop_hand.h"
 #include "coop_sway.h"
 #include "coop_swing.h"
 
@@ -43,6 +44,7 @@ typedef struct {
     uint8_t order[COOP_POSE_BONES];
     uint8_t armed; /* not the file's: whoever reads it says whether a weapon is in the right hand, which then swings less */
     uint8_t shielded; /* (and whether a shield is on the left) */
+    CoopHandle handle; /* (and the handle of that weapon, which goes through the fist) */
     CoopSwing swing; /* nor is this: what it does with that weapon (CoopSkeleton_Wield); until it is ready, one blow made up for all */
 } CoopSkeleton;
 

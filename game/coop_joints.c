@@ -14,8 +14,8 @@
 #define GIRDLE_ACROSS 1.5f
 
 const CoopArmBones coop_arm_bones[COOP_ARMS] = {
-    {RIGHT_SHOULDER, RIGHT_ARM, RIGHT_FOREARM, RIGHT_HAND, RIGHT_HELD, {1.2f, 12.0f, -1.0f}},
-    {LEFT_SHOULDER, LEFT_ARM, LEFT_FOREARM, LEFT_HAND, LEFT_HELD, {-1.2f, 12.0f, -1.0f}},
+    {RIGHT_SHOULDER, RIGHT_ARM, RIGHT_FOREARM, RIGHT_HAND, RIGHT_HELD, {2.2f, 11.5f, -0.5f}},
+    {LEFT_SHOULDER, LEFT_ARM, LEFT_FOREARM, LEFT_HAND, LEFT_HELD, {-2.2f, 11.5f, -0.5f}},
 };
 
 static const float along[3] = {0.0f, 1.0f, 0.0f}; /* every bone of an arm */

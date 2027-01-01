@@ -378,6 +378,7 @@ static void chain(const CoopSkeleton *skeleton, float frame, const float turns[C
         bones[bone][13] = place[1] * cosf(pitch) + hips[1];
         bones[bone][14] = place[2] + hips[2];
     }
+    CoopHandle_Seat(&skeleton->handle, bones);
 }
 
 /* ---- The legs, to where the feet are ---------------------------------------------------------------- */
@@ -625,6 +626,7 @@ void CoopMove_Matrices(const CoopMove *move, const CoopSkeleton *skeleton, float
             .moving = fmaxf(pose.pace, move->busy),
             .left_free = fminf(fabsf(move->turn[LEFT_SHOULDER][0]) / CAST_RAISES, 1.0f),
             .shielded = skeleton->shielded,
+            .handle = skeleton->handle,
         };
         CoopSwingPose held = move->swing;
         CoopSwing_Carry(&skeleton->swing, move->carried * (1.0f - held_high(skeleton)), &held);
@@ -646,6 +648,7 @@ int CoopSkeleton_Wield(CoopSkeleton *skeleton, const uint8_t *file, size_t size,
         hands = weapon.left_holds ? COOP_HANDS_BOW : COOP_HANDS_CROSSBOW;
     }
     motions = CoopMotions_Of(number, hands);
+    skeleton->handle = shoots ? (CoopHandle){{0.0f, 0.0f}, 0.0f, 0.0f} : CoopHandle_Of(number);
     stance_chain(skeleton, stance);
     CoopSwing_Make(&skeleton->swing, &motions, hands, hit, &weapon, stance);
     return 1;

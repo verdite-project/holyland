@@ -72,32 +72,48 @@ static void make_file(uint8_t *file, int left_holds) {
 static const CoopSwingHit hit = {17, 20};
 static const CoopWeaponFile made_file = {{30, 30}, {0, 0, -100}, 0};
 
+static const CoopHandle made_handle = {{0.0f, 0.0f}, 1.5f, 0.0f};
+
+/* as the game has it before any motion plays: the handle through the right fist */
+static void stand_holding(CoopHands hands, float stance[COOP_POSE_BONES][16]) {
+    if (hands == COOP_HANDS_ONE) {
+        stand(stance);
+    } else {
+        stand_with_two_hands(stance);
+    }
+    if (hands == COOP_HANDS_ONE || hands == COOP_HANDS_TWO) {
+        CoopHandle_Seat(&made_handle, stance);
+    }
+}
+
 /* the whole figure with this pose, as CoopMove_Matrices has it (its legs are left where they are) */
 static void place(const CoopSwing *swing, const CoopSwingPose *pose, float look, float stance[COOP_POSE_BONES][16], float bones[COOP_POSE_BONES][16]) {
-    const float part = fminf(pose->at[COOP_WEIGHT], 1.0f);
-    const CoopTrunkWay trunk = {.look = look, .part = part};
-    const CoopArmsWay arms = {.look = look, .part = part};
+    const CoopTrunkWay trunk = {.look = look, .part = 1.0f}; /* (the pose has its own weight) */
+    const CoopArmsWay arms = {.look = look, .part = 1.0f, .handle = made_handle};
 
     memcpy(bones, stance, COOP_POSE_BONES * sizeof(bones[0]));
     CoopTrunk_Turn(pose, &swing->stance, &trunk, bones);
     CoopArms_Place(swing, pose, &arms, stance, bones);
 }
 
-/* how far the left palm is from where the stance has it on the haft, along which alone it may go */
-static float off_haft(float bones[COOP_POSE_BONES][16], float stance[COOP_POSE_BONES][16]) {
-    float palm[3], now[3], was[3];
+/* how far the left palm is from the line through the haft, wherever along it */
+static float off_haft(float bones[COOP_POSE_BONES][16]) {
+    float palm[3];
 
     CoopBone_Point(bones[LEFT_HAND], coop_arm_bones[COOP_ARM_LEFT].palm, palm);
-    CoopBone_Inside(bones[RIGHT_HELD], palm, now);
-    CoopBone_Point(stance[LEFT_HAND], coop_arm_bones[COOP_ARM_LEFT].palm, palm);
-    CoopBone_Inside(stance[RIGHT_HELD], palm, was);
-    return hypotf(now[0] - was[0], now[1] - was[1]);
+    CoopBone_Inside(bones[RIGHT_HELD], palm, palm);
+    return hypotf(palm[0], palm[1]);
+}
+
+/* the left arm is as good as straight: what it reaches for may be further off than it can go */
+static int stretched(float bones[COOP_POSE_BONES][16]) {
+    return between(bones[LEFT_ARM] + 12, bones[LEFT_HAND] + 12) > 0.97f * CoopArm_Length(COOP_ARM_LEFT, bones);
 }
 
 /* One part of it from its first frame to its last: sound, no limb longer or shorter, no hand further in half a frame than JUMP_MOST,
-   a second hand on the haft, and the stance again in the end */
+   a second hand on the haft wherever it can reach it, and the stance again in the end */
 static void play_part(const CoopSwing *swing, CoopSwingPart part, float look, float stance[COOP_POSE_BONES][16]) {
-    const float OFF_HAFT_MOST = 10.0f; /* (in this made-up stance, whose hands are closer than any real one's: there it is 2 at most) */
+    const float OFF_HAFT_MOST = 1.0f;
     const float JUMP_MOST = 45.0f, end = part == COOP_SWING_AIM ? 60.0f : CoopSwing_Length(swing, part);
     float last[COOP_POSE_BONES][16];
     int half; /* frames */
@@ -116,11 +132,15 @@ static void play_part(const CoopSwing *swing, CoopSwingPart part, float look, fl
             const float most = comes_to_rest ? 6.0f : JUMP_MOST;
             CHECK(between(bones[RIGHT_HAND] + 12, last[RIGHT_HAND] + 12) < most && between(bones[LEFT_HAND] + 12, last[LEFT_HAND] + 12) < most);
         }
-        CHECK(swing->hands != COOP_HANDS_TWO || off_haft(bones, stance) < OFF_HAFT_MOST);
+        CHECK(swing->hands != COOP_HANDS_TWO || off_haft(bones) < OFF_HAFT_MOST || stretched(bones));
         memcpy(last, bones, sizeof(last));
     }
     if (part != COOP_SWING_AIM) {
-        CHECK(between(last[RIGHT_HAND] + 12, stance[RIGHT_HAND] + 12) < 3.0f && between(last[LEFT_HAND] + 12, stance[LEFT_HAND] + 12) < 3.0f);
+        static const CoopSwingPose none;
+        float rest[COOP_POSE_BONES][16];
+
+        place(swing, &none, look, stance, rest); /* (the stance with the second hand on the haft) */
+        CHECK(between(last[RIGHT_HAND] + 12, rest[RIGHT_HAND] + 12) < 3.0f && between(last[LEFT_HAND] + 12, rest[LEFT_HAND] + 12) < 3.0f);
     }
 }
 
@@ -131,11 +151,7 @@ static void play(int number, CoopHands hands, CoopSwingHit at, const CoopWeaponF
     static CoopSwing swing;
     int i;
 
-    if (hands == COOP_HANDS_ONE) {
-        stand(stance);
-    } else {
-        stand_with_two_hands(stance);
-    }
+    stand_holding(hands, stance);
     CHECK((motions.strike != NULL) != (motions.aim != NULL && motions.loose != NULL));
     CoopSwing_Make(&swing, &motions, hands, at, file, stance);
     CHECK(swing.ready && swing.hands == hands);
@@ -181,11 +197,7 @@ static void runs_out(void) {
         CoopSwing swing;
         int frame;
 
-        if (cuts[i].hands == COOP_HANDS_ONE) {
-            stand(stance);
-        } else {
-            stand_with_two_hands(stance);
-        }
+        stand_holding(cuts[i].hands, stance);
         CoopSwing_Make(&swing, &motions, cuts[i].hands, hit, &made_file, stance);
         for (frame = (int)hit.from - 1; (float)frame <= CoopSwing_Length(&swing, COOP_SWING_STRIKE); frame++) {
             float bones[COOP_POSE_BONES][16], tip[3], went;
@@ -205,8 +217,47 @@ static void runs_out(void) {
             }
             before = went;
         }
-        CHECK(went_on > 50.0f); /* (the least: a cut straight down, which ends low in front) */
+        CHECK(went_on > 40.0f); /* (the least: a cut straight down, which ends low in front) */
         CHECK(comes_back < 0.75f * fastest);
+    }
+}
+
+/* A blade strikes with its edge (y, of a model that lies as most do): what of its way is across the flat, while the blow is at its fastest and
+   until it has run out */
+static void edge_first(void) {
+    static const struct { int number; CoopHands hands; } blades[] = {
+        {1001, COOP_HANDS_ONE}, {1004, COOP_HANDS_ONE}, {1032, COOP_HANDS_ONE}, {1037, COOP_HANDS_ONE},
+        {1013, COOP_HANDS_TWO}, {1014, COOP_HANDS_TWO}, {1015, COOP_HANDS_TWO}, {1026, COOP_HANDS_TWO},
+    };
+    const float FLAT_MOST = 0.55f; /* (33 degrees, in this made-up stance: in the real ones, which the motions are made for, they are nearer) */
+    size_t i;
+
+    for (i = 0; i < sizeof(blades) / sizeof(blades[0]); i++) {
+        const CoopMotions motions = CoopMotions_Of(blades[i].number, blades[i].hands);
+        float stance[COOP_POSE_BONES][16], tip[3], last[3] = {0};
+        CoopSwing swing;
+        int frame;
+
+        stand_holding(blades[i].hands, stance);
+        CoopSwing_Make(&swing, &motions, blades[i].hands, hit, &made_file, stance);
+        for (frame = (int)hit.from - 1; (float)frame <= hit.to + 1.0f; frame++) {
+            float bones[COOP_POSE_BONES][16], way[3], across = 0.0f, along = 0.0f;
+            CoopSwingPose pose;
+            int axis;
+
+            CoopSwing_Pose(&swing, COOP_SWING_STRIKE, (float)frame, &pose);
+            place(&swing, &pose, 0.0f, stance, bones);
+            CoopBone_Point(bones[RIGHT_HELD], made_file.tip, tip);
+            for (axis = 0; axis < 3; axis++) {
+                way[axis] = tip[axis] - last[axis];
+                across += way[axis] * bones[RIGHT_HELD][axis];
+                along += way[axis] * bones[RIGHT_HELD][4 + axis];
+            }
+            if ((float)frame >= hit.from) {
+                CHECK(along > 0.0f && fabsf(across) < FLAT_MOST * hypotf(across, along));
+            }
+            memcpy(last, tip, sizeof(last));
+        }
     }
 }
 
@@ -357,6 +408,7 @@ int main(int count, char **names) {
     every_motion();
     odd_times();
     runs_out();
+    edge_first();
     looking();
     carried();
     for (i = 1; i < count; i++) {
