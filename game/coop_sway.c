@@ -62,11 +62,11 @@ static void swing_arm(const CoopSway *sway, const CoopStride *stride, float way,
     float pace = stride->pace, run = stride->run, going = pace * mix(0.35f, 1.0f, fabsf(stride->ahead)) * (stride->ahead < -0.3f ? 0.7f : 1.0f);
     float upper = cosf(way - foot - 0.2f), lower = cosf(way - foot - 0.75f), end = cosf(way - foot - 1.3f);
 
-    pose->shoulder[side][0] = -going * (mix(0.38f, 0.72f, run) * upper + mix(0.04f, -0.12f, run)) + 0.8f * sway->lean.at;
+    pose->shoulder[side][0] = -going * (mix(0.36f, 0.62f, run) * upper + mix(0.04f, -0.1f, run)) + 0.8f * sway->lean.at;
     pose->shoulder[side][1] = going * out * 0.12f * upper;
     pose->shoulder[side][2] = out * pace * mix(0.02f, 0.1f, run) + 0.5f * sway->bank.at;
-    pose->forearm[side][0] = -going * (mix(0.2f, 0.95f, run) + mix(0.2f, 0.3f, run) * lower) - 0.6f * fmaxf(0.0f, sway->lean.at);
-    pose->hand[side][0] = going * mix(0.2f, 0.14f, run) * -end;
+    pose->forearm[side][0] = -going * (mix(0.18f, 1.15f, run) + mix(0.16f, 0.22f, run) * lower) - 0.6f * fmaxf(0.0f, sway->lean.at);
+    pose->hand[side][0] = going * mix(0.1f, 0.05f, run) * -end;
     pose->hand[side][2] = going * out * 0.06f * end;
 }
 
@@ -74,23 +74,23 @@ static void walk_body(const CoopStride *stride, float way, CoopSwayPose *pose) {
     float pace = stride->pace, run = stride->run, ahead = stride->ahead;
     float over = cosf(way - PI * stride->ground_part); /* 1 with the right foot under the hips, -1 with the left */
     float bounce = cosf(2.0f * (way - PI * stride->ground_part)), reach = cosf(way); /* reach: 1 with the right foot furthest ahead */
-    float late = cosf(way - 0.25f);
+    float late = cosf(way - 0.25f), into = ahead > 0.0f ? ahead : 0.25f * ahead; /* (going back it hardly leans that way) */
 
     /* the side in the air hangs lower, and the spine curves back over the foot that stands */
     pose->hips[1] = -0.17f * pace * ahead * reach;
-    pose->hips[2] = pace * mix(0.1f, 0.07f, run) * over;
+    pose->hips[2] = pace * mix(0.08f, 0.05f, run) * over;
     pose->waist[2] = -1.05f * pose->hips[2];
     pose->chest[2] = -0.75f * pose->hips[2];
     pose->hips_aside = -pace * mix(3.4f, 2.0f, run) * over;
     /* the shoulders turn against the hips, which the waist takes back */
     pose->waist[1] = -pose->hips[1];
-    pose->chest[1] = pace * ahead * mix(0.2f, 0.34f, run) * late;
+    pose->chest[1] = pace * ahead * mix(0.16f, 0.24f, run) * late;
     /* forwards into it, and a nod with each step */
-    pose->hips[0] = 0.04f * run * pace * ahead;
-    pose->waist[0] = pace * (mix(0.05f, 0.16f, run) * ahead + 0.03f * bounce);
-    pose->chest[0] = pace * (mix(0.02f, 0.06f, run) * ahead - mix(0.035f, 0.06f, run) * cosf(2.0f * (way - PI * stride->ground_part) - 0.6f));
+    pose->hips[0] = 0.04f * run * pace * into;
+    pose->waist[0] = pace * (mix(0.07f, 0.17f, run) * into + 0.02f * bounce);
+    pose->chest[0] = pace * (mix(0.03f, 0.07f, run) * into - 0.025f * cosf(2.0f * (way - PI * stride->ground_part) - 0.6f));
     /* walking it is highest over a foot, running lowest; upright at a walk, knees bent at a run */
-    pose->hips_down = pace * (mix(-2.0f, 6.5f, run) + mix(-1.8f, 4.0f, run) * bounce);
+    pose->hips_down = pace * (mix(-2.0f, 3.5f, run) + mix(-1.8f, 3.6f, run) * bounce);
 }
 
 /* Standing, the weight goes from one leg to the other and back, never quite the same way twice */

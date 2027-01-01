@@ -37,6 +37,7 @@ typedef struct {
         CoopPoseKey keys[COOP_POSE_KEYS];
     } bones[COOP_POSE_BONES]; /* a parent comes before its children */
     uint8_t order[COOP_POSE_BONES];
+    uint8_t armed; /* not the file's: whoever reads it says whether a weapon is in the right hand, which then swings less */
 } CoopSkeleton;
 
 typedef struct {

@@ -73,7 +73,7 @@ static int walk(Walker *w, int frames, float ahead, float aside, float turn, int
         }
         if (w->gait.striding && frame > 20 && turn == 0.0f && hypotf(ahead, aside) >= 60.0f) { /* its legs pass each other, and are not spread */
             float apart = hypotf(pose.ankle[0][0] - pose.ankle[1][0], pose.ankle[0][2] - pose.ankle[1][2]);
-            CHECK(apart > 10.0f && apart < 30.0f + 0.25f * hypotf(ahead, aside));
+            CHECK(apart > 10.0f && apart < 62.0f + 0.16f * hypotf(ahead, aside));
         }
     }
     return steps;
@@ -103,8 +103,8 @@ static void try_ways(void) {
             int steps;
 
             go(&w, 0.0f, 0.0f, 0.0f);
-            steps = walk(&w, 120, (float)speed * cosf(angle), (float)speed * sinf(angle), 0.0f, speed > 260);
-            CHECK(steps >= 3 && steps <= 26); /* in four seconds */
+            steps = walk(&w, 120, (float)speed * cosf(angle), (float)speed * sinf(angle), 0.0f, speed > 120);
+            CHECK(steps >= 2 && steps <= 18); /* in four seconds: no one scurries */
             stop(&w);
         }
     }

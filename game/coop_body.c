@@ -111,6 +111,7 @@ static int read_stance(CoopSkeleton *skeleton, const CoopWorn *worn) {
     data = read_member(name, &size);
     ok = data != NULL && CoopSkeleton_Read(data, size, skeleton);
     free(data);
+    skeleton->armed = worn->weapon != 0;
     return ok;
 }
 

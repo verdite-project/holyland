@@ -390,13 +390,14 @@ static void add(float turn[3], const float more[3], float part) {
 }
 
 /* an arm let down from the stance to hang at the side, and swung. One held high keeps to the stance: it is a guard, or
-   one of two hands on a weapon */
+   one of two hands on a weapon, which the left keeps to when the right does */
 static void add_arm(const CoopSkeleton *skeleton, const CoopSwayPose *sway, int side, float part, float turns[COOP_POSE_BONES][3]) {
     static const struct { int shoulder, forearm, hand; } arms[COOP_FEET] = {{RIGHT_SHOULDER, RIGHT_FOREARM, RIGHT_HAND}, {LEFT_SHOULDER, LEFT_FOREARM, LEFT_HAND}};
     const float hang[2][3] = {{0.12f, 0.0f, side == COOP_FOOT_RIGHT ? 0.12f : -0.12f}, {-0.2f, 0.0f, 0.0f}};
     const float *shoulder = skeleton->bones[arms[side].shoulder].keys[0].turn, *forearm = skeleton->bones[arms[side].forearm].keys[0].turn;
-    float held_high = ramp(-forearm[0], 0.9f, 1.5f), loose = sway->loose * 0.9f * (1.0f - held_high) * part;
-    float swing = part * (1.0f - 0.65f * held_high);
+    float weapon_high = ramp(-skeleton->bones[RIGHT_FOREARM].keys[0].turn[0], 0.9f, 1.5f);
+    float held_high = fmaxf(weapon_high, ramp(-forearm[0], 0.9f, 1.5f)), with_weapon = side == COOP_FOOT_RIGHT && skeleton->armed ? 0.45f : 1.0f;
+    float loose = sway->loose * 0.9f * (1.0f - held_high) * with_weapon * part, swing = (1.0f - 0.8f * held_high) * with_weapon * part;
     int axis;
 
     for (axis = 0; axis < 3; axis++) {
@@ -414,9 +415,8 @@ static void add_walk(const CoopSkeleton *skeleton, const CoopGaitPose *gait, con
     float square = -0.7f * gait->pace * skeleton->bones[HIPS].keys[0].turn[1] * grip;
 
     turns[HIPS][1] += square + gait->hips_turn * grip;
-    turns[WAIST][1] -= 0.5f * square + 0.5f * gait->hips_turn * grip;
-    turns[CHEST][1] -= 0.25f * gait->hips_turn * grip;
-    turns[HEAD][1] -= 0.5f * square + 0.25f * gait->hips_turn * grip;
+    turns[CHEST][1] -= 0.5f * square + 0.55f * gait->hips_turn * grip;
+    turns[HEAD][1] -= 0.5f * square + 0.45f * gait->hips_turn * grip;
     add(turns[HIPS], sway->hips, grip);
     add(turns[WAIST], sway->waist, grip);
     add(turns[CHEST], sway->chest, grip * (1.0f - 0.6f * busy));

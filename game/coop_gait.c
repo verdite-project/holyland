@@ -8,11 +8,13 @@
 #define TRAVEL_MOST 60.0f        /* in a frame: four times a run */
 #define STRIDE_BEGINS 14.0f      /* a second */
 #define STRIDE_ENDS 8.0f
-#define STRIDE_LEAST 30.0f       /* what a step of each foot covers, and how much longer a speed of 1 makes it */
-#define STRIDE_PER_SPEED 0.35f
+/* People go faster by longer strides, hardly by quicker ones: a stroll is 100 steps a minute, a sprinter's 190. For a
+   leg as long as the figure's the game's walk (257 a second) is a jog and its run (411) a fast run */
+#define STRIDES_MOST 1.62f       /* a second, of both feet */
+#define STRIDES_SPEED 125.0f
 #define LANE 7.5f                /* each foot's line is this far from the middle, across the way it goes */
 #define FEET_APART 12.0f         /* less than this, and a foot passes through the other leg */
-#define HIPS_TURN_MOST 1.05f     /* against the chest */
+#define HIPS_TURN_MOST 0.85f     /* against the chest */
 #define LAND_AHEAD 0.42f         /* of the way a foot is on the ground for, how much lies ahead of the hips */
 #define SETTLE_SECONDS 0.24f     /* a step on the spot */
 #define SETTLE_DISTANCE 5.0f     /* a standing foot further from its place than this steps back to it */
@@ -61,19 +63,20 @@ static void to_figure(float facing, const float v[3], float out[3]) {
 
 CoopStride CoopGait_Stride(const CoopGait *gait) {
     CoopStride stride;
-    float v[3], v_hips[3];
+    float v[3], v_hips[3], back;
 
     to_figure(gait->facing, gait->velocity, v);
     stride.speed = sqrtf(v[0] * v[0] + v[2] * v[2]);
     stride.pace = ramp(stride.speed, STRIDE_ENDS, 40.0f);
-    stride.run = ramp(stride.speed, 275.0f, 390.0f);
     to_figure(gait->hips_turn, v, v_hips);
     stride.ahead = stride.speed > 1.0f ? -v_hips[2] / stride.speed : 0.0f;
     stride.aside = stride.speed > 1.0f ? v_hips[0] / stride.speed : 0.0f;
-    /* (sideways and backwards it takes shorter, quicker steps) */
-    stride.cycle_seconds = (STRIDE_LEAST + STRIDE_PER_SPEED * stride.speed) * (1.0f - 0.3f * fabsf(stride.aside)) * (stride.ahead < 0.0f ? 1.0f + 0.2f * stride.ahead : 1.0f) /
-                           fmaxf(stride.speed, STRIDE_ENDS);
-    stride.ground_part = mix(0.58f, 0.38f, stride.run);
+    /* sideways and backwards it takes shorter, quicker steps, and backwards no one runs as he does ahead */
+    back = fmaxf(0.0f, -stride.ahead);
+    stride.run = ramp(stride.speed, 130.0f, 330.0f) * (1.0f - 0.7f * back);
+    stride.cycle_seconds = (1.0f - 0.15f * fabsf(stride.aside)) * (1.0f - 0.25f * back) /
+                           (STRIDES_MOST * (1.0f - expf(-fmaxf(stride.speed, 30.0f) / STRIDES_SPEED)));
+    stride.ground_part = mix(0.6f, 0.3f, stride.run);
     return stride;
 }
 
