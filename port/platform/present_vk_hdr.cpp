@@ -63,6 +63,7 @@ struct Constants {
     float range;
     float white_nits;
     float peak_nits;
+    float gamma;
     uint32_t shown;
 };
 const uint32_t SHOWN_PICTURE = 1, SHOWN_OVERLAY = 2;
@@ -393,6 +394,7 @@ void draw_shown(VkCommandBuffer cmd, VkPipeline pipeline, uint32_t slot, const H
                                  float(PORT_HDR_RANGE),
                                  draw.white_nits,
                                  draw.peak_nits,
+                                 draw.gamma,
                                  shown};
     VkViewport viewport = {0, 0, float(width), float(height), 0, 1};
     d.vk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

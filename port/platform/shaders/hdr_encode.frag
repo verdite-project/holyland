@@ -9,6 +9,7 @@ layout(push_constant) uniform Push {
     float range;      // PORT_HDR_RANGE
     float white_nits; // normal white's
     float peak_nits;  // the screen's most
+    float gamma;      // port_hdr_gamma's
     uint shown;       // SHOWN_*
 } pc;
 layout(location = 0) out vec4 o_color;
@@ -57,7 +58,7 @@ void main() {
         o_color = vec4(min(c, vec3(1.0)), 1.0);
         return;
     }
-    vec3 nits = pow(max(c, vec3(0.0)), vec3(2.2)) * pc.white_nits;
+    vec3 nits = pow(max(c, vec3(0.0)), vec3(pc.gamma)) * pc.white_nits;
     // (by the brightest channel, the others with it: the colour kept)
     float most = max(nits.r, max(nits.g, nits.b));
     nits *= most > pc.white_nits ? roll_off(most) / most : 1.0;

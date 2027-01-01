@@ -29,8 +29,17 @@ enum {
     PORT_HDR_PEAK_DEFAULT = 800 /* (a screen that does not say) */
 };
 
-/* A picture's channel (1 is white, up to PORT_HDR_RANGE) as light, in times white's: a screen's gamma, 2.2 */
-float port_hdr_light(float channel);
+/* Which screen's curve makes light of the picture's values (the player menu's Dark Tones). White is the same with each. */
+enum {
+    PORT_HDR_TONE_MONITOR, /* a PC monitor's gamma, 2.2: as the window looks with HDR off */
+    PORT_HDR_TONE_CRT,     /* 2.4, a CRT's as standardised (ITU-R BT.1886), which the game was made on: darker shadows */
+    PORT_HDR_TONE_COUNT
+};
+/* The curve's gamma; one not known: the monitor's */
+float port_hdr_gamma(int tone);
+
+/* A picture's channel (1 is white, up to PORT_HDR_RANGE) as light, in times white's */
+float port_hdr_light(float channel, float gamma);
 
 /* Light in nits brought under peak_nits: as it is up to where the roll-off begins, which is never under white_nits
    while the peak is above it, then nearer and nearer the peak. Never decreasing, never over the peak. */

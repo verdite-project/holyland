@@ -29,13 +29,21 @@ int main(void) {
     }
     check("PQ: back again", back);
 
-    check("white is white", near(port_hdr_light(1), 1, 1e-6f) && port_hdr_light(0) == 0 && port_hdr_light(-1) == 0);
+    check("white is white", near(port_hdr_light(1, 2.2f), 1, 1e-6f) && near(port_hdr_light(1, 2.4f), 1, 1e-6f) &&
+                                 port_hdr_light(0, 2.2f) == 0 && port_hdr_light(-1, 2.2f) == 0);
+    int darker = 1;
+    for (int i = 1; i < 255; i++) {
+        darker = darker && port_hdr_light(i / 255.0f, port_hdr_gamma(PORT_HDR_TONE_CRT)) <
+                               port_hdr_light(i / 255.0f, port_hdr_gamma(PORT_HDR_TONE_MONITOR));
+    }
+    check("a CRT's tones are darker under white", darker);
+    check("an unknown tone is the monitor's", port_hdr_gamma(99) == port_hdr_gamma(PORT_HDR_TONE_MONITOR));
 
     const float whites[] = {80, 200, 400}, peaks[] = {400, 436, 800, 4000};
     int under = 1, exact = 1, rising = 1, above = 1;
     for (int w = 0; w < 3; w++) {
         for (int p = 0; p < 4; p++) {
-            float before = -1, most = whites[w] * port_hdr_light(PORT_HDR_RANGE);
+            float before = -1, most = whites[w] * port_hdr_light(PORT_HDR_RANGE, port_hdr_gamma(PORT_HDR_TONE_CRT));
             for (float nits = 0; nits <= most; nits += most / 2000) {
                 float out = port_hdr_roll_off(nits, whites[w], peaks[p]);
                 under &= out <= peaks[p];

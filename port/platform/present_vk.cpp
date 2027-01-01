@@ -2175,6 +2175,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     }
     under.white_nits = pr.hdr_white;
     under.peak_nits = pr.hdr_peak;
+    under.gamma = port_hdr_gamma(port_settings.hdr_tone);
     if (pr.hdr_made || cut_here) {
         hdr_vk_point(pr.frame, under);
     }

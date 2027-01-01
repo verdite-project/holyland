@@ -36,6 +36,7 @@ struct HdrVkDraw {
     int x = 0, y = 0, w = 0, h = 0;       // its place in the window's pixels
     VkFilter filter = VK_FILTER_LINEAR;   // (read a pixel a pixel where it is made at that size)
     float white_nits = 0, peak_nits = 0;
+    float gamma = 2.2f; // port_hdr_gamma's
 };
 
 // Makes what every window needs; false (logged) when it cannot, and the window is then never an HDR one

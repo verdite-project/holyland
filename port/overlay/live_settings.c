@@ -1,6 +1,7 @@
 /* The settings that change while the game runs (port/include/port/live_settings.h): one setter each, in a table by
    name, which the overlay's switches and KF4_SET_AT's test changes both call. A setter clamps what it was given to
    the range that setting has, and returns the value that took effect. */
+#include "port/hdr.h"
 #include "port/live_settings.h"
 
 #include <stdio.h>
@@ -121,6 +122,11 @@ static double set_hdr(double on) {
     return port_options.hdr;
 }
 
+static double set_hdr_tone(double tone) {
+    port_settings.hdr_tone = (int)tone == PORT_HDR_TONE_CRT ? PORT_HDR_TONE_CRT : PORT_HDR_TONE_MONITOR;
+    return port_settings.hdr_tone;
+}
+
 typedef struct {
     const char *name;
     double (*set)(double value); /* the value that took effect, after any clamp */
@@ -141,6 +147,7 @@ static const LiveSetting live_settings[PORT_LIVE_COUNT] = {
     [PORT_LIVE_GLYPHS] = {"glyphs", set_glyphs},
     [PORT_LIVE_GAME_SPEED] = {"game_speed", set_game_speed},
     [PORT_LIVE_HDR] = {"hdr", set_hdr},
+    [PORT_LIVE_HDR_TONE] = {"hdr_tone", set_hdr_tone},
     [PORT_LIVE_ARACHNOPHOBIA] = {"arachnophobia", set_arachnophobia},
 };
 

@@ -3,8 +3,12 @@
 
 #include <math.h>
 
-float port_hdr_light(float channel) {
-    return channel <= 0 ? 0 : powf(channel, 2.2f);
+float port_hdr_gamma(int tone) {
+    return tone == PORT_HDR_TONE_CRT ? 2.4f : 2.2f;
+}
+
+float port_hdr_light(float channel, float gamma) {
+    return channel <= 0 ? 0 : powf(channel, gamma);
 }
 
 float port_hdr_roll_off(float nits, float white_nits, float peak_nits) {

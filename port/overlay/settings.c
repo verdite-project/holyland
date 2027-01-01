@@ -515,6 +515,13 @@ void port_settings_load(void) {
         s->sharpen = (float)read_number(display, "sharpen", s->sharpen, 0, 1);
         s->hdr = read_bool(display, "hdr", s->hdr);
         s->hdr_white = (int)read_number(display, "hdr_white_nits", s->hdr_white, PORT_HDR_WHITE_LEAST, PORT_HDR_WHITE_MOST);
+        {
+            const char *tone = read_string(display, "hdr_dark_tones");
+
+            if (tone != NULL) {
+                s->hdr_tone = strcmp(tone, "crt") == 0 ? PORT_HDR_TONE_CRT : PORT_HDR_TONE_MONITOR;
+            }
+        }
         s->hdr_peak = (int)read_number(display, "hdr_peak_nits", s->hdr_peak, 0, PORT_HDR_PEAK_MOST);
     }
     s->deinterlace = read_bool(display, "deinterlace", s->deinterlace);
@@ -1033,6 +1040,7 @@ void port_settings_save(void) {
     put(display, "sharpen", cJSON_CreateNumber(s->sharpen));
     put(display, "hdr", cJSON_CreateBool(s->hdr));
     put(display, "hdr_white_nits", cJSON_CreateNumber(s->hdr_white));
+    put(display, "hdr_dark_tones", cJSON_CreateString(s->hdr_tone == PORT_HDR_TONE_CRT ? "crt" : "monitor"));
     put(display, "hdr_peak_nits", cJSON_CreateNumber(s->hdr_peak));
     put(display, "deinterlace", cJSON_CreateBool(s->deinterlace));
     put(display, "progressive", cJSON_CreateBool(s->progressive));
