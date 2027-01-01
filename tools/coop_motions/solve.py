@@ -108,7 +108,7 @@ class Solver:
             for f in ('right_foot', 'left_foot'):
                 for a, x in zip(('ahead', 'left', 'yaw', 'heel'), k.get(f, (0, 0, 0, 0))): self.base[i, 1 + AT[f'{f}_{a}']] = x
             for a in ('tilt', 'right_slide', 'left_slide', 'draw'): self.base[i, 1 + AT[a]] = k.get(a, 0)
-            self.base[i, 1 + AT['looks']] = k.get('looks', 1. if self.part != STRIKE else .7 if 1 <= k['when'] < 2.5 else 0.)
+            self.base[i, 1 + AT['looks']] = k.get('looks', 1. if self.part != STRIKE else .7 if 1 <= k['when'] <= 2 else .3 if 2 < k['when'] < 2.4 else 0.)
         self.free = [1 + AT[f'{s}_{j}'] for s in OWN for j in JOINTS]
         self.ease = np.concatenate([EASE, EASE]); self.easy = np.concatenate([EASY, EASY])
         self.least, self.most = np.concatenate([LEAST, LEAST]), np.concatenate([MOST, MOST])
@@ -131,7 +131,7 @@ class Solver:
         r.append((np.maximum(0, x - self.most) * .8).ravel()); r.append((np.maximum(0, self.least - x) * .8).ravel())
         worst = []
         for f in self.figures:
-            f.set(self.part, self.m.get('recovers', 12), t)
+            f.set(self.part, self.m['settles'], t)
             L = f.length(self.part); L = f.when(len(self.keys) if self.part == AIM else len(self.keys) - 1, self.part) if not np.isfinite(L) else L
             n = int(np.ceil(L)) + 1
             b, j, p = f.play(self.part, 0., L / (n - 1), n)
@@ -149,7 +149,7 @@ class Solver:
                 if 'thumb' in k: r.append((-kb[0, RHAND, 2, :3] - unit(figure_way(k['thumb']))) * 2. * w)
                 if 'butt' in k: r.append((point(kb, RHELD, (0, -32, -10))[0] - kb[0, RSHO, 3, :3] - figure_way(k['butt'])) * .2)
                 if 'elbow' in k: r.append((unit(kb[0, RFOR, 3, :3] - kb[0, RSHO, 3, :3]) - unit(figure_way(k['elbow']))) * 1.2)
-                if 'left_elbow' in k: r.append((unit(kb[0, LFOR, 3, :3] - kb[0, LSHO, 3, :3]) - unit(figure_way(k['left_elbow']))) * 1.2)
+                if 'left_elbow' in k: r.append((unit(kb[0, LFOR, 3, :3] - kb[0, LSHO, 3, :3]) - unit(figure_way(k['left_elbow']))) * k.get('elbow_sure', 1.2))
             away = np.minimum(1., np.minimum(np.arange(n), n - 1 - np.arange(n) if self.part != AIM else 99) / 5.)  # the stance itself is the game's
             if self.part == LOOSE: away = np.minimum(1., (n - 1 - np.arange(n)) / 5.)
             # the joints as they end up, both arms, all along the way
@@ -157,6 +157,10 @@ class Solver:
             r.append((over * away[:, None, None] * np.array([.02, .02, .02, .02, .025, .05, .05])).ravel())
             jerk = j[2:] - 2 * j[1:-1] + j[:-2]
             r.append((jerk * np.array([.012, .012, .01, .012, .008, .014, .014])).ravel())
+            r.append((np.maximum(0, np.abs(np.diff(j, axis=0)) - 34) * .03).ravel())  # no joint whips round
+            if self.part == STRIKE:  # nothing heavy stops at once: from the blow on, the weapon's far end slows down little by little
+                end = point(b, RHELD, f.tip if self.m.get('armed', True) else (0, 0, 0)); begins = int(f.weapon.hit[0]) + 1
+                r.append(((end[2:] - 2 * end[1:-1] + end[:-2])[begins:] * self.m.get('heavy', .016)).ravel())
             if self.hands == 1 or f.weapon.index in (60, 61):  # the left hand is on it: how far it had to slide
                 hp = point(b, LHAND, (-1.2, 12, -1)); stance = f.play(self.part, 0., 1., 1)[0]
                 at = (point(stance, LHAND, (-1.2, 12, -1)) - stance[:, RHELD, 3, :3]) @ stance[0, RHELD, :3, :3].T
@@ -188,7 +192,7 @@ class Solver:
             speed = np.abs(np.diff(j, axis=0)).reshape(n - 1, 14)
             out.append(f'  w{f.weapon.index:<2} st{f.weapon.stance:<2} {L:4.1f}f  inside ' + ', '.join(f'{d:.1f} {m}@{i}' for d, m, i in deep if d > 0) +
                        '  | past limits ' + ', '.join(f'{names[i]} {o[i]:.0f}' for i in np.argsort(-o)[:4] if o[i] > 1) + f'  | fastest {speed.max():.0f} {names[speed.max(0).argmax()]}@{speed.max(1).argmax()}')
-        f = self.figures[0]; f.set(self.part, self.m.get('recovers', 12), self.table(x)); offs = []
+        f = self.figures[0]; f.set(self.part, self.m['settles'], self.table(x)); offs = []
         for i, k in enumerate(self.keys):
             b = f.play(self.part, f.when(i + (self.part != LOOSE), self.part), 1., 1)[0]; mid = (b[0, RSHO, 3, :3] + b[0, LSHO, 3, :3]) / 2; t = f'{k["when"]}:'
             if 'hand' in k: d = figure_way((1, 1, 1)) * (point(b, RHAND, (1.2, 12, -1))[0] - mid) - np.array(k['hand']); t += ' hand ' + ' '.join(f'{v:+.0f}' for v in d)

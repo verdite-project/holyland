@@ -138,11 +138,11 @@ static int is_length(int channel) {
 }
 
 /* the frame of its player's motion that a key's `when` is */
-static float frame_of(float when, CoopSwingHit hit, float end) {
+static float frame_of(float when, CoopSwingHit hit, float settles) {
     if (when < 1.0f) {
         return when * hit.from;
     }
-    return when < 2.0f ? hit.from + (when - 1.0f) * (hit.to - hit.from) : hit.to + (when - 2.0f) * (end - hit.to);
+    return when < 2.0f ? hit.from + (when - 1.0f) * (hit.to - hit.from) : hit.to + (when - 2.0f) * settles;
 }
 
 static void add_key(CoopCurve *curve, float frame, const float at[COOP_CHANNELS]) {
@@ -182,18 +182,18 @@ static void smooth_through(CoopCurve *curve) {
 
 static void make_curve(CoopCurve *curve, const CoopMotion *motion, const CoopSwing *swing, CoopSwingPart part) {
     static const float stance[COOP_CHANNELS];
-    float done = swing->file.last_frame[part == COOP_SWING_LOOSE ? 1 : 0] + motion->recovers;
     const CoopSwingHit shot = {1.0f, 3.0f}; /* (of a bow's second motion, whose arrow goes at once) */
+    const CoopSwingHit hit = part == COOP_SWING_LOOSE ? shot : swing->hit;
     uint32_t i, count = motion->count < COOP_CURVE_KEYS - 2 ? motion->count : COOP_CURVE_KEYS - 2;
 
     if (part != COOP_SWING_LOOSE) {
         add_key(curve, 0.0f, stance);
     }
     for (i = 0; i < count; i++) {
-        add_table_key(curve, frame_of(motion->keys[i].when, part == COOP_SWING_LOOSE ? shot : swing->hit, done), &motion->keys[i], &swing->stance);
+        add_table_key(curve, frame_of(motion->keys[i].when, hit, motion->settles), &motion->keys[i], &swing->stance);
     }
     if (part != COOP_SWING_AIM) {
-        add_key(curve, done, stance);
+        add_key(curve, hit.to + motion->settles, stance);
     }
     curve->length = part == COOP_SWING_AIM ? INFINITY : curve->when[curve->count - 1];
     smooth_through(curve);

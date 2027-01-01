@@ -61,12 +61,12 @@ Kit *kit_open(const char *stance, const char *weapon, int number, int hands, flo
 }
 
 /* keys: when, then the channels, one after another */
-void kit_set(Kit *kit, int part, float recovers, int count, const float *keys) {
+void kit_set(Kit *kit, int part, float settles, int count, const float *keys) {
     const CoopMotion *motion = kit->motions;
     CoopMotions motions = {part == COOP_SWING_STRIKE ? &motion[COOP_SWING_STRIKE] : NULL, &motion[COOP_SWING_AIM], &motion[COOP_SWING_LOOSE]};
 
     memcpy(kit->keys[part], keys, (size_t)count * sizeof(CoopKey));
-    kit->motions[part] = (CoopMotion){recovers, (uint32_t)count, kit->keys[part]};
+    kit->motions[part] = (CoopMotion){settles, (uint32_t)count, kit->keys[part]};
     CoopSwing_Make(&kit->skeleton.swing, &motions, kit->hands, kit->hit, &kit->file, kit->stance);
 }
 

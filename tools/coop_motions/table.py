@@ -32,6 +32,6 @@ def write(kept):
         s = solve.Solver(name); t = s.table(np.array(kept[name]))
         out += f'/* {m["about"]} */\n' if 'about' in m else ''
         out += f'static const CoopKey {name}_keys[] = {{\n' + ''.join(f'    {{{when(r[0])}, {{{rows(r[1:])}}}}},\n' for r in t) + '};\n'
-        out += f'static const CoopMotion {name} = {{{m.get("recovers", 12)}, {len(t)}, {name}_keys}};\n\n'
+        out += f'static const CoopMotion {name} = {{{m["settles"]}, {len(t)}, {name}_keys}};\n\n'
     out += TAIL
     open(os.path.join(GAME, 'coop_motions.c'), 'w').write(out)

@@ -47,7 +47,8 @@ typedef struct {
 } CoopKey;
 
 typedef struct {
-    float recovers; /* frames from the end of its player's motion back to the stance */
+    float settles; /* frames from when it has struck, in which the weapon runs out and is brought back to the stance. Its player's motion may be over
+                      long before: nothing so heavy stops with the blow */
     uint32_t count;
     const CoopKey *keys; /* the stance comes before the first and, but for an aim, after the last */
 } CoopMotion;

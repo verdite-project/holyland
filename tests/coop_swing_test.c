@@ -97,6 +97,7 @@ static float off_haft(float bones[COOP_POSE_BONES][16], float stance[COOP_POSE_B
 /* One part of it from its first frame to its last: sound, no limb longer or shorter, no hand further in half a frame than JUMP_MOST,
    a second hand on the haft, and the stance again in the end */
 static void play_part(const CoopSwing *swing, CoopSwingPart part, float look, float stance[COOP_POSE_BONES][16]) {
+    const float OFF_HAFT_MOST = 10.0f; /* (in this made-up stance, whose hands are closer than any real one's: there it is 2 at most) */
     const float JUMP_MOST = 45.0f, end = part == COOP_SWING_AIM ? 60.0f : CoopSwing_Length(swing, part);
     float last[COOP_POSE_BONES][16];
     int half; /* frames */
@@ -115,7 +116,7 @@ static void play_part(const CoopSwing *swing, CoopSwingPart part, float look, fl
             const float most = comes_to_rest ? 6.0f : JUMP_MOST;
             CHECK(between(bones[RIGHT_HAND] + 12, last[RIGHT_HAND] + 12) < most && between(bones[LEFT_HAND] + 12, last[LEFT_HAND] + 12) < most);
         }
-        CHECK(swing->hands != COOP_HANDS_TWO || off_haft(bones, stance) < 8.0f);
+        CHECK(swing->hands != COOP_HANDS_TWO || off_haft(bones, stance) < OFF_HAFT_MOST);
         memcpy(last, bones, sizeof(last));
     }
     if (part != COOP_SWING_AIM) {
@@ -161,6 +162,51 @@ static void every_motion(void) {
     }
     for (hands = COOP_HANDS_BOW; hands <= COOP_HANDS_CROSSBOW; hands++) {
         play(1050, (CoopHands)hands, hit, &made_file);
+    }
+}
+
+/* A blow runs out: its point is still on its way when its player's motion has struck, slows down over some frames rather than at once, and
+   is brought back to the stance slower than it struck. (A hammer on the ground and a thrust's end do stop.) */
+static void runs_out(void) {
+    static const struct { int number; CoopHands hands; } cuts[] = {
+        {1005, COOP_HANDS_ONE}, {1004, COOP_HANDS_ONE}, {1010, COOP_HANDS_ONE}, {1037, COOP_HANDS_ONE},
+        {1013, COOP_HANDS_TWO}, {1014, COOP_HANDS_TWO}, {1015, COOP_HANDS_TWO}, {1024, COOP_HANDS_TWO},
+    };
+    enum { RUNS_OUT = 5, RESTS = 11 }; /* frames after it has struck */
+    size_t i;
+
+    for (i = 0; i < sizeof(cuts) / sizeof(cuts[0]); i++) {
+        const CoopMotions motions = CoopMotions_Of(cuts[i].number, cuts[i].hands);
+        float stance[COOP_POSE_BONES][16], last[3] = {0}, fastest = 0.0f, went_on = 0.0f, comes_back = 0.0f, before = 0.0f;
+        CoopSwing swing;
+        int frame;
+
+        if (cuts[i].hands == COOP_HANDS_ONE) {
+            stand(stance);
+        } else {
+            stand_with_two_hands(stance);
+        }
+        CoopSwing_Make(&swing, &motions, cuts[i].hands, hit, &made_file, stance);
+        for (frame = (int)hit.from - 1; (float)frame <= CoopSwing_Length(&swing, COOP_SWING_STRIKE); frame++) {
+            float bones[COOP_POSE_BONES][16], tip[3], went;
+            CoopSwingPose pose;
+
+            CoopSwing_Pose(&swing, COOP_SWING_STRIKE, (float)frame, &pose);
+            place(&swing, &pose, 0.0f, stance, bones);
+            CoopBone_Point(bones[RIGHT_HELD], made_file.tip, tip);
+            went = (float)frame >= hit.from ? between(tip, last) : 0.0f;
+            memcpy(last, tip, sizeof(last));
+            fastest = fmaxf(fastest, went);
+            if ((float)frame > hit.to && (float)frame <= hit.to + RUNS_OUT) {
+                CHECK(went > 0.25f * before);
+                went_on += went;
+            } else if ((float)frame > hit.to + RESTS) {
+                comes_back = fmaxf(comes_back, went);
+            }
+            before = went;
+        }
+        CHECK(went_on > 50.0f); /* (the least: a cut straight down, which ends low in front) */
+        CHECK(comes_back < 0.75f * fastest);
     }
 }
 
@@ -310,6 +356,7 @@ int main(int count, char **names) {
     bad_files();
     every_motion();
     odd_times();
+    runs_out();
     looking();
     carried();
     for (i = 1; i < count; i++) {

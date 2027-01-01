@@ -55,10 +55,10 @@ class Figure:
         tip = np.zeros(3, np.float32)
         LIB.kit_tip(self.kit, _floats(tip))
         self.tip = tip
-    def set(self, part, recovers, keys):
+    def set(self, part, settles, keys):
         """keys: rows of when and KEY channels"""
         k = np.ascontiguousarray(keys, np.float32)
-        LIB.kit_set(self.kit, part, C.c_float(recovers), len(k), _floats(k))
+        LIB.kit_set(self.kit, part, C.c_float(settles), len(k), _floats(k))
     def length(self, part=STRIKE):
         return LIB.kit_length(self.kit, part)
     def when(self, key, part=STRIKE):

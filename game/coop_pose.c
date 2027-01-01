@@ -18,6 +18,7 @@
 #define EASE_SECONDS 0.07f
 #define MOTION_RATE 30.0f    /* a weapon's motion's frames a second */
 #define RECOIL_FRAMES 15.0f
+#define GATHERS 0.5f          /* of the time until a blow strikes, what bringing the weapon round from the last one's end takes: a heavy one's is long */
 #define CARRY_SECONDS 0.16f   /* what bringing a heavy weapon up takes, or letting it down */
 #define CAST_RAISES 1.6f      /* (radians) the left arm */
 #define CHEST_BACK 0.45f     /* of the hips' turn towards where it goes, what the chest takes back towards where it looks */
@@ -222,7 +223,7 @@ static float swing_target(const CoopMove *move, const CoopSwing *swing, CoopSwin
     switch (move->act) {
     case COOP_ACT_ATTACK:
         CoopSwing_Pose(swing, COOP_SWING_STRIKE, frame, to);
-        return 8.0f;
+        return fmaxf(8.0f, GATHERS * swing->hit.from);
     case COOP_ACT_AIM:
         CoopSwing_Pose(swing, COOP_SWING_AIM, frame, to);
         return 8.0f;
