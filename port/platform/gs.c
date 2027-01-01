@@ -72,6 +72,8 @@ static int glyphs_drawn(int glyphs) {
         return GSN_GLYPHS_PLAYSTATION;
     case PORT_DEVICE_GAMECUBE_PAD:
         return GSN_GLYPHS_GAMECUBE;
+    case PORT_DEVICE_WII_REMOTE:
+        return GSN_GLYPHS_WII;
     case PORT_DEVICE_OTHER_PAD:
         return GSN_GLYPHS_XBOX;
     default:
@@ -1130,6 +1132,7 @@ static const char *const glyphs_names[] = {
     [GSN_GLYPHS_XBOX] = "xbox",
     [GSN_GLYPHS_KEYBOARD] = "keyboard",
     [GSN_GLYPHS_GAMECUBE] = "gamecube",
+    [GSN_GLYPHS_WII] = "wii",
     [PORT_GLYPHS_AUTO] = "auto",
 };
 

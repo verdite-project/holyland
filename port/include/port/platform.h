@@ -89,8 +89,8 @@ typedef struct {
     int hdr_forced;
     /* --glyphs: the controller's buttons the menus show (GSN_GLYPHS_*, gsn.h: 0 original, the disc's; 1 playstation,
        drawn again sharper; 2 xbox, the Xbox controller's letters; 3 keyboard, the keys they are bound to;
-       4 gamecube, the GameCube controller's letters;
-       port/gs/shared/button_pictures.h), or PORT_GLYPHS_AUTO (the default): one of 1 to 4 by what the player used
+       4 gamecube, the GameCube controller's letters; 5 wii, the Wii Remote's and Nunchuk's;
+       port/gs/shared/button_pictures.h), or PORT_GLYPHS_AUTO (the default): one of 1 to 5 by what the player used
        last (port_controls_device). The scene renderer's. Live from the player menu. */
     int glyphs;
     int glyphs_forced;
@@ -529,7 +529,7 @@ void port_gs_glyph_keys_changed(void);
 /* The device the player uses changed (port_controls_device): with PORT_GLYPHS_AUTO, its buttons drawn (main thread) */
 void port_gs_glyph_device_changed(void);
 /* port_options.glyphs: the buttons of the device the player uses (not a GSN_GLYPHS_*, never sent to a renderer) */
-#define PORT_GLYPHS_AUTO 5
+#define PORT_GLYPHS_AUTO 6
 /* --glyphs' and settings.json's names: GSN_GLYPHS_* for a name (-1 for none), a name for GSN_GLYPHS_* */
 int port_glyphs_from_name(const char *name);
 const char *port_glyphs_name(int glyphs);

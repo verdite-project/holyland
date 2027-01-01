@@ -28,6 +28,8 @@ void port_player_ui_vblank(void);
 int port_player_ui_ready(void);
 /* 1 while the menu or a mod's page is open: the keyboard, mouse and controller are theirs */
 int port_player_ui_open(void);
+/* 1 when a click where the pointer is would do something in the open menu (a row, a tab, a choice) */
+int port_player_ui_points_at_something(void);
 /* 1 while the menu is open and the game is to be paused (a mod's page takes the keys but keeps the game running) */
 int port_player_ui_pauses(void);
 /* 1 when the menu draws something this picture: open, or its hint of the keys that open it (F1, or L3 + R3) */
@@ -67,6 +69,9 @@ static inline int port_player_ui_ready(void) {
     return 0;
 }
 static inline int port_player_ui_open(void) {
+    return 0;
+}
+static inline int port_player_ui_points_at_something(void) {
     return 0;
 }
 static inline int port_player_ui_pauses(void) {

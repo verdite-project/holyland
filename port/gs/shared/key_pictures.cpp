@@ -274,10 +274,10 @@ bool mouse_button_of(std::string_view key_name, MouseButton &out) {
     return false;
 }
 
-// A GameCube controller's button, seen from above in a U square
+// A GameCube controller's or a Wii Remote's button, seen from above in a U square
 enum class Outline { round, bean, bar, shoulder };
 
-struct GameCubeButton {
+struct ControllerButton {
     std::string_view name; // (as the bindings' pictures ask for it: "GameCube A")
     std::string_view letters;
     Outline outline;
@@ -289,8 +289,9 @@ struct GameCubeButton {
 };
 
 constexpr std::array<double, 3> gamecube_green = {0.0, 0.36, 0.25}, gamecube_red = {0.52, 0.02, 0.03},
-                                gamecube_grey = {0.42, 0.42, 0.45}, gamecube_purple = {0.13, 0.09, 0.42};
-constexpr std::array<GameCubeButton, 8> gamecube_buttons = {{
+                                gamecube_grey = {0.42, 0.42, 0.45}, gamecube_purple = {0.13, 0.09, 0.42},
+                                wii_white = {0.72, 0.74, 0.76};
+constexpr std::array<ControllerButton, 14> controller_buttons = {{
     {"GameCube A", "A", Outline::round, 10.0f, 0, 0, 11.0f, gamecube_green, 0.8},
     {"GameCube B", "B", Outline::round, 7.6f, 0, 0, 8.5f, gamecube_red, 0.8},
     {"GameCube X", "X", Outline::bean, 4.9f, 0.966f, -0.259f, 7.0f, gamecube_grey, 0.01},
@@ -299,6 +300,12 @@ constexpr std::array<GameCubeButton, 8> gamecube_buttons = {{
     {"GameCube ZL", "ZL", Outline::bar, 5.0f, 0, 0, 7.0f, gamecube_purple, 0.8},
     {"GameCube L", "L", Outline::shoulder, 8.0f, 0, 0, 9.5f, gamecube_grey, 0.01},
     {"GameCube R", "R", Outline::shoulder, 8.0f, 0, 0, 9.5f, gamecube_grey, 0.01},
+    {"Wii A", "A", Outline::round, 9.6f, 0, 0, 11.0f, wii_white, 0.03}, // (B is the trigger beneath, Z the Nunchuk's)
+    {"Wii B", "B", Outline::shoulder, 8.6f, 0, 0, 9.5f, wii_white, 0.03},
+    {"Wii 1", "1", Outline::round, 7.6f, 0, 0, 8.5f, wii_white, 0.03},
+    {"Wii 2", "2", Outline::round, 7.6f, 0, 0, 8.5f, wii_white, 0.03},
+    {"Wii C", "C", Outline::round, 7.6f, 0, 0, 8.5f, wii_white, 0.03},
+    {"Wii Z", "Z", Outline::bar, 7.4f, 0, 0, 9.0f, wii_white, 0.03},
 }};
 
 constexpr float pad_middle = key_unit / 2, pad_tall = 2.4f, pad_edge = 3.0f; // (its rounded edge is this wide)
@@ -309,7 +316,7 @@ constexpr float bar_half_width = 9.6f, shoulder_half_width = 9.0f;
 
 class PadFace final : public Shape {
 public:
-    explicit PadFace(const GameCubeButton &button)
+    explicit PadFace(const ControllerButton &button)
         : button_(button), letters_(key_font(), button.letters, letters_x(button), letters_y(button), button.letter_height) {}
 
     float outside(float x, float y) const override {
@@ -340,10 +347,10 @@ public:
     }
 
 private:
-    static float letters_x(const GameCubeButton &b) {
+    static float letters_x(const ControllerButton &b) {
         return pad_middle + bean_outward * b.away_x;
     }
-    static float letters_y(const GameCubeButton &b) {
+    static float letters_y(const ControllerButton &b) {
         return pad_middle + bean_outward * b.away_y;
     }
     // (a radius of pad_edge or more: a RoundedBox's distance inside goes no deeper than its radius)
@@ -364,12 +371,12 @@ private:
         return std::sqrt(ex * ex + ey * ey) - button_.size;
     }
 
-    const GameCubeButton &button_; // (one of gamecube_buttons)
+    const ControllerButton &button_; // (one of controller_buttons)
     LetterText letters_;
 };
 
 std::unique_ptr<Shape> shape_of(std::string_view key_name, float width_u) {
-    for (const GameCubeButton &pad : gamecube_buttons) {
+    for (const ControllerButton &pad : controller_buttons) {
         if (pad.name == key_name) {
             return std::make_unique<PadFace>(pad);
         }

@@ -110,17 +110,21 @@ void face_buttons_match_sdl() {
 }
 
 void bindings() {
-    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_SOUTH) == PadButton::south);
-    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) == PadButton::left_shoulder);
-    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_DPAD_RIGHT) == PadButton::dpad_right);
-    CHECK(pad_button_of_binding(BINDING_TRIGGER | SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) == PadButton::right_trigger);
-    CHECK(!pad_button_of_binding(BINDING_TRIGGER | SDL_GAMEPAD_AXIS_LEFTX));
-    CHECK(!pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_GUIDE));
-    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC3) == PadButton::left_click);
-    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC4) == PadButton::right_click);
-    CHECK(!pad_button_of_binding(BINDING_KEY | 4));
-    CHECK(!pad_button_of_binding(BINDING_MOUSE | 1));
-    CHECK(!pad_button_of_binding(BINDING_NONE));
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_SOUTH, PadFamily::xbox) == PadButton::south);
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PadFamily::xbox) == PadButton::left_shoulder);
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PadFamily::xbox) == PadButton::dpad_right);
+    CHECK(pad_button_of_binding(BINDING_TRIGGER | SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, PadFamily::xbox) == PadButton::right_trigger);
+    CHECK(!pad_button_of_binding(BINDING_TRIGGER | SDL_GAMEPAD_AXIS_LEFTX, PadFamily::xbox));
+    CHECK(!pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_GUIDE, PadFamily::xbox));
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC3, PadFamily::xbox) == PadButton::left_click);
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC4, PadFamily::xbox) == PadButton::right_click);
+    CHECK(!pad_button_of_binding(BINDING_KEY | 4, PadFamily::xbox));
+    CHECK(!pad_button_of_binding(BINDING_MOUSE | 1, PadFamily::xbox));
+    CHECK(!pad_button_of_binding(BINDING_NONE, PadFamily::xbox));
+    // a Wii Remote's Home and swing have pictures of their own; a swing has none elsewhere
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_GUIDE, PadFamily::wii) == PadButton::home);
+    CHECK(pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC2, PadFamily::wii) == PadButton::swing);
+    CHECK(!pad_button_of_binding(BINDING_PAD | SDL_GAMEPAD_BUTTON_MISC2, PadFamily::nintendo));
 }
 
 void rml() {
@@ -137,6 +141,9 @@ void rml() {
     CHECK(std::string(pad_fonts[int(PadFamily::playstation)].family) == "pad-playstation");
     CHECK(std::string(pad_fonts[int(PadFamily::nintendo)].family) == "pad-nintendo");
     CHECK(std::string(pad_fonts[int(PadFamily::gamecube)].family) == "pad-gamecube");
+    CHECK(std::string(pad_fonts[int(PadFamily::wii)].family) == "pad-wii");
+    CHECK(pad_glyph_rml(PadFamily::wii, PadButton::west) == "<pad class=\"wii\">&#xE003;</pad>");
+    CHECK(pad_glyph_rml(PadFamily::wii, PadButton::right_shoulder) == "<pad class=\"wii\">&#xE01D;</pad>");
 }
 
 } // namespace

@@ -38,6 +38,9 @@ int port_menu_pointer_active(void);
    presses since the last (each counted once) */
 void port_menu_pointer_mouse(double x, double y, int moved, int clicks);
 
+/* whether that is on one of the lines: a click would choose it */
+int port_menu_pointer_on_line(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "../ui/ui_frame.hpp"
+#include "port/wii_remote.h"
 
 struct UiVkSetup {
     PFN_vkGetInstanceProcAddr get_instance_proc_addr;
@@ -33,3 +34,9 @@ bool ui_vk_kept();
 void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot);
 // Inside the render pass, on an extent of width x height pixels: the kept picture's draws
 void ui_vk_draw(VkCommandBuffer cmd, uint32_t slot, uint32_t width, uint32_t height);
+
+// A Wii Remote's pointer over the picture and the menu, apart from the kept picture, as it moves with each picture shown:
+// prepare outside the render pass (after ui_vk_prepare), false when there is nothing to draw; draw inside it, where it
+// points, 0 to 1 across and down
+bool ui_vk_prepare_mark(VkCommandBuffer cmd, uint32_t slot, PointerMark mark, uint32_t height);
+void ui_vk_draw_mark(VkCommandBuffer cmd, uint32_t slot, float at_x, float at_y, uint32_t width, uint32_t height);

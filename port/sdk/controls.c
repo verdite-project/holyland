@@ -36,6 +36,7 @@
    Mouse look turns the player in Player_Move, where the game adds the pad's turning (port_mouse_look): each
    movement is applied once, so it neither coasts nor builds speed. A mouse button held as play starts or stops
    does nothing until it is let go (a menu's click does not become an attack). A pad script (--input) turns all of this off, so scripted runs stay the same. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,6 +64,7 @@
 #include "port/hands.h"
 #include "port/walk_keys.h"
 #include "port/wheel_presses.h"
+#include "port/wii_remote.h"
 
 #ifdef KF4_HAVE_SDL
 #include <SDL3/SDL.h>
@@ -848,6 +850,23 @@ static const MouseInput *mouse_input(int code) {
     return NULL;
 }
 
+/* The Wii Remote's own names, while it is what the player uses (port/include/port/wii_remote.h); NULL for the rest */
+static const char *wii_label(int button) {
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: return "Wii A";
+    case SDL_GAMEPAD_BUTTON_EAST: return "Wii B";
+    case SDL_GAMEPAD_BUTTON_WEST: return "Wii 1";
+    case SDL_GAMEPAD_BUTTON_NORTH: return "Wii 2";
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return "Wii C";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "Wii Z";
+    case SDL_GAMEPAD_BUTTON_BACK: return "Wii -";
+    case SDL_GAMEPAD_BUTTON_START: return "Wii +";
+    case SDL_GAMEPAD_BUTTON_GUIDE: return "Wii Home";
+    case SDL_GAMEPAD_BUTTON_MISC2: return "Wii swing";
+    default: return NULL;
+    }
+}
+
 /* the PlayStation's name next to the controller's own, as SDL lays the buttons out (Xbox's) */
 static const char *pad_label(int button) {
     switch (button) {
@@ -896,7 +915,8 @@ void port_controls_binding_label(int binding, char *out, size_t size) {
         snprintf(out, size, "%s", input != NULL ? input->label : "Mouse ?");
         return;
     case BINDING_PAD:
-        name = pad_label(code);
+        name = pc.device == PORT_DEVICE_WII_REMOTE ? wii_label(code) : NULL;
+        name = name != NULL ? name : pad_label(code);
         if (name == NULL) {
             name = SDL_GetGamepadStringForButton((SDL_GamepadButton)code);
             snprintf(out, size, "Pad %s", name ? name : "?");
@@ -1224,6 +1244,9 @@ static void device_now(PortDevice device) {
 
 /* A controller's kind, by SDL's id of it */
 static PortDevice pad_device(SDL_JoystickID id) {
+    if (port_wii_remote_is(id)) {
+        return PORT_DEVICE_WII_REMOTE;
+    }
     switch (SDL_GetGamepadTypeForID(id)) {
     case SDL_GAMEPAD_TYPE_PS3:
     case SDL_GAMEPAD_TYPE_PS4:
@@ -1478,30 +1501,61 @@ void port_controls_sample_mouse(void) {
     lead_waiting();
 }
 
-/* Where the mouse is over the menus' 4:3 2D, as a fraction (port_menu_pointer_mouse): 0 when it is not over
-   the window. With widescreen the 2D is squeezed into the picture's 4:3 middle (port/platform/gs.c). */
-static int mouse_over_2d(double *x, double *y) {
-    SDL_Window *window = SDL_GetMouseFocus();
-    float mouse_x = 0.0f, mouse_y = 0.0f;
+/* A place in the window (its units) as a fraction of the menus' 4:3 2D (port_menu_pointer_mouse); 0 with no picture.
+   With widescreen the 2D is squeezed into the picture's 4:3 middle (port/platform/gs.c). */
+static int window_to_2d(SDL_Window *window, double at_x, double at_y, double *x, double *y) {
     int out_w = 0, out_h = 0, place_x, place_y, place_w, place_h;
 
-    if (window == NULL) {
-        return 0;
-    }
-    SDL_GetMouseState(&mouse_x, &mouse_y);
     SDL_GetWindowSize(window, &out_w, &out_h);
     port_video_fit(out_w, out_h, &place_x, &place_y, &place_w, &place_h);
     if (place_w <= 0 || place_h <= 0) {
         return 0;
     }
-    *x = (mouse_x - place_x + 0.5) / place_w;
-    *y = (mouse_y - place_y + 0.5) / place_h;
+    *x = (at_x - place_x + 0.5) / place_w;
+    *y = (at_y - place_y + 0.5) / place_h;
     if (port_widescreen()) {
         PortShape shape = port_picture_shape();
         double squeeze = (double)port_shape_squeeze_num(shape) / (double)port_shape_squeeze_den(shape);
 
         *x = (*x - (1.0 - squeeze) / 2.0) / squeeze;
     }
+    return 1;
+}
+
+/* Where the mouse is over the menus' 2D: 0 when it is not over the window */
+static int mouse_over_2d(double *x, double *y) {
+    SDL_Window *window = SDL_GetMouseFocus();
+    float mouse_x = 0.0f, mouse_y = 0.0f;
+
+    if (window == NULL) {
+        return 0;
+    }
+    SDL_GetMouseState(&mouse_x, &mouse_y);
+    return window_to_2d(window, mouse_x, mouse_y, x, y);
+}
+
+/* The Wii Remote's arrow (port/include/port/wii_remote.h) as the menus' pointer; 0 when it shows none */
+static int feed_wii_arrow(void) {
+    static double previous_x, previous_y;
+    static int was_clicking;
+    double x, y;
+    int width = 0, height = 0, clicking;
+
+    if (!port_wii_remote_arrow(&x, &y, &clicking)) {
+        was_clicking = 0;
+        return 0;
+    }
+    SDL_GetWindowSize(port_video_window(), &width, &height);
+    if (!window_to_2d(port_video_window(), x * width, y * height, &x, &y)) {
+        return 0;
+    }
+    /* (a hand is never quite still: it points anew once it has moved some) */
+    port_menu_pointer_mouse(x, y, fabs(x - previous_x) + fabs(y - previous_y) > 0.01, clicking && !was_clicking);
+    if (fabs(x - previous_x) + fabs(y - previous_y) > 0.01) {
+        previous_x = x;
+        previous_y = y;
+    }
+    was_clicking = clicking;
     return 1;
 }
 
@@ -1515,6 +1569,10 @@ static void feed_menu_pointer(int pointing, unsigned int mouse) {
     int clicks;
 
     if (port_options.input != NULL || port_options.record_input != NULL) {
+        return;
+    }
+    if (pointing && feed_wii_arrow()) {
+        previous_mouse = mouse;
         return;
     }
     if (!pointing || !pc.focused || !mouse_over_2d(&x, &y)) {
@@ -1694,7 +1752,8 @@ static uint64_t start_pair_actions(SDL_Gamepad *controller) {
     uint32_t has = 0, down = 0;
     uint64_t actions_of_pair = 0;
 
-    if (controller == NULL || !SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_START)) {
+    if (controller == NULL || !SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_START) ||
+        port_wii_remote_is(SDL_GetGamepadID(controller))) { /* (Home opens it there) */
         return 0;
     }
     for (int button = 0; button < SDL_GAMEPAD_BUTTON_COUNT && button < 32; button++) {

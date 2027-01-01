@@ -2055,6 +2055,10 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     if (menu) {
         ui_vk_prepare(cmd, pr.frame); // (its textures' uploads: outside the render pass)
     }
+    float mark_x = 0.0f, mark_y = 0.0f; // (a Wii Remote's pointer, by its newest report)
+    const bool marked = ui_vk_prepare_mark(cmd, pr.frame, port_wii_remote_mark(&mark_x, &mark_y), pr.extent.height);
+#else
+    const bool marked = false;
 #endif
     if (pixels != nullptr) {
         if (pr.upload_new) {
@@ -2333,7 +2337,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         add_square(&squares, x + w, y, ew - (x + w), h, 0xFF000000u);       // right
     }
     port_video_counter_draw(add_square, &squares, x, y, w, h);
-    if (draw != nullptr || menu || squares.count > 0) {
+    if (draw != nullptr || menu || marked || squares.count > 0) {
         if (!pass_open) {
             begin_pass();
         }
@@ -2355,6 +2359,9 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
 #ifdef KF4_HAVE_PLAYER_UI
         if (menu) {
             ui_vk_draw(cmd, pr.frame, pr.extent.width, pr.extent.height);
+        }
+        if (marked) {
+            ui_vk_draw_mark(cmd, pr.frame, mark_x, mark_y, pr.extent.width, pr.extent.height);
         }
 #endif
     }

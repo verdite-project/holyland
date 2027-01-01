@@ -64,6 +64,7 @@ extern "C" {
 #include "port/platform.h"
 #include "port/player_ui.h"
 #include "port/settings.h"
+#include "port/wii_remote.h"
 }
 
 namespace {
@@ -182,6 +183,7 @@ struct Menu {
     uint64_t pad_next_ms = 0;
     int stick_direction = -1; // the left stick's, as a MenuInput (or -1)
     bool pointer_moving = false;  // an event of the mouse moved by the player is being given to RmlUi
+    bool pad_pointer = false;     // the event is the Wii Remote's arrow's (port/include/port/wii_remote.h)
     bool closed_by_start = false; // Start closed the menu and is still down: with Select it does not open it again
     uint32_t pad_down = 0; // the controller's buttons whose presses have come and not their releases, a bit each
     uint32_t pad_buttons = UINT32_MAX; // the buttons of the controller last used (buttons_of): which pair the hint shows
@@ -248,10 +250,15 @@ uint32_t buttons_of(SDL_JoystickID id) {
     return buttons;
 }
 
+// The controller's pictures
+ui::PadFamily family_of(SDL_JoystickID id) {
+    return port_wii_remote_is(id) ? ui::PadFamily::wii : ui::pad_family(SDL_GetGamepadTypeForID(id));
+}
+
 // A controller was used: the prompts show its buttons
 void use_pad(SDL_JoystickID id) {
     menu.device = Device::pad;
-    menu.pad_family = ui::pad_family(SDL_GetGamepadTypeForID(id));
+    menu.pad_family = family_of(id);
     menu.pad_buttons = buttons_of(id);
 }
 
@@ -284,7 +291,7 @@ void set_open(bool open) {
         SDL_Gamepad *pad = menu.device == Device::keyboard ? first_pad() : nullptr;
         if (pad != nullptr) {
             // (the slots' buttons before any is pressed; a pressed one has set its own family: use_pad)
-            menu.pad_family = ui::pad_family(SDL_GetGamepadType(pad));
+            menu.pad_family = family_of(SDL_GetGamepadID(pad));
         }
         menu.model.open_at(menu.model.tab());
         menu.scrolled_row = -2;
@@ -515,7 +522,8 @@ void PointerEvents::ProcessEvent(Rml::Event &event) {
     if (event.GetId() == Rml::EventId::Mouseover && menu.device == Device::pad && !menu.pointer_moving) {
         return; // (a still pointer with the rows moving under it, as the controller is used)
     }
-    menu.device = Device::keyboard; // (the mouse's prompts are the keyboard's)
+    // (the mouse's prompts are the keyboard's, the Wii Remote's pointer's its own)
+    menu.device = menu.pad_pointer ? Device::pad : Device::keyboard;
     if (event.GetId() == Rml::EventId::Mouseover) {
         if (find_attribute(target, "data-row", value)) {
             if (menu.in_setup) {
@@ -582,7 +590,7 @@ std::string row_input_rml(int row, const char *key) {
         return key_rml(key);
     }
     int binding = port_controls_menu_row_button(row);
-    if (std::optional<ui::PadButton> button = ui::pad_button_of_binding(binding)) {
+    if (std::optional<ui::PadButton> button = ui::pad_button_of_binding(binding, menu.pad_family)) {
         return ui::pad_glyph_rml(menu.pad_family, *button);
     }
     char label[64];
@@ -1004,7 +1012,7 @@ bool map_button_down() {
     return false;
 }
 
-// The controller's two buttons that open and close the menu (port/include/port/menu_buttons.h)
+// The controller's two buttons that open and close the menu (port/include/port/menu_buttons.h), or a Wii Remote's Home
 bool pad_pair(const SDL_Event &event) {
     if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == SDL_GAMEPAD_BUTTON_START) {
         menu.closed_by_start = false;
@@ -1012,7 +1020,11 @@ bool pad_pair(const SDL_Event &event) {
     if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN || menu.closed_by_start) {
         return false;
     }
-    if (!menu_buttons_open_menu(buttons_of(event.gbutton.which), menu.pad_down, event.gbutton.button)) {
+    // (a Wii Remote has a button of its own for it)
+    const bool opens = port_wii_remote_is(event.gbutton.which)
+                           ? event.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE
+                           : menu_buttons_open_menu(buttons_of(event.gbutton.which), menu.pad_down, event.gbutton.button);
+    if (!opens) {
         return false;
     }
     use_pad(event.gbutton.which);
@@ -1052,7 +1064,7 @@ void show_hint(uint64_t ms) {
 }
 
 std::string pad_button_rml(int sdl_button) {
-    std::optional<ui::PadButton> button = ui::pad_button_of_binding(BINDING_PAD | sdl_button);
+    std::optional<ui::PadButton> button = ui::pad_button_of_binding(BINDING_PAD | sdl_button, menu.pad_family);
     return button ? ui::pad_glyph_rml(menu.pad_family, *button) : std::string();
 }
 
@@ -1060,7 +1072,9 @@ std::string pad_button_rml(int sdl_button) {
 // pictures
 std::string hint_rml() {
     std::string out;
-    if (menu.device == Device::pad) {
+    if (menu.device == Device::pad && menu.pad_family == ui::PadFamily::wii) {
+        out += pad_button_rml(SDL_GAMEPAD_BUTTON_GUIDE);
+    } else if (menu.device == Device::pad) {
         const ButtonPair pair = menu_buttons_open_pair(menu.pad_buttons);
         out += pad_button_rml(pair.first);
         out += "<plus>+</plus>";
@@ -1419,6 +1433,9 @@ extern "C" int port_player_ui_event(const void *sdl_event) {
     if (!menu.open) {
         return 0;
     }
+    menu.pad_pointer = event.type == SDL_EVENT_MOUSE_MOTION       ? event.motion.which == WII_REMOTE_MOUSE
+                       : event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? event.button.which == WII_REMOTE_MOUSE
+                                                                   : false;
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN: {
         if (event.key.scancode == SDL_SCANCODE_F11) {
@@ -1491,6 +1508,20 @@ extern "C" int port_player_ui_event(const void *sdl_event) {
     }
     play_cue();
     return is_input(event.type);
+}
+
+extern "C" int port_player_ui_points_at_something(void) {
+    Rml::Element *over = menu.open && menu.context != nullptr ? menu.context->GetHoverElement() : nullptr;
+    int value = 0;
+    if (over == nullptr) {
+        return 0;
+    }
+    for (const char *name : {"data-row", "data-tab", "data-slot", "data-choice", "data-step", "data-page"}) {
+        if (find_attribute(over, name, value)) {
+            return 1;
+        }
+    }
+    return over->GetId() == "logo";
 }
 
 extern "C" int port_player_ui_ready(void) {
@@ -1580,7 +1611,8 @@ extern "C" int port_player_ui_show(const char *tab_id) {
         } pads[] = {{"xbox", ui::PadFamily::xbox},
                     {"playstation", ui::PadFamily::playstation},
                     {"nintendo", ui::PadFamily::nintendo},
-                    {"gamecube", ui::PadFamily::gamecube}};
+                    {"gamecube", ui::PadFamily::gamecube},
+                    {"wii", ui::PadFamily::wii}};
         for (const auto &pad : pads) {
             if (name == pad.name) {
                 menu.device = Device::pad;

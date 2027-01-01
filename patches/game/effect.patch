@@ -1,5 +1,5 @@
 diff --git a/src/game/effect/effect.c b/src/game/effect/effect.c
-index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33104a9219 100644
+index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..f4d04deccbc7f04630ecb72fde0584b8c43612d7 100644
 --- a/src/game/effect/effect.c
 +++ b/src/game/effect/effect.c
 @@ -7,13 +7,12 @@
@@ -49,7 +49,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
  extern PlayerState player_state;
  extern Vector4 origin_point;
  extern int current_map_slot;
-@@ -60,11 +61,11 @@ static int effect_count = 0;        /* 0x4468D0 live effects */
+@@ -60,11 +61,13 @@ static int effect_count = 0;        /* 0x4468D0 live effects */
  
  static u32 *effect_texture_packet;  /* 0x4470F8 DMA packet holding the effect textures read back from the GS */
  static char *effect_model_file;     /* 0x4470FC sfx/sfx.dat */
@@ -57,6 +57,8 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
 -static char **effect_model_table;   /* 0x447104 the model of each EffectDef.model_index, inside effect_model_file */
 +static char *effect_model_memory;   /* 0x447100 0x800 bytes of model memory per effect (EFFECT_MODEL_MEMORY_SIZE on the PC) */
 +static EEWord *effect_model_table; /* 0x447104 (char *) the model of each EffectDef.model_index, inside effect_model_file */
++
++void MagicAim_Update(void); /* PC (game/magic_aim.h) */
  
  /* 0x502260 param/sfx.prm; entries is the view whose bit-field tests stay array reads */
 -static union {
@@ -64,7 +66,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      EffectDef defs[EFFECT_DEF_COUNT];
      EffectTableEntry entries[EFFECT_DEF_COUNT];
  } effect_table;
-@@ -82,7 +83,7 @@ void Effect_Init(void) {
+@@ -82,7 +85,7 @@ void Effect_Init(void) {
      char unused_buffer[0x2C0];
      char *buffer;
      int handle;
@@ -73,7 +75,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      int i;
      int key;
      EffectDef *def;
-@@ -98,10 +99,10 @@ void Effect_Init(void) {
+@@ -98,10 +101,10 @@ void Effect_Init(void) {
      effect_texture_packet = (u32 *)buffer;
      buffer += 0x70400;
      effect_model_memory = buffer;
@@ -86,7 +88,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      memset(effect_light_block, 0, sizeof(effect_light_block));
      effect_light_block[7].z = 1.0f;
      effect_light_block[7].y = 1.0f;
-@@ -120,7 +121,7 @@ void Effect_Init(void) {
+@@ -120,7 +123,7 @@ void Effect_Init(void) {
      File_Close(handle);
      table = effect_model_table;
      for (i = 0; i < 0x200; i++) {
@@ -95,7 +97,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      }
      Effect_CaptureTextures();
      scale = 0.017453292f;
-@@ -163,7 +164,7 @@ static void Effect_CaptureTextures(void) {
+@@ -163,7 +166,7 @@ static void Effect_CaptureTextures(void) {
      packet += 2;
      *(u64 *)packet = 0xE;
      packet += 2;
@@ -104,7 +106,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      packet += 2;
      *packet++ = 0x50;
      *packet++ = 0;
-@@ -197,7 +198,7 @@ void Effect_DebugFreeAllButPlayer(void) {
+@@ -197,7 +200,7 @@ void Effect_DebugFreeAllButPlayer(void) {
  
      for (i = 0; i < EFFECT_SLOT_COUNT; i++, slot++) {
          if (slot->flags & EFFECT_SLOT_LIVE) {
@@ -113,7 +115,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
              if (!(slot->flags & EFFECT_SLOT_LIVE)) {
                  continue;
              }
-@@ -213,7 +214,7 @@ void Effect_DebugFreeAllButPlayer(void) {
+@@ -213,7 +216,7 @@ void Effect_DebugFreeAllButPlayer(void) {
  
      for (i = 0; i < EFFECT_COUNT; i++, effect = (EffectActor *)((char *)effect + sizeof(EffectActor))) {
          if (effect->flags & EFFECT_FLAG_LIVE) {
@@ -122,7 +124,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
              if (!(effect->flags & EFFECT_FLAG_LIVE)) {
                  continue;
              }
-@@ -299,7 +300,7 @@ int Effect_StartSpawner(int effect_id, void *position, void *rotation, void *own
+@@ -299,7 +302,7 @@ int Effect_StartSpawner(int effect_id, void *position, void *rotation, void *own
      EFFECT_SLOT_FLAG_PARTS(slot)->level = def->max_level;
      EFFECT_SLOT_FLAG_PARTS(slot)->start_delay_frames = def->spawn_start_delay;
      slot->owner_entity = owner_entity;
@@ -131,7 +133,15 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      EFFECT_SLOT_FLAG_PARTS(slot)->frames_to_firing = 0;
      slot->owner_effect = NULL;
      slot->start_position = NULL;
-@@ -358,8 +359,8 @@ void Effect_UpdateAll(void) {
+@@ -351,6 +354,7 @@ void Effect_UpdateAll(void) {
+     int i;
+     int key;
+ 
++    MagicAim_Update(); /* PC (game/magic_aim.h) */
+     if (game_status.update_hold_flags & 0x400) {
+         only_owner = game_status.effect_owner;
+     }
+@@ -358,8 +362,8 @@ void Effect_UpdateAll(void) {
          slot = effect_slots;
          for (i = 0; i < EFFECT_SLOT_COUNT; i++, slot++) {
              if (slot->flags & EFFECT_SLOT_LIVE) {
@@ -142,7 +152,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
                      Effect_RunSpawner(slot);
                      if (!effect_slots) { // match: tests the pool's address, which is never null
                          break;
-@@ -391,7 +392,7 @@ void Effect_UpdateAll(void) {
+@@ -391,7 +395,7 @@ void Effect_UpdateAll(void) {
                          Effect_SpawnFromEffect(effect->def->frame_spawn_effects[key], effect);
                      }
                  }
@@ -151,7 +161,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
              }
          }
      }
-@@ -405,7 +406,7 @@ void Effect_UploadTextures(void) {
+@@ -405,7 +409,7 @@ void Effect_UploadTextures(void) {
      GsDraw_QueueFlush();
      first_word = cursor = Packet_Alloc(2);
      *cursor++ = effect_texture_packet[0] | 0x30000000;
@@ -160,7 +170,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      *cursor++ = 0;
      *cursor = 0;
      Packet_AppendToChain(first_word, cursor + 1);
-@@ -438,8 +439,7 @@ void Effect_DrawAll(int pass) {
+@@ -438,8 +442,7 @@ void Effect_DrawAll(int pass) {
          placement = EFFECT_DEF_FLAGS(effect->def) & 0x600000;
          model = effect->model;
          if (placement == 0 || placement == 0x600000) {
@@ -170,7 +180,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
                  effect->map_record = (char *)Map_FindRecordAt((f32 *)&effect->model->position, 0.0f);
              }
              if (effect->map_record == NULL && effect->owner_entity == (Entity *)&player_state && ((PlayerState *)effect->owner_entity)->map_index != 0xFFFF) {
-@@ -484,15 +484,15 @@ void Effect_DrawAll(int pass) {
+@@ -484,15 +487,15 @@ void Effect_DrawAll(int pass) {
          for (part_index = 0; part_index < model->part_count; part_index++, part++) {
              ModelMatrix_BuildPartLocal(model, part, part);
          }
@@ -191,7 +201,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
              DrawList_Add(model, ((EffectTableEntry *)effect->def)->placement, pass);
          }
          if (pass == 0 && effect->frame >= effect->def->keyframe_end) {
-@@ -514,7 +514,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
+@@ -514,7 +517,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
          EFFECT_SLOT_VIEW(slot)->start_delay_frames--;
          return;
      }
@@ -200,7 +210,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      if (def->spawn_interval != 0) {
          u8 timer = EFFECT_SLOT_VIEW(slot)->frames_to_firing--;
  
-@@ -545,7 +545,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
+@@ -545,7 +548,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
          effect->frame = 0;
          effect->start_position = slot->start_position;
          effect->model = &effect_models[index];
@@ -209,7 +219,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
          effect->owner_entity = slot->owner_entity;
          effect->target = slot->owner_effect;
          effect->effect_param = slot->effect_param;
-@@ -555,12 +555,12 @@ static void Effect_RunSpawner(EffectSlot *slot) {
+@@ -555,12 +558,12 @@ static void Effect_RunSpawner(EffectSlot *slot) {
          effect->reserved_frames = 4; /* frames the actor stays reserved once it is freed */
          effect->target_entity = 0;
          Effect_SetupModel(index);
@@ -226,7 +236,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
          }
          if (EFFECT_FLAG_PARTS(effect)->sound_track > 0) {
              effect_sound_count++;
-@@ -569,7 +569,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
+@@ -569,7 +572,7 @@ static void Effect_RunSpawner(EffectSlot *slot) {
          if (placement == 0 || placement == 0x600000) {
              effect->map_record = (char *)Map_FindRecordAt((f32 *)&effect->model->position, 0.0f);
          }
@@ -235,7 +245,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      }
      if (--EFFECT_SLOT_VIEW(slot)->level == 0) {
          Effect_FreeSpawner(slot);
-@@ -699,8 +699,8 @@ static void Effect_SetupModel(int index) {
+@@ -699,8 +702,8 @@ static void Effect_SetupModel(int index) {
          }
      }
      model->model_flags |= 0x1800;
@@ -246,7 +256,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      Model_SetUpPosed(model, &file_cursor, &memory);
      model->draw = effect_draw_hooks[((EffectTableEntry *)effect->def)->placement][effect->def->draw_hook_index];
      model->model_flags |= 0x800;
-@@ -712,15 +712,15 @@ static void Effect_SetupModel(int index) {
+@@ -712,15 +715,15 @@ static void Effect_SetupModel(int index) {
              map = 1;
          } else if ((MapObject *)effect->owner_entity >= map_slot_objects[0] && (MapObject *)effect->owner_entity <= &map_slot_objects[1][0x1FF]) {
              map = (u8)((MapObject *)effect->owner_entity)->state_flags & 1;
@@ -265,7 +275,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
      }
  }
  
-@@ -739,7 +739,7 @@ static void Effect_FindModelRecord(ModelInstance *model, int unused_arg1, int re
+@@ -739,7 +742,7 @@ static void Effect_FindModelRecord(ModelInstance *model, int unused_arg1, int re
      for (part_index = 0; part_index < part_total; part_index++, part++) {
          int record_count = part->data_count;
  
@@ -274,7 +284,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
          for (record_index = 0; record_index < record_count; record_index++, record += 0x10) {
              if ((((ModelPartRecord *)record)->id_word & 0x3FFF) == record_id) {
                  *(UnalignedQword *)model->found_record = *(UnalignedQword *)&((ModelPartRecord *)record)->id_word;
-@@ -768,7 +768,7 @@ void Effect_OffsetAll(void *offset) {
+@@ -768,7 +771,7 @@ void Effect_OffsetAll(void *offset) {
      if (effect_slot_count > 0) {
          for (i = 0; i < EFFECT_SLOT_COUNT; i++, slot++) {
              if (slot->flags & EFFECT_SLOT_LIVE) {
@@ -283,7 +293,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
                      Vector_Add(&slot->position, &slot->position, offset);
                  }
              }
-@@ -908,8 +908,8 @@ void Effect_FreePlayerWeaponKinds(void) {
+@@ -908,8 +911,8 @@ void Effect_FreePlayerWeaponKinds(void) {
      effect = effect_pool;
      for (i = 0; i < EFFECT_SLOT_COUNT && effect_slot_count > 0; i++, slot++) {
          if ((slot->flags & EFFECT_SLOT_LIVE) &&
@@ -294,7 +304,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
              slot->owner_entity == (Entity *)&player_state) {
              Effect_FreeSpawner(slot);
          }
-@@ -933,14 +933,14 @@ void Effect_FreePlayerMagic(void) {
+@@ -933,14 +936,14 @@ void Effect_FreePlayerMagic(void) {
      effect = effect_pool;
      for (i = 0; i < EFFECT_SLOT_COUNT && effect_slot_count > 0; i++, slot++) {
          if ((slot->flags & EFFECT_SLOT_LIVE) && slot->owner_entity == (Entity *)&player_state && slot->effect_param != 0 &&
@@ -312,7 +322,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
              effect->def != &effect_table.defs[0x282] && effect->def != &effect_table.defs[0x284]) {
              Effect_Free(effect);
          }
-@@ -976,7 +976,7 @@ int Effect_IsDefRangeInUse(int first_def, int last_def) {
+@@ -976,7 +979,7 @@ int Effect_IsDefRangeInUse(int first_def, int last_def) {
      slot = effect_slots;
      for (i = 0; i < EFFECT_SLOT_COUNT && effect_slot_count > 0; i++, slot++) {
          if (slot->flags & EFFECT_SLOT_LIVE) {
@@ -321,7 +331,7 @@ index 90e91f38f9d06eaac8923dcaa62adf05aaf0a94d..60df507c70565c07938043b8dd5e2c33
                  return 1;
              }
          }
-@@ -993,12 +993,12 @@ int Effect_IsDefRangeInUse(int first_def, int last_def) {
+@@ -993,12 +996,12 @@ int Effect_IsDefRangeInUse(int first_def, int last_def) {
  }
  
  /* GS values for the model draw hooks below (effect_draw_hooks, picked by Effect_SetupModel) */
@@ -544,16 +554,17 @@ index b838114fb1a612a884cf66b295fbcdea0816f8d7..84e8135d897b6c5a437b9b921a6fc8be
      { EffectFly_StartRaised, EffectFly_Update },
      { EffectAtTarget_Start, EffectAtTarget_Update },
 diff --git a/src/game/effect/effect_kinds_a.c b/src/game/effect/effect_kinds_a.c
-index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9cc51f6b0 100644
+index 7d95e993232d8d027ae096a608cfb2a40174aa3f..ef74d0f4bc80d0b01d18c4b3d9c09243ee563716 100644
 --- a/src/game/effect/effect_kinds_a.c
 +++ b/src/game/effect/effect_kinds_a.c
-@@ -4,27 +4,21 @@
+@@ -4,27 +4,22 @@
  #include "collision/collision.h"
  #include "player/player.h"
  #include "math/vu0.h"
 +#include <math.h>
 +#include <stdlib.h>
 +#include <libvu0.h>
++Vector4 *MagicAim_EffectRotation(const EffectActor *effect); /* PC (game/magic_aim.h) */
  
  extern PlayerState player_state;
  extern f32 identity_matrix[16];
@@ -580,7 +591,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
  Entity *EffectHit_FindNearestEntity(EffectActor *effect, Vector4 *position, Vector4 *unused_rotation);
  int Effect_IsEntityUntargetable(Entity *entity);
  int Effect_IsNearAnyEntity(float radius, void *point);
-@@ -42,7 +36,7 @@ void Collision_CastRayAtMap(f32 scale, void *position_arg, void *direction);
+@@ -42,7 +37,7 @@ void Collision_CastRayAtMap(f32 scale, void *position_arg, void *direction);
  
  /* Start handler of the kinds that do nothing of their own (kind 6 and most unused kinds): does
     nothing. */
@@ -589,25 +600,31 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
  }
  
  /* Update handler of those kinds: only counts the frame. */
-@@ -140,7 +134,7 @@ void EffectFly_UpdateGrowing(EffectActor *effect) {
+@@ -140,9 +135,9 @@ void EffectFly_UpdateGrowing(EffectActor *effect) {
  void EffectAtTarget_Start(EffectActor *effect, EffectSlot *spawn_slot) {
      TargetMotion *motion;
      EffectTarget *target;
 -    int target_id;
 +    Entity *target_id;
  
-     target_id = EffectHit_FindAimedEntity(effect, &player_state.position, &player_state.rotation);
+-    target_id = EffectHit_FindAimedEntity(effect, &player_state.position, &player_state.rotation);
++    target_id = EffectHit_FindAimedEntity(effect, &player_state.position, MagicAim_EffectRotation(effect));
      effect->target_entity = target_id;
-@@ -183,7 +177,7 @@ void EffectAtTargetFloor_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+     motion = (TargetMotion *)&effect->motion;
+     if (target_id == 0) {
+@@ -181,9 +176,9 @@ void EffectAtTargetFloor_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+     Entity *source;
+     ModelInstance *source_model;
  
-     source = (Entity *)EffectHit_FindAimedEntity(actor, &player_state.position, &player_state.rotation);
+-    source = (Entity *)EffectHit_FindAimedEntity(actor, &player_state.position, &player_state.rotation);
++    source = (Entity *)EffectHit_FindAimedEntity(actor, &player_state.position, MagicAim_EffectRotation(actor));
      motion = (SnappedMotion *)&actor->motion;
 -    actor->target_entity = (int)source;
 +    actor->target_entity = source;
      motion->no_floor = 1;
      if (actor->target_entity == 0) {
          EffectStart_PlaceModel(actor, spawn_slot);
-@@ -347,7 +341,7 @@ void EffectTrailHoming_Update(EffectActor *actor) {
+@@ -347,7 +342,7 @@ void EffectTrailHoming_Update(EffectActor *actor) {
          EffectSteer_Toward(&motion->velocity, &delta, actor->def->speed, motion->turn_rate);
          EffectAngle_FromVector(&actor->model->rotation.x, &motion->velocity.x);
          if (ENTITY_FLAG_BITS((Entity *)actor->target_entity)->bits2 > 0) {
@@ -616,7 +633,25 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
          }
      }
      if (actor->frame < actor->def->max_frames || actor->def->max_frames == 0) {
-@@ -672,7 +666,7 @@ void EffectFall_Update(EffectActor *effect) {
+@@ -393,7 +388,7 @@ void EffectAimedHoming_Start(EffectActor *effect, EffectSlot *spawn_slot) {
+     model = effect->model;
+     model->position.y -= 220.0f;
+     EffectAngle_ToVector(effect->def->speed, &motion->velocity, &model->rotation);
+-    effect->target_entity = EffectHit_FindAimedEntity(effect, &player_state.position, &player_state.rotation);
++    effect->target_entity = EffectHit_FindAimedEntity(effect, &player_state.position, MagicAim_EffectRotation(effect));
+     motion->turn_rate = effect->def->turn_rate;
+ }
+ 
+@@ -534,7 +529,7 @@ void EffectGroundChase_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+     EffectStart_TurnModel(actor, spawn_slot);
+     if (actor->target->def->child_effect_id != 0) {
+         EffectAngle_ToVector(actor->def->speed, &motion->velocity, &actor->model->rotation);
+-        actor->target_entity = EffectHit_FindAimedEntity(actor, &player_state.position, &player_state.rotation);
++        actor->target_entity = EffectHit_FindAimedEntity(actor, &player_state.position, MagicAim_EffectRotation(actor));
+         motion->links_left = actor->target->def->child_effect_id;
+     } else {
+         Vector_Copy(motion, target_motion);
+@@ -672,7 +667,7 @@ void EffectFall_Update(EffectActor *effect) {
  void EffectChase_Start(EffectActor *actor, EffectSlot *spawn_slot) {
      ChaseMotion *motion;
      ModelInstance *target;
@@ -625,7 +660,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
      double remaining;
  
      motion = (ChaseMotion *)&actor->motion;
-@@ -686,7 +680,7 @@ void EffectChase_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+@@ -686,7 +681,7 @@ void EffectChase_Start(EffectActor *actor, EffectSlot *spawn_slot) {
          target = *(ModelInstance **)actor->target_entity;
          Vector_Subtract(offset, &target->position, &actor->model->position);
          remaining = (double)(float)actor->def->interval - sqrt((double)(offset[0] * offset[0] + offset[2] * offset[2]));
@@ -634,7 +669,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
          motion->turn *= actor->def->turn_rate;
      } else {
          motion->turn = 0;
-@@ -846,7 +840,7 @@ void EffectGroundRunWait_Update(EffectActor *actor) {
+@@ -846,7 +841,7 @@ void EffectGroundRunWait_Update(EffectActor *actor) {
          return;
      }
      for (i = 0; i < 0x180; i++, slot++) {
@@ -643,7 +678,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
              if (slot->def->kind_index == 0xE) {
                  actor->frame++;
                  return;
-@@ -936,7 +930,7 @@ void EffectFloorSkim_Update(EffectActor *effect) {
+@@ -936,7 +931,7 @@ void EffectFloorSkim_Update(EffectActor *effect) {
     floor within 1.5 unkDC below, or ends next frame without one. */
  void EffectGroundSway_Start(EffectActor *effect, EffectSlot *spawn_slot) {
      GroundSwayMotion *motion;
@@ -652,7 +687,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
  
      motion = (GroundSwayMotion *)&effect->motion;
      EffectStart_PlaceModel(effect, spawn_slot);
-@@ -991,7 +985,7 @@ void EffectGroundSway_Update(EffectActor *effect) {
+@@ -991,7 +986,7 @@ void EffectGroundSway_Update(EffectActor *effect) {
          angle += 6.2831855f;
      }
      motion->angle = angle;
@@ -661,7 +696,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
      Vector_Scale(&offset, &offset, sine);
      sceVu0AddVector(&effect->model->position, &effect->model->position, &offset);
      sceVu0AddVector(&effect->model->position, &effect->model->position, &motion->velocity);
-@@ -1016,7 +1010,7 @@ void EffectGroundSway_Update(EffectActor *effect) {
+@@ -1016,7 +1011,7 @@ void EffectGroundSway_Update(EffectActor *effect) {
          return;
      }
      if (effect->frame == 0) {
@@ -670,7 +705,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
          EFFECT_FLAG_PARTS(effect)->sound_track = result;
          if ((s8)result > 0) {
              effect_sound_count += 1;
-@@ -1029,7 +1023,7 @@ void EffectGroundSway_Update(EffectActor *effect) {
+@@ -1029,7 +1024,7 @@ void EffectGroundSway_Update(EffectActor *effect) {
     and stands on the floor within 1.5 unkDC below, or ends next frame without one. */
  void EffectGroundTrail_Start(EffectActor *effect, EffectSlot *spawn_slot) {
      GroundTrailMotion *motion;
@@ -679,7 +714,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
  
      motion = (GroundTrailMotion *)&effect->motion;
      EffectStart_PlaceModel(effect, spawn_slot);
-@@ -1110,7 +1104,7 @@ void EffectGroundTrail_Update(EffectActor *effect) {
+@@ -1110,7 +1105,7 @@ void EffectGroundTrail_Update(EffectActor *effect) {
          return;
      }
      if (effect->frame == 0) {
@@ -688,7 +723,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
          EFFECT_FLAG_PARTS(effect)->sound_track = result;
          if ((s8)result > 0) {
              effect_sound_count += 1;
-@@ -1412,7 +1406,7 @@ void EffectBeam_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+@@ -1412,7 +1407,7 @@ void EffectBeam_Start(EffectActor *actor, EffectSlot *spawn_slot) {
      motion->scale_per_mille = 0;
      chosen = picked->entity[EFFECT_SLOT_FLAG_PARTS(spawn_slot)->level - 1];
      if (chosen != NULL) {
@@ -697,7 +732,16 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
          motion->scale_per_mille = picked->distance[EFFECT_SLOT_FLAG_PARTS(spawn_slot)->level - 1];
          Vector_Copy(&motion->end_position, chosen->model->position);
          EffectBeam_AnglesToward(&actor->model->rotation, ((Entity *)actor->target_entity)->model->position, &actor->model->position);
-@@ -1684,7 +1678,7 @@ void EffectBobHoming_Update(EffectActor *effect) {
+@@ -1469,7 +1464,7 @@ void EffectHomingChain_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+     EffectStart_PlaceModel(actor, spawn_slot);
+     EffectAngle_ToVector(actor->def->speed, &motion->velocity, &actor->model->rotation);
+     if (actor->target->def->child_effect_id != 0) {
+-        actor->target_entity = EffectHit_FindAimedEntity(actor, &player_state.position, &player_state.rotation);
++        actor->target_entity = EffectHit_FindAimedEntity(actor, &player_state.position, MagicAim_EffectRotation(actor));
+         motion->timer = actor->target->def->child_effect_id;
+         if (EffectHit_Check(actor)) {
+             Effect_Spawn(actor->def->end_effect, &actor->model->position, &actor->model->rotation, actor->owner_entity, actor->effect_param, actor->owner);
+@@ -1684,7 +1679,7 @@ void EffectBobHoming_Update(EffectActor *effect) {
      effect->model->position.y += motion->bob_speed;
      if (effect->frame == effect->def->max_frames && effect->def->interval != 0) {
          // match: retail passes the rotation as a third argument the function does not take
@@ -706,7 +750,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
          motion->turn = 0.0f;
      }
      if (effect->target_entity != 0) {
-@@ -1694,7 +1688,7 @@ void EffectBobHoming_Update(EffectActor *effect) {
+@@ -1694,7 +1689,7 @@ void EffectBobHoming_Update(EffectActor *effect) {
              if (effect->def->ground_height < motion->turn) {
                  motion->turn = effect->def->ground_height;
              } else {
@@ -715,7 +759,7 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
              }
              EffectSteer_Toward(&motion->velocity, &to_target, motion->turn, 100.0f);
              sceVu0AddVector(&effect->model->position, &effect->model->position, &motion->velocity);
-@@ -1737,7 +1731,7 @@ void EffectBobFly_Start(EffectActor *effect, EffectSlot *spawn_slot) {
+@@ -1737,7 +1732,7 @@ void EffectBobFly_Start(EffectActor *effect, EffectSlot *spawn_slot) {
      float bob_limit;
  
      motion = (BobbingGrowMotion *)&effect->motion;
@@ -724,7 +768,29 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
      EffectStart_PlaceModel(effect, spawn_slot);
      EffectAngle_ToVector(effect->def->speed, &motion->velocity, &effect->model->rotation);
      effect->flags |= EFFECT_FLAG_HAS_TARGETERS;
-@@ -2076,7 +2070,7 @@ void EffectAimedChase_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+@@ -1838,10 +1833,10 @@ void EffectHoverShot_Update(EffectActor *effect) {
+             motion->timer = effect->def->sub_effect_id;
+         }
+     } else {
+-        sceVu0RotMatrixX(rotation_matrix, identity_matrix, player_state.rotation.x);
+-        sceVu0RotMatrixY(rotation_matrix, rotation_matrix, player_state.rotation.y);
++        sceVu0RotMatrixX(rotation_matrix, identity_matrix, MagicAim_EffectRotation(effect)->x);
++        sceVu0RotMatrixY(rotation_matrix, rotation_matrix, MagicAim_EffectRotation(effect)->y);
+         sceVu0ApplyMatrix(&offset, rotation_matrix, &motion->unk10);
+-        Vector_Copy(&effect->model->rotation, &player_state.rotation);
++        Vector_Copy(&effect->model->rotation, MagicAim_EffectRotation(effect));
+         EffectAngle_ToVector(effect->def->speed, &motion->velocity, &effect->model->rotation);
+         Vector_Add(&effect->model->position, &player_state.position, &offset);
+         effect->model->position.y -= 220.0f;
+@@ -2069,14 +2064,14 @@ void EffectAimedChase_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+     EffectStart_PlaceModel(actor, spawn_slot);
+     motion = (ChaseMotion *)&actor->motion;
+     EffectAngle_ToVector(actor->def->speed, &motion->velocity, &actor->model->rotation);
+-    actor->target_entity = EffectHit_FindAimedEntity(actor, &player_state.position, &player_state.rotation);
++    actor->target_entity = EffectHit_FindAimedEntity(actor, &player_state.position, MagicAim_EffectRotation(actor));
+     motion->ended = 0;
+     if (actor->target_entity) {
+         Vector_Subtract(&offset, &ENTITY_MODEL((Entity *)actor->target_entity)->position, &actor->model->position);
          interval = (f32)actor->def->interval;
          distance = sqrt(offset.x * offset.x + offset.z * offset.z);
          remaining = interval - distance;
@@ -733,7 +799,16 @@ index 7d95e993232d8d027ae096a608cfb2a40174aa3f..3aa8d983aa57fb48c39034111bcedfa9
          motion->turn *= actor->def->turn_rate;
      } else {
          motion->turn = 0.0f;
-@@ -2205,8 +2199,8 @@ void EffectSweep_Start(EffectActor *effect, EffectSlot *spawn_slot) {
+@@ -2194,7 +2189,7 @@ void EffectSweep_Start(EffectActor *effect, EffectSlot *spawn_slot) {
+     motion->arrived = 0;
+     motion->on_ground = 0;
+     motion->hit_spawned = 0;
+-    effect->target_entity = EffectHit_FindAimedEntity(effect, &player_state.position, &player_state.rotation);
++    effect->target_entity = EffectHit_FindAimedEntity(effect, &player_state.position, MagicAim_EffectRotation(effect));
+     motion->level_step = effect->def->max_level - EFFECT_SLOT_FLAG_PARTS(spawn_slot)->level;
+     if (effect->target_entity != 0) {
+         EffectSweep_AimAt(effect, &((EffectTarget *)effect->target_entity)->model->position);
+@@ -2205,8 +2200,8 @@ void EffectSweep_Start(EffectActor *effect, EffectSlot *spawn_slot) {
          }
          motion->has_aim = 1;
      } else {
@@ -821,10 +896,10 @@ index a4b196328036f49fbc2a50b6db0d2155acd6e646..59df4ec87d61e28743894131798bd837
  }
  
 diff --git a/src/game/effect/fx_kinds.c b/src/game/effect/fx_kinds.c
-index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890ce1b69bd 100644
+index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..139693d864e57ce7cfad22f40a414496f2391022 100644
 --- a/src/game/effect/fx_kinds.c
 +++ b/src/game/effect/fx_kinds.c
-@@ -9,6 +9,10 @@
+@@ -9,6 +9,11 @@
  #include "core/game.h"
  #include "model/linked_point.h"
  #include "collision/collision.h"
@@ -832,10 +907,11 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
 +#include <string.h>
 +#include <libvu0.h>
 +#include <sifrpc.h>
++Vector4 *MagicAim_EffectRotation(const EffectActor *effect); /* PC (game/magic_aim.h) */
  
  #define TWO_PI 6.2831855f
  #define PI 3.1415927f
-@@ -21,8 +25,6 @@ void Vector_Copy(void *dst, void *src);
+@@ -21,8 +26,6 @@ void Vector_Copy(void *dst, void *src);
  void Vector_Add(void *dst, void *lhs, void *rhs);
  void Vector_Scale(void *dst, void *src, float scale);
  void Vector_Subtract(void *dst, void *lhs, void *rhs);
@@ -844,7 +920,7 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
  /* Wraps an angle into -pi..pi. */
  static inline f32 wrap_angle(f32 angle) {
      angle = angle - (float)(int)(angle / TWO_PI) * TWO_PI;
-@@ -35,20 +37,14 @@ static inline f32 wrap_angle(f32 angle) {
+@@ -35,20 +38,14 @@ static inline f32 wrap_angle(f32 angle) {
  }
  s16 Effect_FramesToImpact(float, void *, void *, void *);
  void EffectHit_CheckAndEnd(EffectActor *effect, void *state);
@@ -866,7 +942,7 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
  extern int turn_fan_index;
  void Collision_CastRayAtMap(f32, void *, void *);
  int Sound_PlayMapAt(u8 sound, float *position);
-@@ -56,13 +52,14 @@ int Collision_FindWaterBelow(f32, void *);
+@@ -56,13 +53,14 @@ int Collision_FindWaterBelow(f32, void *);
  extern GameStatus game_status;
  extern u16 pad_state[];
  extern u16 attack_button;
@@ -884,7 +960,7 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
  void Sound_PlaySw(int mode);
  /* 0x402D50 seven (weapon, effect param) pairs EffectWeaponSound_Start matches to play sound 3 */
  u32 weapon_sound_pairs[14] = { '%', '[', '&', ']', '\'', '^', '(', '\\', ')', '`', ',', 'a', '.', 'b' };
-@@ -90,7 +87,7 @@ void EffectBolt_StartBySurface(EffectActor *effect, EffectSlot *spawn_slot);
+@@ -90,7 +88,7 @@ void EffectBolt_StartBySurface(EffectActor *effect, EffectSlot *spawn_slot);
  void EffectBolt_StartWithTargeters(EffectActor *effect, EffectSlot *spawn_slot);
  void EffectBolt_StartCounted(EffectActor *effect, EffectSlot *spawn_slot);
  void EffectBolt_Update(EffectActor *actor);
@@ -893,7 +969,7 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
  void EffectFollowPose_Update(EffectActor *effect);
  void EffectFollowPosition_Start(EffectActor *effect, EffectSlot *spawn_slot);
  void EffectFollowPosition_Update(EffectActor *effect);
-@@ -152,7 +149,7 @@ void EffectLight_Start(EffectActor *effect, EffectSlot *spawn_slot);
+@@ -152,7 +150,7 @@ void EffectLight_Start(EffectActor *effect, EffectSlot *spawn_slot);
  void EffectLight_Update(EffectActor *effect);
  void EffectSpiral_Start(EffectActor *effect, EffectSlot *spawn_slot);
  void EffectSpiral_Update(EffectActor *effect);
@@ -902,7 +978,16 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
  void EffectScatterAroundPlayer_Update(EffectActor *effect);
  void EffectDrop_Start(EffectActor *actor, EffectSlot *spawn_slot);
  void EffectDrop_Update(EffectActor *effect);
-@@ -555,7 +552,7 @@ void EffectHandover_Update(EffectActor *effect) {
+@@ -202,7 +200,7 @@ void EffectSweep_Update(EffectActor *effect) {
+                 motion->velocity.y = 0.0f;
+                 motion->velocity.w = 0.0f;
+                 motion->sweep_turn = effect->def->keys_b[3].y;
+-                sceVu0RotMatrixY(matrix, identity_matrix, wrap_angle(player_state.rotation.y + effect->def->turn_rate + effect->def->ground_height * (f32)motion->level_step));
++                sceVu0RotMatrixY(matrix, identity_matrix, wrap_angle(MagicAim_EffectRotation(effect)->y + effect->def->turn_rate + effect->def->ground_height * (f32)motion->level_step));
+                 sceVu0ApplyMatrix(&motion->velocity, matrix, &motion->velocity);
+             }
+         }
+@@ -555,7 +553,7 @@ void EffectHandover_Update(EffectActor *effect) {
              }
              EffectHandover_StartNext(effect, &effect->model->position, effect_id);
          } else if (hits & 4) {
@@ -911,7 +996,7 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
                  EffectHandover_StartNext(effect, &effect->model->position, effect->def->child_effect_id);
              } else {
                  EffectHandover_StartNext(effect, &effect->model->position, effect->def->end_effect);
-@@ -650,7 +647,7 @@ void EffectBolt_StartCounted(EffectActor *effect, EffectSlot *spawn_slot) {
+@@ -650,7 +648,7 @@ void EffectBolt_StartCounted(EffectActor *effect, EffectSlot *spawn_slot) {
      s16 angle;
  
      motion = (TurningMotion *)&effect->motion;
@@ -920,7 +1005,7 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
          Effect_FreeSpawner(spawn_slot);
          return;
      }
-@@ -692,7 +689,7 @@ void EffectBolt_Update(EffectActor *actor) {
+@@ -692,7 +690,7 @@ void EffectBolt_Update(EffectActor *actor) {
          if (hit != 0 && actor->def->end_effect != 0xFFFF) {
              if (hit & 2) {
                  Effect_Spawn(actor->def->end_effect, &actor->model->position, &actor->model->rotation, actor->owner_entity, actor->effect_param, actor->owner);
@@ -929,7 +1014,7 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
                  Effect_Spawn(actor->def->interval, &actor->model->position, &actor->model->rotation, actor->owner_entity, actor->effect_param, actor->owner);
              } else {
                  Effect_Spawn(motion->effect_id, &actor->model->position, &actor->model->rotation, actor->owner_entity, actor->effect_param, actor->owner);
-@@ -704,7 +701,7 @@ void EffectBolt_Update(EffectActor *actor) {
+@@ -704,7 +702,7 @@ void EffectBolt_Update(EffectActor *actor) {
  }
  
  /* Kind 40 start: keeps the target's position and rotation; the model is not placed. */
@@ -938,7 +1023,25 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
      Vector_Copy(&effect->motion, &effect->target->model->position);
      Vector_Copy(&effect->motion.unk10, &effect->target->model->rotation);
  }
-@@ -2019,7 +2016,7 @@ void EffectSpiral_Update(EffectActor *effect) {
+@@ -1544,7 +1542,7 @@ void EffectSurroundPlayer_Start(EffectActor *effect, EffectSlot *spawn_slot) {
+     offset.y = (f32)(-effect->def->interval) + offset.y;
+     offset.z = (f32)effect->def->radius_half;
+     offset.w = 0.0f;
+-    heading = (player_state.rotation.y + effect->def->rotation_base[1]) + (f32)(effect->def->max_level - EFFECT_SLOT_FLAG_PARTS(spawn_slot)->level) * effect->def->turn_rate;
++    heading = (MagicAim_EffectRotation(effect)->y + effect->def->rotation_base[1]) + (f32)(effect->def->max_level - EFFECT_SLOT_FLAG_PARTS(spawn_slot)->level) * effect->def->turn_rate;
+     heading = heading - (f32)(int)(heading / 6.2831855f) * 6.2831855f;
+     if (heading > 3.1415927f) {
+         heading -= 6.2831855f;
+@@ -1812,7 +1810,7 @@ void EffectHomeOnEntity_Start(EffectActor *actor, EffectSlot *spawn_slot) {
+     motion = (FollowerMotion *)&actor->motion;
+     EffectStart_TurnModel(actor, spawn_slot);
+     EffectStart_PlaceModel(actor, spawn_slot);
+-    actor->target_entity = EffectHit_FindAimedEntity(actor, &player_state.position, &player_state.rotation);
++    actor->target_entity = EffectHit_FindAimedEntity(actor, &player_state.position, MagicAim_EffectRotation(actor));
+     speed = target->motion.velocity.x;
+     motion->speed = speed;
+     EffectAngle_ToVector(speed, &motion->velocity, &actor->model->rotation);
+@@ -2019,12 +2017,12 @@ void EffectSpiral_Update(EffectActor *effect) {
  /* Kind 86 start: at def->offset_base turned by the player's heading, plus a random spread, randomly turned,
     def->radius_half off the floor found within 1500 of it; ends where there is none. Velocity.y is
     def->speed. */
@@ -947,7 +1050,13 @@ index 9b8b30281da303ac5cf091416e88ce12ab57a4b5..eebae5aaca5e7ac0080cc6be39979890
      Vector4 offset;
      f32 matrix[16];
      EffectMotion *motion;
-@@ -2040,8 +2037,7 @@ void EffectScatterAroundPlayer_Start(EffectActor *effect) {
+ 
+-    sceVu0RotMatrixY(matrix, identity_matrix, player_state.rotation.y);
++    sceVu0RotMatrixY(matrix, identity_matrix, MagicAim_EffectRotation(effect)->y);
+     sceVu0ApplyMatrix(&offset, matrix, effect->def->offset_base);
+     motion = &effect->motion;
+     Vector_Add(&effect->model->position, &player_state, &offset);
+@@ -2040,8 +2038,7 @@ void EffectScatterAroundPlayer_Start(EffectActor *effect) {
      offset.y = 3000.0f;
      offset.x = 0.0f;
      offset.z = 0.0f;

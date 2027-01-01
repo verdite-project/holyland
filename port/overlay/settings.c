@@ -26,6 +26,7 @@
                     "invert_stick_x": false, "invert_stick_y": false,
                     "instant_wasd_accel": false, "controller_layout": "original", "japanese_buttons": false,
                     "trigger_press": 50,
+                    "wii_swing": "normal", "wii_calm_zone": 25, "wii_sensor_bar": "below",
                     "menu_mouse": ["cross", "circle", "cross"],
                     "bindings": {"square": ["key:Space", "mouse:left", "pad:x"]}},
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
@@ -101,6 +102,9 @@
 #include "port/mods.h"
 #include "port/opening_voice.h"
 #include "port/stats.h"
+#include "port/wii_pointer.h"
+#include "port/wii_remote.h"
+#include "port/wii_swing.h"
 
 PortSettings port_settings = {
     .window_height = 896,
@@ -296,6 +300,18 @@ static const char *read_string(const cJSON *object, const char *key) {
     return cJSON_IsString(item) ? item->valuestring : NULL;
 }
 
+static const char *const wii_swing_ids[WII_SWING_SENSITIVITY_COUNT] = {
+    [WII_SWING_OFF] = "off", [WII_SWING_LOW] = "low", [WII_SWING_NORMAL] = "normal", [WII_SWING_HIGH] = "high"};
+
+static int wii_swing_from_id(const char *id) {
+    for (int i = 0; id != NULL && i < WII_SWING_SENSITIVITY_COUNT; i++) {
+        if (strcmp(id, wii_swing_ids[i]) == 0) {
+            return i;
+        }
+    }
+    return WII_SWING_NORMAL;
+}
+
 static int action_from_id(const char *id) {
     int action;
 
@@ -339,6 +355,7 @@ static void read_controls(const cJSON *controls) {
     const cJSON *menu = cJSON_GetObjectItemCaseSensitive(controls, "menu_mouse");
     const cJSON *ps2 = cJSON_GetObjectItemCaseSensitive(bindings, "ps2");
     const cJSON *verdite = cJSON_GetObjectItemCaseSensitive(bindings, "verdite");
+    const char *bar = read_string(controls, "wii_sensor_bar");
     int i;
 
     port_controls_set_mouse(read_number(controls, "mouse_sensitivity", 1.0, 0.05, 10.0),
@@ -354,6 +371,9 @@ static void read_controls(const cJSON *controls) {
     port_controls_set_japanese_buttons(read_bool(controls, "japanese_buttons", 0));
     port_controls_set_trigger_press((int)read_number(controls, "trigger_press", PORT_TRIGGER_PRESS_DEFAULT,
                                                      PORT_TRIGGER_PRESS_MIN, PORT_TRIGGER_PRESS_MAX));
+    port_wii_set_swing(wii_swing_from_id(read_string(controls, "wii_swing")));
+    port_wii_set_calm_zone((int)read_number(controls, "wii_calm_zone", WII_CALM_DEFAULT, WII_CALM_MIN, WII_CALM_MAX));
+    port_wii_set_bar_above(bar != NULL && strcmp(bar, "above") == 0);
     for (i = 0; i < 3 && cJSON_IsArray(menu); i++) {
         const cJSON *item = cJSON_GetArrayItem(menu, i);
 
@@ -983,6 +1003,9 @@ static void write_controls(cJSON *controls) {
         cJSON_CreateString(controller_layout_id((ControllerLayout)port_controls_layout())));
     put(controls, "japanese_buttons", cJSON_CreateBool(port_controls_japanese_buttons()));
     put(controls, "trigger_press", cJSON_CreateNumber(port_controls_trigger_press()));
+    put(controls, "wii_swing", cJSON_CreateString(wii_swing_ids[port_wii_swing()]));
+    put(controls, "wii_calm_zone", cJSON_CreateNumber(port_wii_calm_zone()));
+    put(controls, "wii_sensor_bar", cJSON_CreateString(port_wii_bar_above() ? "above" : "below"));
     for (i = 0; i < 3; i++) {
         int menu_action = port_controls_menu_mouse(i);
 

@@ -491,28 +491,37 @@ void draw_keyboard(const Redraw &r) {
     put_key_at(r.cell, r.cell.x0, r.cell.y0, r.keys.key(r.looks.keys[size_t(r.face)], 1.0f), r.fine, r.fine_width);
 }
 
-// The GameCube's: the bound button in its own shape and colour, or the round body bare
-void draw_gamecube(const Redraw &r) {
-    static constexpr std::array<const char *, size_t(PadButton::unbound)> names = {
-        "GameCube A",  "GameCube X", "GameCube B", "GameCube Y",
-        "GameCube ZL", "GameCube Z", "GameCube L", "GameCube R"}; // (PadButton's order)
+// A controller's whose buttons have their own shapes and colours: the bound button's picture by its name (PadButton's
+// order; nullptr where the controller has none), or the round body bare
+using ControllerNames = std::array<const char *, size_t(PadButton::unbound)>;
+void draw_controller(const Redraw &r, const ControllerNames &names) {
     const PadButton pad = r.looks.pads[size_t(r.face)];
-    if (pad >= PadButton::unbound) {
+    if (pad >= PadButton::unbound || names[size_t(pad)] == nullptr) {
         draw_named(r, nullptr);
         return;
     }
     put_key_at(r.cell, r.cell.x0, r.cell.y0, r.keys.key(names[size_t(pad)], 1.0f), r.fine, r.fine_width);
 }
 
+void draw_gamecube(const Redraw &r) {
+    draw_controller(r, {"GameCube A", "GameCube X", "GameCube B", "GameCube Y", "GameCube ZL", "GameCube Z",
+                        "GameCube L", "GameCube R"});
+}
+
+void draw_wii(const Redraw &r) {
+    draw_controller(r, {"Wii A", "Wii B", "Wii 1", "Wii 2", "Wii C", "Wii Z", nullptr, nullptr});
+}
+
 struct Style {
     ButtonStyle style;
     void (*draw)(const Redraw &);
 };
-constexpr std::array<Style, 4> styles = {{
+constexpr std::array<Style, 5> styles = {{
     {ButtonStyle::playstation, draw_playstation},
     {ButtonStyle::xbox, draw_xbox},
     {ButtonStyle::keyboard, draw_keyboard},
     {ButtonStyle::gamecube, draw_gamecube},
+    {ButtonStyle::wii, draw_wii},
 }};
 
 const Style *style_of(ButtonStyle style) {

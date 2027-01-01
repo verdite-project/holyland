@@ -227,6 +227,18 @@ uint32_t gamecube_at(const char *name, float x, float y) {
     return p.texels[size_t(y * 4) * p.width + size_t(x * 4)];
 }
 
+// Wii: a Wii Remote's buttons, white, A the largest; a button it lacks is the round body bare
+void test_wii_shapes() {
+    auto solid = [](const char *name, float x, float y) { return channel(gamecube_at(name, x, y), 3) == 255; };
+    CHECK(solid("Wii A", 11.5f, 2.5f) && !solid("Wii 1", 11.5f, 2.5f));
+    CHECK(solid("Wii Z", 3.0f, 11.5f) && !solid("Wii Z", 11.5f, 2.5f));
+    ButtonLooks looks = looks_of(ButtonStyle::wii);
+    looks.pads[size_t(FaceButton::circle)] = PadButton::right_trigger;
+    std::vector<uint32_t> fine = enlarged_as_read(flat_sheet(), width, height, k);
+    CHECK(draw_listed_buttons(sheet, flat_sheet(), width, height, fine, looks));
+    CHECK(near_rgb(fine_at(fine, button_named("circle"), 11.5, 11.5), body_grey, body_grey, body_grey, 4));
+}
+
 // GameCube: each button its own shape and colour, not the PlayStation's round body: A larger than B, X and Y curved
 // round A (X's hollow on its left, Y's under it), Z flat; the bound button's in the hint's place
 void test_gamecube_shapes() {
@@ -417,6 +429,7 @@ int main() {
     test_others_left_alone();
     test_xbox_letters();
     test_gamecube_shapes();
+    test_wii_shapes();
     test_pads_bound();
     test_keyboard_keys();
     test_key_widths();

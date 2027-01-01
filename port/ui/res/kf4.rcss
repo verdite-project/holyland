@@ -646,6 +646,10 @@ pad.gamecube {
 	font-family: pad-gamecube;
 }
 
+pad.wii {
+	font-family: pad-wii;
+}
+
 tab.end pad {
 	font-size: 34dp;
 	line-height: 22dp;

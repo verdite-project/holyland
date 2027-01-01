@@ -5,6 +5,7 @@
 //
 // A GameCube controller's buttons too ("GameCube A", B, X, Y, Z, ZL, L, R), each in its own shape and colour: a big round A,
 // a smaller B, X and Y curved round A as they sit on the controller, a flat Z, the shoulders round at the top.
+// A Wii Remote's and its Nunchuk's ("Wii A", B, 1, 2, C, Z) are white: A large, B the trigger beneath it, Z a wide bar.
 //
 // The menus' buttons draw them (button_pictures.h, the Keyboard style) and so does the player menu (port/ui).
 //

@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../ui/pointer_marks.hpp"
 #include "../ui/shaders/ui_spirv.h"
 #include "kept_menu.hpp"
 
@@ -86,6 +87,10 @@ struct Slot {
     Buffer vertices;
     Buffer indices;
     uint64_t holds = 0; // the kept picture (KeptMenu::number) they have; 0: none
+    Buffer mark_vertices, mark_indices; // the pointer's
+    uint32_t mark_index_count = 0;
+    PointerMark mark = POINTER_MARK_NONE; // which they have, and the window's height it is for
+    uint32_t mark_height = 0;
     std::vector<Buffer> staging; // this slot's uploads, freed when it comes round again
 };
 
@@ -280,6 +285,30 @@ VkShaderModule make_shader(const uint32_t *code, size_t bytes) {
     return d.vk.vkCreateShaderModule(d.device, &info, nullptr, &module) == VK_SUCCESS ? module : VK_NULL_HANDLE;
 }
 
+bool upload_white(VkCommandBuffer cmd, Slot &slot) {
+    const uint8_t white[4] = {255, 255, 255, 255};
+    d.white_uploaded = d.white_uploaded || upload(cmd, slot, d.white, 1, 1, white);
+    return d.white_uploaded;
+}
+
+// The pointer's triangles into the slot's buffers
+bool write_mark(Slot &slot, PointerMark mark, uint32_t height) {
+    const ui::MarkShape shape = mark == POINTER_MARK_RETICLE ? ui::reticle_shape(height) : ui::arrow_shape(height);
+    const VkDeviceSize vertex_bytes = shape.vertices.size() * sizeof(ui::Vertex);
+    const VkDeviceSize index_bytes = shape.indices.size() * sizeof(uint32_t);
+    slot.mark = POINTER_MARK_NONE;
+    if (!fit_buffer(slot.mark_vertices, vertex_bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) ||
+        !fit_buffer(slot.mark_indices, index_bytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) {
+        return false;
+    }
+    std::memcpy(slot.mark_vertices.map, shape.vertices.data(), size_t(vertex_bytes));
+    std::memcpy(slot.mark_indices.map, shape.indices.data(), size_t(index_bytes));
+    slot.mark_index_count = uint32_t(shape.indices.size());
+    slot.mark = mark;
+    slot.mark_height = height;
+    return true;
+}
+
 bool make_pipeline(VkRenderPass pass) {
     VkSamplerCreateInfo sampler = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = VK_FILTER_LINEAR;
@@ -428,6 +457,8 @@ void ui_vk_close() {
     for (Slot &slot : d.slots) {
         free_buffer(slot.vertices);
         free_buffer(slot.indices);
+        free_buffer(slot.mark_vertices);
+        free_buffer(slot.mark_indices);
         for (Buffer &b : slot.staging) {
             free_buffer(b);
         }
@@ -490,10 +521,7 @@ void ui_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index) {
         d.releases.pop_back();
     }
 
-    if (!d.white_uploaded) {
-        const uint8_t white[4] = {255, 255, 255, 255};
-        d.white_uploaded = upload(cmd, slot, d.white, 1, 1, white);
-    }
+    upload_white(cmd, slot);
     for (const ui::TextureUpload &u : d.kept.take_uploads()) {
         Texture t;
         if (u.width <= 0 || u.height <= 0 || u.rgba.size() != size_t(u.width) * size_t(u.height) * 4 ||
@@ -577,4 +605,29 @@ void ui_vk_draw(VkCommandBuffer cmd, uint32_t slot_index, uint32_t width, uint32
         d.vk.vkCmdPushConstants(cmd, d.layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
         d.vk.vkCmdDrawIndexed(cmd, draw.index_count, 1, draw.first_index, int32_t(draw.vertex_offset), 0);
     }
+}
+
+bool ui_vk_prepare_mark(VkCommandBuffer cmd, uint32_t slot_index, PointerMark mark, uint32_t height) {
+    if (!d.up || mark == POINTER_MARK_NONE || slot_index >= d.frames || height == 0) {
+        return false;
+    }
+    Slot &slot = d.slots[slot_index];
+    return upload_white(cmd, slot) &&
+           ((slot.mark == mark && slot.mark_height == height) || write_mark(slot, mark, height));
+}
+
+void ui_vk_draw_mark(VkCommandBuffer cmd, uint32_t slot_index, float at_x, float at_y, uint32_t width, uint32_t height) {
+    const Slot &slot = d.slots[slot_index];
+    const VkDeviceSize offset = 0;
+    const VkViewport viewport = {0.0f, 0.0f, float(width), float(height), 0.0f, 1.0f};
+    const VkRect2D scissor = {{0, 0}, {width, height}};
+    const Push push = {{2.0f / float(width), 2.0f / float(height)}, {at_x * float(width), at_y * float(height)}};
+    d.vk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.pipeline);
+    d.vk.vkCmdBindVertexBuffers(cmd, 0, 1, &slot.mark_vertices.buffer, &offset);
+    d.vk.vkCmdBindIndexBuffer(cmd, slot.mark_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+    d.vk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, &d.white.set, 0, nullptr);
+    d.vk.vkCmdSetViewport(cmd, 0, 1, &viewport);
+    d.vk.vkCmdSetScissor(cmd, 0, 1, &scissor);
+    d.vk.vkCmdPushConstants(cmd, d.layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
+    d.vk.vkCmdDrawIndexed(cmd, slot.mark_index_count, 1, 0, 0, 0);
 }

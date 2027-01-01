@@ -52,7 +52,7 @@ void slots_rml(std::string &out, const RowSource &rows, const MenuModel &model, 
         bool key = false; // (a key or mouse button: its picture)
         if (!rows.listening(tab, row, slot)) {
             int binding = port_controls_binding(rows.row(tab, row).action, slot);
-            button = pad_button_of_binding(port_controls_on_controller(binding));
+            button = pad_button_of_binding(port_controls_on_controller(binding), family);
             key = BINDING_KIND(binding) == BINDING_KEY || BINDING_KIND(binding) == BINDING_MOUSE;
         }
         if (button) {
@@ -75,7 +75,7 @@ bool bindings_rml(std::string &out, int action, PadFamily family) {
         if (binding == BINDING_NONE) {
             continue;
         }
-        std::optional<PadButton> button = pad_button_of_binding(port_controls_on_controller(binding));
+        std::optional<PadButton> button = pad_button_of_binding(port_controls_on_controller(binding), family);
         char label[64] = "";
         port_controls_binding_label(binding, label, sizeof(label));
         if (button) {

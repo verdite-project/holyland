@@ -14,7 +14,7 @@ namespace ui {
 
 namespace {
 
-constexpr int BUTTON_COUNT = int(PadButton::right_click) + 1;
+constexpr int BUTTON_COUNT = int(PadButton::swing) + 1;
 
 // Each family's font and its pictures, by PadButton, as Kenney's maps name them (fonts/kenney_input_*_map.txt): the
 // outlined ones, which sit better with the menu's thin lines than the filled
@@ -91,6 +91,7 @@ constexpr FamilyGlyphs families[] = {
          0xE036, // dpad_horizontal: switch_dpad_horizontal_outline
          0xE01C, // left_click: switch_button_zl
          0xE01E, // right_click: switch_button_zr
+         0xE009, // home: switch_button_home_outline
      }},
     // PadFamily::gamecube (0: its font has no picture, the Switch's is shown)
     {"gamecube",
@@ -116,15 +117,42 @@ constexpr FamilyGlyphs families[] = {
          0xE045, // left_click: gamecube_trigger_l (filled: pressed all the way)
          0xE047, // right_click: gamecube_trigger_r
      }},
+    // PadFamily::wii
+    {"wii",
+     {
+         0xE007, // south: wii_button_a_outline
+         0xE009, // east: wii_button_b_outline
+         0xE003, // west: wii_button_1_outline
+         0xE005, // north: wii_button_2_outline
+         0xE011, // back: wii_button_minus_outline
+         0xE013, // start: wii_button_plus_outline
+         0xE03D, // left_stick: wii_stick
+         0,      // right_stick
+         0xE00B, // left_shoulder: wii_button_c_outline
+         0xE01D, // right_shoulder: wii_button_z_outline
+         0,      // left_trigger
+         0,      // right_trigger
+         0xE03A, // dpad_up: wii_dpad_up_outline
+         0xE031, // dpad_down: wii_dpad_down_outline
+         0xE035, // dpad_left: wii_dpad_left_outline
+         0xE038, // dpad_right: wii_dpad_right_outline
+         0xE03C, // dpad_vertical: wii_dpad_vertical_outline
+         0xE033, // dpad_horizontal: wii_dpad_horizontal_outline
+         0,      // left_click
+         0,      // right_click
+         0xE00D, // home: wii_button_home_outline
+         0xE02B, // swing: wii_controller_rotate_outline
+     }},
 };
 
 } // namespace
 
-const PadFont pad_fonts[4] = {
+const PadFont pad_fonts[5] = {
     {"fonts/kenney_input_xbox_series.ttf", "pad-xbox"},
     {"fonts/kenney_input_playstation_series.ttf", "pad-playstation"},
     {"fonts/kenney_input_nintendo_switch.ttf", "pad-nintendo"},
     {"fonts/kenney_input_nintendo_gamecube.ttf", "pad-gamecube"},
+    {"fonts/kenney_input_nintendo_wii.ttf", "pad-wii"},
 };
 
 PadFamily pad_family(int sdl_gamepad_type) {
@@ -147,7 +175,9 @@ PadFamily pad_family(int sdl_gamepad_type) {
     }
 }
 
-std::optional<PadButton> pad_button_of_binding(int binding) {
+namespace {
+
+std::optional<PadButton> button_of_binding(int binding) {
     int code = BINDING_CODE(binding);
     if (BINDING_KIND(binding) == BINDING_TRIGGER) {
         if (code == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) {
@@ -178,8 +208,19 @@ std::optional<PadButton> pad_button_of_binding(int binding) {
     case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return PadButton::dpad_right;
     case SDL_GAMEPAD_BUTTON_MISC3: return PadButton::left_click;
     case SDL_GAMEPAD_BUTTON_MISC4: return PadButton::right_click;
-    default: return std::nullopt; // the guide button and the extra ones: no picture
+    case SDL_GAMEPAD_BUTTON_GUIDE: return PadButton::home;
+    case SDL_GAMEPAD_BUTTON_MISC2: return PadButton::swing;
+    default: return std::nullopt; // the extra ones: no picture
     }
+}
+
+} // namespace
+
+std::optional<PadButton> pad_button_of_binding(int binding, PadFamily family) {
+    const std::optional<PadButton> button = button_of_binding(binding);
+    // (one family's own: a Switch's picture would not do for it, as it does for the rest)
+    const bool own = button == PadButton::home || button == PadButton::swing;
+    return own && families[int(family)].glyph[int(*button)] == 0 ? std::nullopt : button;
 }
 
 std::string pad_glyph_rml(PadFamily family, PadButton button) {
