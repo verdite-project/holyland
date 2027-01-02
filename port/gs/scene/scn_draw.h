@@ -399,7 +399,7 @@ private:
     Vulkan::ImageHandle fog_noise_;            // (pcr_prim.h's u_scn_noise: make_fog_noise)
     Vulkan::BufferHandle fog_uniform_;         // (its ScnFog, prepare_fog's: the scene's recorded last)
     Vulkan::Program *fused_280_ = nullptr;
-    // (Material::fuse_over's, by whether nothing is discarded: early; none without dual-source blending)
+    // (Material::fuse_over's, by whether nothing is discarded: early)
     std::array<Vulkan::Program *, 2> fused_over_280_ = {};
     // (exact Z's settle: each records vertex shader with pcr_depth_reset.frag)
     std::array<Vulkan::Program *, size_t(Program::count)> depth_reset_rec_{};

@@ -157,8 +157,9 @@ shine, skin, shine, the state changed at each, and with exact Z each strip's dep
 
 **What was done.**
 - Skin and shine in one draw (`Material::fuse_over`, `pcr_prim.h`'s `SCN_FUSE_OVER`): both blends are linear in what is
-  behind them, so the shader makes both and the blend takes what is behind by the second colour (dual-source; without
-  it, as before). When the two may be one: `not_fusable_over` and `scn_fuse.h` (unit test `scn_fuse`).
+  behind them, so the shader makes both and the blend takes what is behind by the alpha out (at first by a second colour,
+  dual-source blending: issue 450, "Changed 2027-01-02" below). When the two may be one: `not_fusable_over` and
+  `scn_fuse.h` (unit test `scn_fuse`).
 - The rest of the part follows as the same draw (`NativeSink::lengthen_pair`), and parts with no shine use the same
   shader, so that a body is one run, settled once. A part with holes brings the program that discards to its run
   (`Drawer::merge`): drawn by the early one, a hole wrote Z, and 2,000 pixels of map 021's fish were wrong.
@@ -190,6 +191,20 @@ at a time by the coarse tiles (under 1%: the moss lies on the ground it is teste
 **Not reproduced:** the Passage of Light (030): a fight with its Sentinels is 0.5 to 0.6 ms of GPU, before and after.
 
 `KF4_SCN_FUSE_OVER=0`: the passes apart, as sent.
+
+**Changed 2027-01-02 (issue 450).** A player's creatures were not drawn at all in 0.4.8 (RX 6600, AMD's Windows driver); with
+this draw knocked out here the pictures look like theirs, so its dual-source blend is the suspect, not proven. The factor
+of what is behind now goes in the alpha out, an ordinary blend (`ONE`, `ONE_MINUS_SRC_ALPHA`), and the GS's alpha is not
+written: what reads it (the shadows, the HUD's MP ring, map 018's shines blended by it) has its own written first. The
+same pictures, and the same speed (RX 9070 XT, as the
+table above, ms a picture, mean of two runs each, vblanks 2100 to 3000):
+
+| | GPU, dual-source | GPU, now | GPU, passes apart | `kf4-pc` median, dual-source | now | apart |
+|---|---|---|---|---|---|---|
+| 017, an ice golem (chr 80) | 0.43 | 0.42 | 1.12 | 0.61 | 0.57 | 2.03 |
+| 009, slaves (chr 56) | 0.74 | 0.74 | 0.82 | 0.86 | 0.86 | 1.18 |
+
+(passes apart: one run each)
 
 ### The same kind of thing elsewhere (same branch)
 
