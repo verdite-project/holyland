@@ -4,7 +4,7 @@
 
 #include "port/quick_info.h"
 
-#define INFO_SIZE_NEIGHBOUR 68u /* the files with the neighbour, before the live world */
+#define INFO_SIZE_NEIGHBOUR PORT_QUICK_INFO_SIZE_FLAGS
 #define MAP_SIZE 140u           /* one map's live world */
 
 static void put32(uint8_t *p, uint32_t v) {
@@ -94,7 +94,7 @@ void port_quick_info_pack(uint8_t *p, const PortQuickInfo *info) {
     p[64] = (uint8_t)(info->neighbour_origin < 0 ? 0xFF : info->neighbour_map);
     p[65] = (uint8_t)(info->neighbour_origin < 0 ? 0xFF : info->neighbour_map >> 8);
     p[66] = (uint8_t)(info->neighbour_origin < 0 ? 0xFF : info->neighbour_origin);
-    p[67] = (uint8_t)(info->neighbour_origin >= 0 && info->neighbour_set_up);
+    p[67] = (uint8_t)((info->neighbour_origin >= 0 && info->neighbour_set_up) | (info->before_coop ? 4 : 0));
     pack_maps(p + INFO_SIZE_NEIGHBOUR, info);
 }
 
@@ -119,6 +119,7 @@ void port_quick_info_unpack(const uint8_t *p, uint32_t size, PortQuickInfo *info
     if (size >= INFO_SIZE_NEIGHBOUR) {
         info->neighbour_known = !(p[67] & 2);
         info->made_up = (p[67] & 2) != 0;
+        info->before_coop = (p[67] & 4) != 0;
         if (p[66] != 0xFF && !info->made_up) {
             info->neighbour_origin = p[66];
             info->neighbour_map = p[64] | p[65] << 8;

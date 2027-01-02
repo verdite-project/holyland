@@ -36,6 +36,7 @@
 #include "key_glyphs.hpp"
 #include "pad_glyphs.hpp"
 #include "profiler_charts.hpp"
+#include "party_view.hpp"
 #include "profiler_overlay.hpp"
 #include "rows_rml.hpp"
 #include "disc_choice.hpp"
@@ -58,12 +59,15 @@
 extern "C" {
 #include "port/controls.h"
 #include "port/automap.h"
+#include "port/coop.h"
+#include "port/host.h"
 #include "port/menu_buttons.h"
 #include "port/menu_sounds.h"
 #include "port/opening_voice.h"
 #include "port/platform.h"
 #include "port/player_ui.h"
 #include "port/settings.h"
+#include "port/stats.h"
 #include "port/wii_remote.h"
 }
 
@@ -171,7 +175,7 @@ struct Menu {
     Rml::ElementDocument *document = nullptr;
     // what each part of the page was last given, so RmlUi lays out again only what changed
     std::string tabs_rml, heading_rml, version_rml, rows_rml, help_rml, prompts_rml, hint_rml, notice_rml, building_rml,
-        narration_rml;
+        narration_rml, party_rml, fallen_rml;
     bool body_setup = false; // the document's body.setup, as last set
     bool body_no_help = false; // body.no-help (a page with an intro in place of the help column), as last set
     int scrolled_row = -2; // the row last scrolled into view
@@ -434,12 +438,42 @@ void end_setup() {
     }
 }
 
+void close_if_wanted() {
+    if (menu.close_wanted) {
+        menu.close_wanted = false;
+        set_open(false);
+    }
+}
+
+// A controller's press while a line is typed
+void press_in_line(ui::MenuInput input) {
+    ui::TextEntry &entry = ui::text_entry();
+    switch (input) {
+    case ui::MenuInput::confirm: entry.accept(); break;
+    case ui::MenuInput::back: entry.cancel(); break;
+    case ui::MenuInput::up: entry.step_letter(1); break;
+    case ui::MenuInput::down: entry.step_letter(-1); break;
+    case ui::MenuInput::right: entry.add_letter(); break;
+    case ui::MenuInput::left:
+        if (entry.has_letters()) {
+            entry.erase();
+        }
+        break;
+    default: break;
+    }
+}
+
 void press(ui::MenuInput input) {
     menu.scroll_wanted = true;
     if (menu.in_setup) {
         if (menu.setup.press(input) == ui::SetupResult::done) {
             end_setup();
         }
+        return;
+    }
+    if (ui::text_entry().active()) {
+        press_in_line(input);
+        close_if_wanted();
         return;
     }
     if (!mods_back(input)) {
@@ -449,10 +483,7 @@ void press(ui::MenuInput input) {
     if (menu.setup_wanted) {
         start_setup(ui::SetupStart::again);
     }
-    if (menu.close_wanted) {
-        menu.close_wanted = false;
-        set_open(false);
-    }
+    close_if_wanted();
 }
 
 // Kenney's controller fonts, one family each (pad_glyphs.hpp)
@@ -558,10 +589,7 @@ void PointerEvents::ProcessEvent(Rml::Event &event) {
     if (menu.setup_wanted) {
         start_setup(ui::SetupStart::again);
     }
-    if (menu.close_wanted) {
-        menu.close_wanted = false;
-        set_open(false);
-    }
+    close_if_wanted();
     menu.scroll_wanted = false;
 }
 
@@ -683,6 +711,10 @@ std::string prompts_rml() {
         return out;
     }
     if (ui::text_entry().active()) {
+        if (menu.device == Device::pad && ui::text_entry().has_letters()) {
+            prompt(out, up_down, "Letter");
+            prompt(out, left_right, "Delete / Add");
+        }
         prompt(out, confirm, "Confirm");
         prompt(out, back, "Cancel");
         return out;
@@ -1083,9 +1115,15 @@ std::string hint_rml() {
     return out + "<what>Settings</what>";
 }
 
-// While the hint shows, it follows the input the player uses
+bool fallen_line_shows() {
+    char name[64];
+    unsigned int next_button = 0;
+    return port_coop_fall(name, sizeof(name), &next_button) != PORT_COOP_STANDING;
+}
+
+// While the hint or a fallen player's line shows, it follows the input the player uses
 void hint_follows(const SDL_Event &event) {
-    if (menu.open || hint_opacity() <= 0.0f) {
+    if (menu.open || (hint_opacity() <= 0.0f && !fallen_line_shows())) {
         return;
     }
     if (event.type == SDL_EVENT_KEY_DOWN) {
@@ -1129,6 +1167,63 @@ void show_narration(Rml::ElementDocument &document) {
     set_opacity(*line, now.text_opacity);
 }
 
+// The key or button that presses a PS2 button in play, for the input in use, as a picture where it has one
+std::string play_input_rml(unsigned int ps2_button) {
+    const int action = port_controls_action_of_button(ps2_button);
+    const bool pad = menu.device == Device::pad;
+    const int binding = port_controls_binding(action, pad ? BINDING_PAD_SLOT : 0);
+    if (pad)
+        if (std::optional<ui::PadButton> button = ui::pad_button_of_binding(port_controls_on_controller(binding), menu.pad_family))
+            return ui::pad_glyph_rml(menu.pad_family, *button);
+    if (binding == BINDING_NONE)
+        return {};
+    char label[64];
+    port_controls_binding_label(binding, label, sizeof(label));
+    return key_rml(label);
+}
+
+// Under the HUD's gauges, which are laid out in 640 x 448 (game/hud_packet.h) and may be at the window's edge or in the middle's 4:3
+void place_party(Rml::Element &element) {
+    constexpr float kHudHeight = 448.0f, kHudLeft = 16.0f, kUnderGauges = 112.0f, kUnderStatsBar = 142.0f;
+    const Rml::Vector2i window = menu.context->GetDimensions();
+    const float unit = float(window.y) / kHudHeight;
+    const float side = port_widescreen_hud_at_edge() ? 0.0f : std::max(0.0f, (float(window.x) - float(window.y) * 4.0f / 3.0f) / 2.0f);
+    const bool stats_bar = port_stats_options.on && port_stats_options.bar && port_stats_options.bar_place == PORT_STATS_BAR_TOP_LEFT;
+    element.SetProperty(Rml::PropertyId::Left, Rml::Property(side + kHudLeft * unit, Rml::Unit::PX));
+    element.SetProperty(Rml::PropertyId::Top, Rml::Property((stats_bar ? kUnderStatsBar : kUnderGauges) * unit, Rml::Unit::PX));
+}
+
+// A co-op room's friends, and the line of a player who has fallen
+std::string party_now() {
+    std::array<PortCoopFriend, PORT_COOP_OTHERS> party;
+    std::size_t count = 0;
+    for (int n = 0; port_settings.coop_party != 0 && n < PORT_COOP_OTHERS; n++)
+        count += std::size_t(port_coop_friend(n, &party[count]));
+    return ui::party_rml(std::span(party).first(count));
+}
+
+std::string fallen_now() {
+    char name[64];
+    unsigned int next_button = 0;
+    const PortCoopFall fall = port_coop_fall(name, sizeof(name), &next_button);
+    return ui::fallen_rml(fall, name, next_button != 0, next_button != 0 ? play_input_rml(next_button) : std::string());
+}
+
+void show_party(Rml::ElementDocument &document) {
+    if (Rml::Element *element = document.GetElementById("party")) {
+        const std::string now = party_now();
+        set_part("party", menu.party_rml, now);
+        element->SetClass("shown", !now.empty());
+        if (!now.empty())
+            place_party(*element);
+    }
+    if (Rml::Element *element = document.GetElementById("fallen")) {
+        const std::string now = fallen_now();
+        set_part("fallen", menu.fallen_rml, now);
+        element->SetClass("shown", !now.empty());
+    }
+}
+
 // The document as the menu is now: closed, only the hint (or nothing); open, the window
 void show_state(float hint) {
     Rml::ElementDocument &document = *menu.document;
@@ -1150,6 +1245,7 @@ void show_state(float hint) {
         element->SetClass("shown", !text.empty());
     }
     show_narration(document);
+    show_party(document);
     if (Rml::Element *element = document.GetElementById("building")) {
         const std::string text = building_now();
         set_part("building", menu.building_rml, text);
@@ -1210,13 +1306,16 @@ bool text_entry_event(const SDL_Event &event) {
     case SDL_EVENT_KEY_UP:
     case SDL_EVENT_TEXT_EDITING:
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        menu.pad_held = -1;
         return true;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        use_pad(event.gbutton.which);
+        [[fallthrough]];
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (pad_input(event) == int(ui::MenuInput::confirm)) {
-            entry.accept();
-        } else if (pad_input(event) == int(ui::MenuInput::back)) {
-            entry.cancel();
+    case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+        if (const int input = pad_input(event); input >= 0) {
+            press(ui::MenuInput(input));
+            pad_hold(input);
         }
         return true;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -1405,6 +1504,7 @@ extern "C" int port_player_ui_event(const void *sdl_event) {
         return port_mod_event(HL_EVENT_UI_INPUT, &copy) || is_input(event.type);
     }
     if (text_entry_event(event)) {
+        close_if_wanted();
         return 1;
     }
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_F1) {
@@ -1533,7 +1633,7 @@ extern "C" int port_player_ui_visible(void) {
     poll_mods();
     // (a hint waiting for the start of play: port_player_ui_draw watches for it)
     return menu.ready && (menu.open || menu.hint.waiting || hint_opacity() > 0.0f || !notice_now().empty() ||
-                          !building_now().empty() || port_opening_subtitle().shade > 0.0f || menu.profiler.shown() || port_mod_page_open() != nullptr);
+                          !building_now().empty() || !party_now().empty() || !fallen_now().empty() || port_opening_subtitle().shade > 0.0f || menu.profiler.shown() || port_mod_page_open() != nullptr);
 }
 
 extern "C" void *port_player_ui_context(void) {
@@ -1621,6 +1721,10 @@ extern "C" void port_player_ui_run_setup(void) {
 
 extern "C" void port_player_ui_close(void) {
     menu.close_wanted = menu.ready && menu.open; // (once the press that chose it is done, as Run setup again)
+}
+
+extern "C" int port_player_ui_copy(const char *text) {
+    return menu.ready && port_options.input == nullptr && SDL_SetClipboardText(text); // (a test's run leaves the player's clipboard alone)
 }
 
 extern "C" void port_player_ui_notice(const char *text, unsigned ms) {

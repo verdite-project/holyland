@@ -25,13 +25,14 @@ std::vector<Message> samples() {
     pose.act_frame = 40;
     pose.look = -1.0f;
     pose.health = 100;
+    pose.fighting = true;
     pose.hurt = true;
     pose.worn = {69, 29, 54, 79, 104, 129};
     Creatures creatures;
     creatures.map = 9;
     for (std::size_t i = 0; i < creatures_most; ++i)
         creatures.creatures.push_back({static_cast<std::uint8_t>(i * 4), 72, {1, 2, 3}, 0.5f, 3, 1, 500, 300});
-    return {Hello{"Andr\xC3\xA9"}, Welcome{5, 9, {1, 2, 3}, 1}, World{{1, 2, 3}}, pose, creatures, Hit{9, 127, 72, 9999}, Wipe{}, Save{}, SentAway{}, Taken{}};
+    return {Hello{"Andr\xC3\xA9", 0xFEDCBA9876543210}, Welcome{5, 9, {1, 2, 3}, 1}, World{{1, 2, 3}}, pose, creatures, Hit{9, 127, 72, 9999}, Wipe{}, Save{}, SentAway{}, Taken{}, Saved{}, Rules{3, 2, false}, Shot{9, 127, 72, 255, {1, 2, 3}, 1, -1}, Find{379, 0}, Find{0, gold_most}};
 }
 
 // What a decoded message must be, whoever sent it
@@ -47,6 +48,10 @@ void check_in_range(const Message &message) {
             CHECK(each.spawn < spawns_of_map && std::fabs(each.place[0]) <= place_most);
     } else if (const auto *hit = std::get_if<Hit>(&message)) {
         CHECK(hit->damage >= 1 && hit->damage <= 9999 && hit->spawn < spawns_of_map);
+    } else if (const auto *shot = std::get_if<Shot>(&message)) {
+        CHECK(shot->map < map_tags && shot->spawn < spawns_of_map && std::isfinite(shot->pitch) && std::isfinite(shot->place[1]));
+    } else if (const auto *rules = std::get_if<Rules>(&message)) {
+        CHECK(rules->enemy_health < enemy_healths && rules->longest_wait < longest_waits);
     } else if (const auto *hello = std::get_if<Hello>(&message)) {
         CHECK(name_valid(hello->name));
     }
@@ -67,6 +72,9 @@ void there_and_back() {
 
 void out_of_range() {
     const auto refused = [](const Message &message) { return !decode(encode(message)); };
+    CHECK(refused(Find{}) && refused(Find{380, 0}) && refused(Find{5, 1}) && refused(Find{0, gold_most + 1}) && refused(Find{0, -1}));
+    CHECK(refused(Shot{128}) && refused(Shot{0, 128}) && refused(Shot{0, 0, 0, 0, {}, 0, NAN}) && refused(Shot{0, 0, 0, 0, {NAN, 0, 0}}));
+    CHECK(refused(Rules{enemy_healths, 0, true}) && refused(Rules{0, longest_waits, true}));
     Pose pose;
     CHECK(!refused(pose));
     pose.place[1] = std::numeric_limits<float>::quiet_NaN();
@@ -91,7 +99,7 @@ void out_of_range() {
     twice.creatures.resize(2);
     CHECK(refused(twice)); // one creature named twice
     CHECK(refused(World{}) && refused(World{std::vector<std::uint8_t>(world_bytes_most + 1)}));
-    CHECK(!decode(std::vector<std::uint8_t>{3, 200}) && !decode(std::vector<std::uint8_t>{1, 6}));
+    CHECK(!decode(std::vector<std::uint8_t>{4, 200}) && !decode(std::vector<std::uint8_t>{1, 6}));
 }
 
 void names() {

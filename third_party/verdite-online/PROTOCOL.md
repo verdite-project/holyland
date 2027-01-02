@@ -56,7 +56,7 @@ frames over 64 KiB are an error. The first frame from the service is `welcome` o
 | `signal` | `from`, `data` | a peer sent you `data` |
 | `pong` | | the answer to your `ping` |
 | `turn` | `iceServers`, `seconds` | the answer to your `turn`: the RTCIceServer list to connect with, good for `seconds` (1800). Empty when the service has no TURN key (local testing) |
-| `error` | `code`, `message` | see below; `full`, `build_mismatch` and `unavailable` close the socket after it |
+| `error` | `code`, `message` | see below; `full`, `build_mismatch`, `removed` and `unavailable` close the socket after it |
 
 Error codes after the upgrade:
 
@@ -68,6 +68,7 @@ Error codes after the upgrade:
 | `unknown_peer` | a `signal` names a peer not in the room |
 | `rate_limited` | more than 50 frames in a second, or more than 10 `turn` requests a minute from one address (an IPv4 address or an IPv6 /64, as every limit counts them); the frame is dropped |
 | `alone` | a `turn` request with no other peer in the room |
+| `removed` | the room's host sent this player away, now or earlier |
 | `unavailable` | the service could not get a TURN credential, or is over its TURN budget for the month; try again later |
 
 ## Client to service
@@ -76,7 +77,8 @@ Error codes after the upgrade:
 |---|---|---|
 | `signal` | `to`, `data` | send `data` to peer `to`; it arrives as `signal` with your id as `from` |
 | `turn` | | ask for a TURN credential, answered by `turn` or an error. Only with another peer in the room. A peer keeps its last two: a new one revokes the one before the last |
-| `describe` | `floor` | a listed room's host: the floor its list row shows, a whole number 0 to 99. Ignored from anyone else; at most one a second counts |
+| `describe` | `floor`, `note` | a listed room's host: the floor its list row shows, a whole number 0 to 99, and optionally the game's own note on the room, `[A-Za-z0-9,._-]{0,32}`, which the service only passes on. Ignored from anyone else; at most one a second counts |
+| `remove` | `peer` | the host (the peer in the room longest) sends `peer` away: it gets `error` `removed` and leaves, and its address (as the limits count them) may not join until the room has been empty. Ignored from anyone else |
 | `ping` | | I am still here: sent as exactly `{"type":"ping"}` (see "Staying in a room"), answered with exactly `{"type":"pong"}` |
 
 `data` is opaque to the service, a JSON object the clients agree on. Every one names `gen`, the
@@ -126,7 +128,7 @@ nothing, and leaves by closing the socket.
 
 | type | fields | meaning |
 |---|---|---|
-| `rooms` | `rooms` | the listed rooms of this game and build, newest first, at most 50: each `{room, host, floor, players, most}` |
+| `rooms` | `rooms` | the listed rooms of this game and build, newest first, at most 50: each `{room, host, floor, players, most}`, and `note` when its host gave one |
 
 A room is on the list from its first peer's `welcome` until that peer leaves (a room whose host has
 gone ends: the coop world is the host's). `players` counts its peers; a full room stays listed.

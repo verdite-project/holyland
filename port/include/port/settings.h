@@ -130,6 +130,11 @@ typedef struct {
     int discord_presence;  /* what is played shows on the player's Discord profile (port/include/port/discord_presence.h;
                               off) */
     char coop_name[20];    /* what the others in a co-op room see (port/include/port/coop.h; "": "Player") */
+    int coop_party;        /* the party display in a co-op room (on) */
+    int coop_enemy_health; /* the rules this player hosts with (PortCoopRules): PortCoopEnemyHealth (normal), */
+    int coop_longest_wait; /* PortCoopLongestWait (30 seconds), */
+    int coop_go_to_friend; /* (on) */
+    int coop_public;       /* the room this player hosts is listed for everyone (off) */
     int skip_logos;        /* the title starts at its menu, past the logos and PRESS START (off) */
     int pause_when_open;
     int show_fps;

@@ -15,7 +15,6 @@ namespace port::coop {
 enum class RegionKind : std::uint8_t {
     state,         // any bytes: flags, counters, scripts' variables
     counts,        // how many of each thing: 0 to 99, sent as what was added or taken, so that two players' at once add up
-    purse,         // one 32-bit amount of gold: 0 to purse_most, sent as what was added or taken
     dropped_items, // DroppedItemRecord: an item's number and where it lies
     trigger_items, // TriggerItemRecord: an item placed on a map's trigger
 };
@@ -30,7 +29,6 @@ inline constexpr std::size_t region_bytes_most = 0xFFFF;
 inline constexpr int items_carried = 150; // ITEM_WEAPON_FIRST
 inline constexpr int items_all = 380;     // ITEM_COUNT
 inline constexpr int count_most = 99;
-inline constexpr int purse_most = 999999; // GOLD_MAX
 
 // Whether these bytes may stand in a region of that kind
 bool region_valid(RegionKind kind, std::span<const std::uint8_t> bytes);
@@ -55,7 +53,7 @@ public:
 private:
     struct Run {
         std::size_t region = 0, offset = 0;
-        bool added = false; // counts and the purse: to add; else to put
+        bool added = false; // counts: to add; else to put
         std::span<const std::uint8_t> bytes;
     };
     static bool told_since(const std::vector<Run> &own, const Run &run, std::size_t at);

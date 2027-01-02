@@ -8,7 +8,7 @@
 namespace port::coop {
 namespace {
 
-constexpr std::uint8_t message_version = 3;
+constexpr std::uint8_t message_version = 6;
 
 bool between(std::uint8_t value, int first, int next) {
     return value >= first && value < next;
@@ -61,9 +61,15 @@ bool take(ByteReader &in, Worn &worn) {
 
 // ---- A writer and a reader for each kind ------------------------------------------------------------------------
 
-void put(ByteWriter &out, const Hello &hello) { out.text(hello.name); }
+void put(ByteWriter &out, const Hello &hello) {
+    out.text(hello.name);
+    out.u32(static_cast<std::uint32_t>(hello.install));
+    out.u32(static_cast<std::uint32_t>(hello.install >> 32));
+}
 bool take(ByteReader &in, Hello &hello) {
     hello.name = in.text();
+    hello.install = in.u32();
+    hello.install |= std::uint64_t{in.u32()} << 32;
     return in.ok() && name_valid(hello.name);
 }
 
@@ -97,6 +103,7 @@ void put(ByteWriter &out, const Pose &pose) {
     out.f32(pose.look);
     out.u8(pose.hurt ? 1 : 0);
     out.u8(pose.health);
+    out.u8(pose.fighting ? 1 : 0);
     put(out, pose.worn);
 }
 bool take(ByteReader &in, Pose &pose) {
@@ -111,7 +118,9 @@ bool take(ByteReader &in, Pose &pose) {
     const std::uint8_t hurt = in.u8();
     pose.hurt = hurt == 1;
     pose.health = in.u8();
-    return take(in, pose.worn) && pose.map < map_tags && pose.act < acts && hurt <= 1 && pose.health <= 100;
+    const std::uint8_t fighting = in.u8();
+    pose.fighting = fighting == 1;
+    return take(in, pose.worn) && pose.map < map_tags && pose.act < acts && hurt <= 1 && fighting <= 1 && pose.health <= 100;
 }
 
 void put(ByteWriter &out, const Creatures &creatures) {
@@ -164,6 +173,50 @@ bool take(ByteReader &in, Hit &hit) {
     hit.type = in.u8();
     hit.damage = in.u16();
     return in.ok() && hit.map < map_tags && hit.spawn < spawns_of_map && hit.damage >= 1 && hit.damage <= 9999;
+}
+
+void put(ByteWriter &out, const Shot &shot) {
+    out.u8(shot.map);
+    out.u8(shot.spawn);
+    out.u8(shot.type);
+    out.u8(shot.magic);
+    put_place(out, shot.place, shot.heading);
+    out.f32(shot.pitch);
+}
+bool take(ByteReader &in, Shot &shot) {
+    shot.map = in.u8();
+    shot.spawn = in.u8();
+    shot.type = in.u8();
+    shot.magic = in.u8();
+    take_place(in, shot.place, shot.heading);
+    shot.pitch = in.f32(angle_most);
+    return in.ok() && shot.map < map_tags && shot.spawn < spawns_of_map;
+}
+
+void put(ByteWriter &out, const Rules &rules) {
+    out.u8(rules.enemy_health);
+    out.u8(rules.longest_wait);
+    out.u8(rules.go_to_friend ? 1 : 0);
+}
+bool take(ByteReader &in, Rules &rules) {
+    rules.enemy_health = in.u8();
+    rules.longest_wait = in.u8();
+    const std::uint8_t go = in.u8();
+    rules.go_to_friend = go == 1;
+    return in.ok() && rules.enemy_health < enemy_healths && rules.longest_wait < longest_waits && go <= 1;
+}
+
+void put(ByteWriter &out, const Find &find) {
+    out.u16(find.item);
+    out.u32(static_cast<std::uint32_t>(find.gold));
+}
+bool take(ByteReader &in, Find &find) {
+    find.item = in.u16();
+    const std::uint32_t gold = in.u32();
+    if (!in.ok() || find.item >= item_numbers || gold > gold_most || (find.item == 0) == (gold == 0))
+        return false;
+    find.gold = static_cast<std::int32_t>(gold);
+    return true;
 }
 
 // (what says all there is to say by its kind)

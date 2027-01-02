@@ -13,9 +13,11 @@ constexpr std::uint32_t gone_after_ms = 3000;  // no pose for this long: not sho
 constexpr std::uint32_t creature_ms = CreatureOwners::silence_ms;
 constexpr std::size_t poses_kept = 32;
 constexpr std::size_t hits_kept = 256;
+constexpr std::size_t shots_kept = 32, finds_kept = 256;         // (the game takes them each frame; effects have few slots)
 constexpr std::size_t waiting_world_most = 2 * 1024 * 1024;
 constexpr std::size_t waiting_messages_most = 20000;
 constexpr std::size_t untaken_most = 4000; // (8 minutes of them: the host is in a menu, or gone)
+constexpr std::uint32_t removal_after_ms = 1000; // one sent away hears so first
 constexpr float same_step = 600.0f;            // further between two poses is no step: it is put there
 constexpr float pi = 3.14159265f;
 
@@ -45,8 +47,8 @@ Pose between(const Pose &a, const Pose &b, float part) {
 
 } // namespace
 
-Room::Room(std::unique_ptr<Wire> wire, std::string name, bool hosting)
-    : wire_(std::move(wire)), name_(std::move(name)), hosting_(hosting) {}
+Room::Room(std::unique_ptr<Wire> wire, Hello self, bool hosting)
+    : wire_(std::move(wire)), self_says_(std::move(self)), hosting_(hosting) {}
 
 void Room::end(std::string why) {
     if (stage_ == Stage::over)
@@ -81,8 +83,22 @@ void Room::poll(std::uint32_t now_ms, bool may_change_world) {
             break;
         take(*event, now_ms);
     }
+    polled_ms_ = now_ms;
+    if (hosting_ && stage_ == Stage::playing) {
+        remove_sent_away();
+        wire_->describe({stand_.map, rules_});
+    }
     if (may_change_world && stage_ == Stage::playing)
         put_world();
+}
+
+void Room::remove_sent_away() {
+    std::erase_if(removals_, [&](const Removal &each) {
+        const bool due = static_cast<std::int32_t>(polled_ms_ - each.at_ms) >= 0;
+        if (due)
+            wire_->remove(each.peer);
+        return due;
+    });
 }
 
 void Room::take(const Wire::Event &event, std::uint32_t now_ms) {
@@ -101,10 +117,11 @@ void Room::take(const Wire::Event &event, std::uint32_t now_ms) {
             break;
         }
         others_[event.peer] = {};
-        send(event.peer, true, Hello{name_});
+        send(event.peer, true, Hello{self_says_.name, event.peer == host_ ? self_says_.install : 0});
         break;
     case Wire::Kind::peer_closed:
         others_.erase(event.peer);
+        std::erase_if(removals_, [&](const Removal &each) { return each.peer == event.peer; });
         owners_.left(event.peer);
         std::erase_if(seen_, [&](const auto &each) { return each.second.from == event.peer; });
         if (event.peer == host_)
@@ -143,14 +160,8 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
         return (from_host || within_budget(other, now_ms)) && keep_world(from, other, std::move(*world));
     if (!within_budget(other, now_ms))
         return false;
-    if (const auto *hello = std::get_if<Hello>(&message)) {
-        if (!other.name.empty())
-            return false; // (a name is said once)
-        other.name = hello->name;
-        if (hosting_)
-            welcome(from, other);
-        return true;
-    }
+    if (const auto *hello = std::get_if<Hello>(&message))
+        return take_hello(from, other, *hello);
     if (const auto *arrival = std::get_if<Welcome>(&message)) {
         if (!from_host || stage_ != Stage::waiting)
             return false;
@@ -164,6 +175,19 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
         hits_.push_back(*hit);
         return true;
     }
+    if (const auto *shot = std::get_if<Shot>(&message)) {
+        if (stage_ != Stage::playing || other.name.empty())
+            return false;
+        if (shots_.size() < shots_kept) // (a player in a menu takes none: that is no one's fault)
+            shots_.push_back(*shot);
+        return true;
+    }
+    if (const auto *find = std::get_if<Find>(&message)) {
+        if (other.name.empty() || (hosting_ ? !other.welcomed : stage_ != Stage::playing && stage_ != Stage::arriving) || finds_.size() >= finds_kept)
+            return false;
+        finds_.push_back({*find, other.name});
+        return true;
+    }
     if (std::holds_alternative<Save>(message)) {
         if (!hosting_ || !other.welcomed)
             return false;
@@ -174,10 +198,20 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
         return false;
     if (std::holds_alternative<Taken>(message))
         return stage_ == Stage::playing && keep_world(from, other, World{});
+    if (std::holds_alternative<Saved>(message)) {
+        if (stage_ == Stage::playing) // (one still arriving has nothing of its own to go back to yet)
+            saved_ = true;
+        return true;
+    }
+    if (const auto *rules = std::get_if<Rules>(&message)) {
+        rules_ = *rules;
+        return true;
+    }
     if (std::holds_alternative<Wipe>(message)) {
         if (stage_ != Stage::playing && stage_ != Stage::arriving)
             return false;
         wiped_ = true;
+        finds_.clear(); // (the last save is from before them)
         untaken_.clear();
         stage_ = Stage::waiting;
         world_.reset();
@@ -186,6 +220,21 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
     } else {
         end("The host sent you out of the room.");
     }
+    return true;
+}
+
+// `other` is gone from the room when it was sent away before
+bool Room::take_hello(PeerId from, Other &other, const Hello &hello) {
+    if (!other.name.empty())
+        return false; // (a name is said once)
+    if (hosting_ && sent_away_.contains(hello.install)) {
+        send_away(from);
+        return true;
+    }
+    other.name = hello.name;
+    other.install = hello.install;
+    if (hosting_)
+        welcome(from, other);
     return true;
 }
 
@@ -262,6 +311,7 @@ void Room::welcome(PeerId peer, Other &other) {
     tell_world(); // (what is not told yet goes to the others first, then the whole of it to this one)
     for (auto &runs : world_->everything(world_bytes_most))
         send(peer, true, World{std::move(runs)});
+    send(peer, true, rules_);
     send(peer, true, stand_);
     other.welcomed = true;
 }
@@ -285,7 +335,9 @@ std::vector<Player> Room::players(std::uint32_t now_ms) const {
     for (const auto &[peer, other] : others_) {
         if (other.name.empty())
             continue;
-        Player player{peer, other.name, false, {}};
+        Player player{peer, other.name, false, !other.poses.empty(), {}};
+        if (player.heard)
+            player.pose = other.poses.back().pose;
         if (!other.poses.empty() && now_ms - other.poses.back().at_ms < gone_after_ms) {
             const std::uint32_t shown = other.clock.at(now_ms) - shown_late_ms;
             std::size_t i = other.poses.size() - 1;
@@ -303,10 +355,14 @@ std::vector<Player> Room::players(std::uint32_t now_ms) const {
 }
 
 bool Room::send_away(PeerId peer) {
-    if (!hosting_ || !others_.contains(peer))
+    const auto other = others_.find(peer);
+    if (!hosting_ || other == others_.end())
         return false;
+    if (other->second.install != 0)
+        sent_away_.insert(other->second.install);
     send(peer, true, SentAway{});
-    others_.erase(peer);
+    removals_.push_back({peer, polled_ms_ + removal_after_ms});
+    others_.erase(other);
     owners_.left(peer);
     return true; // (what it still sends is of no one here; its own game leaves when it hears)
 }
@@ -326,6 +382,8 @@ void Room::tell(const Creatures &creatures) {
 }
 
 void Room::tell(const Hit &hit) { send_all(true, hit); }
+void Room::tell(const Shot &shot) { send_all(true, shot); }
+void Room::tell(const Find &find) { send_all(true, find); }
 
 void Room::tell_world() {
     if (stage_ != Stage::playing || !world_)
@@ -349,6 +407,18 @@ void Room::ask_save() {
         send(host_, true, Save{});
 }
 
+void Room::tell_saved() {
+    if (hosting_)
+        send_all(true, Saved{});
+}
+
+void Room::set_rules(const Rules &rules) {
+    if (!hosting_ || rules == rules_)
+        return;
+    rules_ = rules;
+    send_all(true, rules_);
+}
+
 void Room::wipe() {
     if (!hosting_)
         return;
@@ -357,6 +427,8 @@ void Room::wipe() {
     waiting_world_.clear();
     waiting_bytes_ = 0;
     hits_.clear();
+    shots_.clear();
+    finds_.clear();
     for (auto &[peer, other] : others_)
         other.welcomed = false;
 }
@@ -381,8 +453,25 @@ std::optional<Hit> Room::next_hit() {
     return hit;
 }
 
+std::optional<Shot> Room::next_shot() {
+    if (shots_.empty())
+        return std::nullopt;
+    const Shot shot = shots_.front();
+    shots_.pop_front();
+    return shot;
+}
+
+std::optional<Found> Room::next_find() {
+    if (finds_.empty())
+        return std::nullopt;
+    Found found = std::move(finds_.front());
+    finds_.pop_front();
+    return found;
+}
+
 bool Room::take_save() { return std::exchange(save_asked_, false); }
 bool Room::take_world_changed() { return std::exchange(world_changed_, false); }
+bool Room::take_saved() { return std::exchange(saved_, false); }
 bool Room::take_wipe() { return std::exchange(wiped_, false); }
 
 } // namespace port::coop

@@ -17,6 +17,8 @@ namespace {
 // Everyone's mail; peers are 1, 2, 3... in the order they came
 struct Post {
     std::map<PeerId, std::deque<Wire::Event>> mail;
+    std::vector<PeerId> removed;   // by the host, from the service
+    std::optional<Listing> listed; // the host's last
     void join(PeerId peer) {
         const PeerId first = mail.empty() ? 0 : mail.begin()->first;
         mail[peer].push_back({Wire::Kind::joined, peer, first, {}, {}});
@@ -51,6 +53,8 @@ public:
         return true;
     }
     void drop(PeerId) override {}
+    void remove(PeerId peer) override { post_.removed.push_back(peer); }
+    void describe(const Listing &listing) override { post_.listed = listing; }
 
 private:
     Post &post_;
@@ -62,8 +66,8 @@ struct Machine {
     std::array<std::uint8_t, 380> pack{};
     std::unique_ptr<Room> owned; // (a room is 400 KB: three on the stack are more than Windows gives)
     Room &room;
-    Machine(Post &post, PeerId self, const char *name, bool hosting)
-        : owned(std::make_unique<Room>(std::make_unique<Mailbox>(post, self), name, hosting)), room(*owned) {}
+    Machine(Post &post, PeerId self, const char *name, bool hosting, std::uint64_t install = 0)
+        : owned(std::make_unique<Room>(std::make_unique<Mailbox>(post, self), Hello{name, install}, hosting)), room(*owned) {}
     void share() { room.share({{flags, RegionKind::state}, {pack, RegionKind::counts}}); }
 };
 
@@ -111,7 +115,7 @@ void play_together() {
     const auto shown = two.room.players(1225);
     CHECK(shown.size() == 2 && !shown[0].here && shown[1].name == "One" && shown[1].here);
     CHECK(std::fabs(shown[1].pose.place[0] - 125) < 1);
-    CHECK(!two.room.players(9000)[1].here);
+    CHECK(!two.room.players(9000)[1].here && two.room.players(9000)[1].heard && two.room.players(9000)[1].pose.place[0] == 200); // (its last)
 
     // A steady walk, its packets as much as 30 ms late: what is shown of it is as steady. (Its clock has stood for 7 s.)
     float last = 0, least = 1e9f, most = 0;
@@ -132,15 +136,32 @@ void play_together() {
     CHECK(least > 30.5f && most < 35.5f);
 
     one.room.tell(Hit{9, 3, 72, 40});
+    one.room.tell(Shot{9, 3, 72, 5, {1, 2, 3}, 0, 0});
     two.room.poll(31000, true);
     const auto hit = two.room.next_hit();
     CHECK(hit && hit->damage == 40 && !two.room.next_hit());
+    const auto shot = two.room.next_shot();
+    CHECK(shot && shot->magic == 5 && shot->place[2] == 3 && !two.room.next_shot());
+    one.room.tell(Find{6, 0}); // each of the others gets one, and its finder's name
+    two.room.tell(Find{0, 30});
+    host.room.poll(1290, true);
+    two.room.poll(31000, true);
+    const auto found = two.room.next_find();
+    CHECK(found && found->find.item == 6 && found->by == "One" && !two.room.next_find());
+    const auto first = host.room.next_find(), second = host.room.next_find();
+    CHECK(first && second && first->find.item == 6 && second->find.gold == 30 && !host.room.next_find());
+    one.room.tell(Find{7, 0}); // (taken before all fell, heard after: the last save has it lying there still)
+    host.room.poll(1295, true);
     one.room.ask_save();
     host.room.poll(1300, true);
     CHECK(host.room.take_save() && !host.room.take_save());
+    one.room.tell_saved(); // (not a guest's to say)
+    host.room.tell_saved();
+    one.room.poll(1350, true);
+    CHECK(one.room.take_saved() && !one.room.take_saved() && !host.room.take_saved());
     host.room.wipe();
     one.room.poll(1400, true);
-    CHECK(one.room.take_wipe());
+    CHECK(one.room.take_wipe() && !host.room.next_find());
 
     // everyone down: the host's last save, and everyone let in to it
     host.pack[4] = 1;
@@ -203,6 +224,69 @@ void changed_at_once() {
     CHECK(b.flags == host.flags);
 }
 
+// Whoever the host sent away is not let in again, under any name; someone else is
+void sent_away_for_good() {
+    Post post;
+    Machine host(post, 1, "Host", true, 100);
+    host.share();
+    host.flags[1] = 9;
+    host.room.poll(0, true);
+    Machine guest(post, 2, "Guest", false, 200);
+    arrive(host, guest);
+    CHECK(host.room.send_away(2));
+    guest.room.poll(10, true);
+    CHECK(guest.room.stage() == Stage::over);
+    host.room.poll(100, true); // (time for its game to hear it and leave)
+    CHECK(post.removed.empty());
+    host.room.poll(2000, true);
+    host.room.poll(4000, true);
+    CHECK(post.removed == std::vector<PeerId>{2});
+    post.leave(2);
+    Machine again(post, 3, "Another", false, 200);
+    for (int i = 0; i < 6; ++i) {
+        again.room.poll(20, true);
+        host.room.poll(20, true);
+    }
+    CHECK(again.room.stage() == Stage::over && again.room.why() == "The host sent you out of the room.");
+    CHECK(again.flags[1] == 0 && host.room.players(20).empty());
+    post.leave(3);
+    Machine friendly(post, 4, "Guest", false, 300);
+    arrive(host, friendly);
+    Machine third(post, 5, "Third", false, 400);
+    arrive(host, third);
+    for (const auto &event : post.mail[4]) // (an install is the host's alone to know)
+        if (event.kind == Wire::Kind::packet && event.peer == 5)
+            if (const auto message = decode(event.bytes); message && std::holds_alternative<Hello>(*message))
+                CHECK(std::get<Hello>(*message).install == 0);
+}
+
+// The host's rules come with the world and when they change; a guest's own count for nothing
+void rules() {
+    Post post;
+    Machine host(post, 1, "Host", true);
+    host.flags[0] = 1;
+    host.share();
+    host.room.set_rules({2, 0, false});
+    Machine one(post, 2, "One", false), two(post, 3, "Two", false);
+    arrive(host, one);
+    arrive(host, two);
+    CHECK((one.room.rules() == Rules{2, 0, false}));
+    host.room.set_rules({3, 1, true});
+    one.room.poll(10, true);
+    CHECK((one.room.rules() == Rules{3, 1, true}));
+    one.room.set_rules({});
+    const auto forged = encode(Rules{});
+    post.mail[1].push_back({Wire::Kind::packet, 2, 0, forged, {}});
+    post.mail[3].push_back({Wire::Kind::packet, 2, 0, forged, {}});
+    host.room.poll(20, true);
+    two.room.poll(20, true);
+    CHECK((host.room.rules() == Rules{3, 1, true} && two.room.rules() == Rules{3, 1, true} && one.room.rules() == Rules{3, 1, true}));
+    CHECK(host.room.refused() == 1 && two.room.refused() == 1);
+    host.room.stand({1, 12, {}, 0});
+    host.room.poll(30, true);
+    CHECK((post.listed == Listing{12, Rules{3, 1, true}}));
+}
+
 void codes_taken_and_empty() {
     Post post;
     Machine guest(post, 1, "Guest", false); // no one hosts it
@@ -232,16 +316,18 @@ void forged() {
     say(Hit{9, 1, 1, 9999}, 4, 1);
     say(Pose{}, 4, 1);
     say(Save{}, 4, 1);
+    say(Find{6, 0}, 4, 1);
     host.room.poll(0, true);
-    CHECK(host.flags[1] == 9 && !host.room.next_hit() && !host.room.take_save() && host.room.refused() == 4);
+    CHECK(host.flags[1] == 9 && !host.room.next_hit() && !host.room.take_save() && !host.room.next_find() && host.room.refused() == 5);
     CHECK(host.room.players(0).size() == 1);
     say(Hello{"Forger"}, 4, 2);     // to a guest, as if it were the host
     say(World{run}, 4, 2);
     say(Welcome{}, 4, 2);
     say(Wipe{}, 4, 2);
+    say(Saved{}, 4, 2);
     say(SentAway{}, 4, 2);
     guest.room.poll(0, true);
-    CHECK(guest.flags[1] == 9 && !guest.room.take_wipe() && guest.room.stage() == Stage::playing && guest.room.refused() == 4);
+    CHECK(guest.flags[1] == 9 && !guest.room.take_wipe() && !guest.room.take_saved() && guest.room.stage() == Stage::playing && guest.room.refused() == 5);
     say(Hello{"Forger"}, 4, 1);
     say(Hello{"Host"}, 4, 1);       // a second name
     say(World{{1, 0, 0, 1, 0, 100}}, 4, 1);
@@ -260,8 +346,8 @@ void forged() {
         for (auto &byte : bytes)
             byte = static_cast<std::uint8_t>(random());
         if (bytes.size() > 1) {
-            bytes[0] = 1;
-            bytes[1] %= 10;
+            bytes[0] = encode(Save{})[0]; // (the version, so that the rest is read)
+            bytes[1] %= std::variant_size_v<Message>;
         }
         post.mail[2].push_back({Wire::Kind::packet, 4, 0, bytes, {}});
         guest.room.poll(static_cast<std::uint32_t>(i), true);
@@ -274,7 +360,9 @@ void forged() {
 int main() {
     play_together();
     changed_at_once();
+    sent_away_for_good();
     codes_taken_and_empty();
+    rules();
     forged();
     return 0;
 }

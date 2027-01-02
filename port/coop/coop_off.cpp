@@ -8,6 +8,18 @@ void port_coop_ask_host(void) {}
 void port_coop_ask_join(const char *) {}
 void port_coop_ask_leave(void) {}
 int port_coop_code_valid(const char *) { return 0; }
+int port_coop_code_own(const char *) { return 0; }
+void port_coop_cannot_open_yet(PortCoopWait) {}
+void port_coop_rules(PortCoopRules *rules) { *rules = {}; }
+int port_coop_public(void) { return 0; }
+PortCoopRooms port_coop_want_rooms(void) { return PORT_COOP_ROOMS_FAILED; }
+void port_coop_retry_rooms(void) {}
+int port_coop_public_room(int, PortCoopPublicRoom *) { return 0; }
+void port_coop_ask_visit(int) {}
+int port_coop_friend(int, PortCoopFriend *) { return 0; }
+PortCoopFall port_coop_fall(char *, size_t, unsigned int *) { return PORT_COOP_STANDING; }
+void port_coop_tell_view(const PortCoopView *) {}
+int port_coop_take_visit(uint64_t *) { return 0; }
 const char *port_coop_code(void) { return ""; }
 const char *port_coop_status(void) { return ""; }
 int port_coop_player_name(int, char *, size_t) { return 0; }
@@ -25,15 +37,21 @@ void port_coop_arrived(void) {}
 void port_coop_tell_pose(const PortCoopPose *) {}
 void port_coop_tell_creatures(uint8_t, const PortCoopCreature *, int) {}
 void port_coop_tell_hit(uint8_t, uint8_t, uint8_t, int) {}
+void port_coop_tell_shot(const PortCoopShot *) {}
 void port_coop_tell_world(void) {}
 void port_coop_ask_save(void) {}
+void port_coop_tell_saved(void) {}
 void port_coop_wipe(void) {}
 void port_coop_welcome_all(void) {}
 int port_coop_take_save(void) { return 0; }
+int port_coop_take_saved(void) { return 0; }
 int port_coop_take_wipe(void) { return 0; }
 int port_coop_next_hit(uint8_t *, uint8_t *, uint8_t *, int *) { return 0; }
+int port_coop_next_shot(PortCoopShot *) { return 0; }
+void port_coop_tell_find(int, int) {}
+int port_coop_next_find(PortCoopFind *) { return 0; }
 int port_coop_player(int, PortCoopPose *, uint64_t *) { return 0; }
 int port_coop_player_count(void) { return 0; }
 int port_coop_creature(uint8_t, uint8_t, uint16_t, PortCoopCreature *) { return 0; }
-int port_coop_character_read(uint32_t, void *, size_t) { return 0; }
-void port_coop_character_write(uint32_t, const void *, size_t) {}
+int port_coop_kept_read(PortCoopKept, uint32_t, void *, size_t) { return 0; }
+void port_coop_kept_write(PortCoopKept, uint32_t, const void *, size_t) {}

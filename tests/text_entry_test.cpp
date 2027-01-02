@@ -19,7 +19,35 @@ void check(bool good, const char *what) {
 
 } // namespace
 
+// A controller's way: letters stepped through, added and taken off
+static void letters() {
+    ui::TextEntry entry;
+    std::string got;
+    entry.begin("code", "", ui::TextEntry::Look::plain, 3, [&](const std::string &text) { got = text; }, "ABC");
+    entry.step_letter(1);
+    check(entry.shown() == "A_", "entry.shown() == 'A_'"); // (the first press gives a letter)
+    entry.step_letter(-1);
+    check(entry.shown() == "C_", "entry.shown() == 'C_'");
+    entry.step_letter(1);
+    entry.step_letter(1);
+    entry.add_letter();
+    entry.add_letter();
+    entry.add_letter(); // (no room for it)
+    check(entry.shown() == "BBB_", "entry.shown() == 'BBB_'");
+    entry.erase();
+    entry.type("z");
+    entry.step_letter(1); // (none of its letters, and full: it stays)
+    check(entry.shown() == "BBz_", "entry.shown() == 'BBz_'");
+    entry.accept();
+    check(got == "BBz" && !entry.has_letters(), "got == 'BBz' && !entry.has_letters()");
+    entry.begin("name", "a", ui::TextEntry::Look::plain, 3, [](const std::string &) {});
+    entry.step_letter(1);
+    entry.add_letter();
+    check(entry.shown() == "a_", "entry.shown() == 'a_'"); // (typed only)
+}
+
 int main() {
+    letters();
     TextEntry entry;
     std::string got = "-";
     auto keep = [&got](const std::string &text) { got = text; };

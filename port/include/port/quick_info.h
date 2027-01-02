@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 #define PORT_QUICK_INFO_SIZE 352u    /* the block written now: with the neighbour and the live world */
+#define PORT_QUICK_INFO_SIZE_FLAGS 68u /* the files with the neighbour and the flags, before the live world */
 #define PORT_QUICK_INFO_SIZE_MIN 64u /* the first files' block (no neighbour, no live world) */
 
 /* Packs info into PORT_QUICK_INFO_SIZE bytes at p */

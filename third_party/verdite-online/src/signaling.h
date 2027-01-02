@@ -34,10 +34,14 @@ std::optional<std::string> lobby_url(std::string_view service_url, std::string_v
 constexpr std::size_t listed_rooms_most = 50;
 constexpr std::uint32_t floor_most = 99;
 
+// A game's own words on its listed room: letters, digits, commas, dots, _ and -, at most 32; empty is none.
+bool valid_note(std::string_view note);
+
 // A row of the list of public rooms.
 struct ListedRoom {
     std::string room;
     std::string host;
+    std::string note;
     std::uint32_t floor = 0;
     std::uint32_t players = 0;
     std::uint32_t most = 0;
@@ -85,6 +89,7 @@ std::string signal_frame(PeerId to, const Signal &signal);
 std::string turn_frame();
 // Exactly the text the service answers at its edge (PROTOCOL.md, "Staying in a room").
 std::string ping_frame();
-std::string describe_frame(std::uint32_t floor);
+std::string describe_frame(std::uint32_t floor, std::string_view note);
+std::string remove_frame(PeerId peer);
 
 } // namespace vo

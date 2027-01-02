@@ -67,6 +67,7 @@ typedef enum vo_error {
     VO_ERROR_UNAVAILABLE,    /* fatal: the service has no TURN credential to give */
     VO_ERROR_PROTOCOL,       /* fatal: the service speaks another protocol version */
     VO_ERROR_DISCONNECTED,   /* fatal: the signaling connection dropped after joining */
+    VO_ERROR_REMOVED,        /* fatal: the room's host sent this player away (vo_remove) */
     VO_ERROR_PEER_FAILED,    /* not fatal: a connection to event.peer failed, or its CONTROL
                               * queue passed VO_CONTROL_QUEUE_BYTES (PEER_CLOSED follows if it
                               * was open) */
@@ -100,6 +101,9 @@ enum {
 int vo_send(vo_session *session, vo_peer peer, vo_channel channel, const uint8_t *data, size_t size);
 /* Ends the connection to one peer, which stays in the room but is no longer heard. */
 void vo_drop(vo_session *session, vo_peer peer);
+/* The room's first peer sends another away: as vo_drop, and the service keeps its address out while
+ * the room lasts. Nothing but vo_drop from anyone else. */
+void vo_remove(vo_session *session, vo_peer peer);
 /* vo_send to every open peer. */
 void vo_broadcast(vo_session *session, vo_channel channel, const uint8_t *data, size_t size);
 
@@ -111,9 +115,9 @@ typedef struct vo_link {
 /* How the connection to peer is doing. */
 vo_link vo_link_of(const vo_session *session, vo_peer peer);
 
-/* A listed room's floor, as its list row shows it; ignored unless the session's config had
+/* A listed room's floor and the game's own note on it ([A-Za-z0-9,._-]{0,32}; another is not sent), as its list row has them; ignored unless the session's config had
  * listed_as and it is the room's first peer. Sent at most once a second, the latest winning. */
-void vo_describe(vo_session *session, uint32_t floor);
+void vo_describe(vo_session *session, uint32_t floor, const char *note);
 
 /* The public rooms of one game and build, kept up to date by the service while open. */
 typedef struct vo_lobby vo_lobby;
@@ -127,6 +131,7 @@ typedef enum vo_lobby_state {
 typedef struct vo_listed_room {
     char room[65];   /* NUL-terminated, as the service sent it */
     char host[17];
+    char note[33]; /* as vo_describe gave it; empty when it gave none */
     uint32_t floor;
     uint32_t players;
     uint32_t most;

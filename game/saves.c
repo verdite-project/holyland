@@ -238,6 +238,7 @@ static s32 do_save(void) {
     if (!port_save_write(task.save, (const uint8_t *)&record, (const uint8_t *)task.data, (size_t)(u32)task.data[0])) {
         return fail();
     }
+    Coop_GameSaved();
     infos[task.save] = record;
     card->has_save_list = 1;
     card->free_clusters = free_clusters();

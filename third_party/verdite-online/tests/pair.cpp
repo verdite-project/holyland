@@ -161,7 +161,7 @@ bool connect(std::array<Side, 2> &sides, const Options &options) {
                            .room = options.room.c_str(), .listed_as = nullptr,
                            .root_certificates = options.roots.empty() ? nullptr : options.roots.c_str()};
     sides[0].session = vo_open(&listed);
-    vo_describe(sides[0].session, listed_floor);
+    vo_describe(sides[0].session, listed_floor, "1,0");
     const auto deadline = Clock::now() + std::chrono::seconds(30);
     while (sides[0].self == 0 && !sides[0].failed && Clock::now() < deadline) {
         poll(sides[0]);

@@ -320,7 +320,7 @@ if(NOT MSVC)
 endif()
 include(cmake/verdite_online.cmake)
 # co-op's rooms, without the network and the game (port/coop/coop_room.hpp)
-add_library(kf4_coop STATIC port/coop/coop_clock.cpp port/coop/coop_message.cpp port/coop/coop_owners.cpp port/coop/coop_room.cpp port/coop/coop_world.cpp)
+add_library(kf4_coop STATIC port/coop/coop_clock.cpp port/coop/coop_listing.cpp port/coop/coop_message.cpp port/coop/coop_owners.cpp port/coop/coop_room.cpp port/coop/coop_world.cpp)
 target_include_directories(kf4_coop PUBLIC port/coop)
 set_target_properties(kf4_coop PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 if(NOT WIN32)
@@ -641,7 +641,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
         add_library(kf4_player_ui STATIC port/ui/player_ui.cpp port/ui/menu_model.cpp port/ui/settings_rows.cpp port/ui/text_entry.cpp port/ui/mods_rows.cpp port/ui/disc_choice.cpp port/platform/disc_check.cpp port/platform/disc_list.cpp
                     # the opening movie's voice and subtitles (port/include/port/opening_voice.h)
                     port/platform/opening_voice.cpp port/platform/opening_subtitles.c port/platform/disc_file.cpp
-                    port/ui/setting_row.cpp port/ui/rows_rml.cpp port/ui/setup_pages.cpp port/ui/setup_model.cpp
+                    port/ui/setting_row.cpp port/ui/rows_rml.cpp port/ui/party_view.cpp port/ui/setup_pages.cpp port/ui/setup_model.cpp
                     port/ui/setup_view.cpp port/ui/ui_render.cpp port/ui/ui_ties.cpp port/ui/game_menu_art.cpp
                     port/ui/pad_glyphs.cpp port/ui/key_glyphs.cpp port/ui/emulator_saves.cpp
                     port/ui/pointer_marks.cpp port/ui/reticle_motion.cpp port/ui/pointer_trail.cpp
@@ -853,8 +853,9 @@ target_sources(game_data PRIVATE game/mod_events.c)
 target_sources(game_data PRIVATE game/arachnophobia.c game/arachnophobia_picture.c game/arachnophobia_billboard.c) # Arachnophobia mode (game/arachnophobia.h)
 # co-op (port/include/port/coop.h): the game's side
 target_sources(game_data PRIVATE game/coop_body.c game/coop_figure.c game/coop_pose.c game/coop_gait.c game/coop_sway.c game/coop_leg.c game/coop_swing.c game/coop_arm.c game/coop_turn.c
-               game/coop_joints.c game/coop_motions.c game/coop_trunk.c game/coop_clear.c game/coop_hand.c)
-target_sources(game_host PRIVATE game/coop.c game/coop_lying.c) # (its state is the room's, not a save state's)
+               game/coop_joints.c game/coop_motions.c game/coop_trunk.c game/coop_clear.c game/coop_hand.c game/coop_fallen.c game/coop_rules.c
+               game/coop_last_boss.c game/coop_shots.c)
+target_sources(game_host PRIVATE game/coop.c game/coop_lying.c game/coop_places.c game/coop_pack.c) # (its state is the room's, not a save state's)
 if(TARGET verdite_online)
     add_library(kf4_coop_port STATIC port/coop/coop.cpp port/coop/coop_wire.cpp port/platform/root_certificates.cpp) # (C++20, which the rest of kf4_port is not)
     target_include_directories(kf4_coop_port PRIVATE port/include ${CMAKE_BINARY_DIR})
@@ -872,6 +873,12 @@ if(TARGET verdite_online)
     target_link_libraries(kf4_port PRIVATE kf4_coop_port)
 else()
     target_sources(kf4_port PRIVATE port/coop/coop_off.cpp)
+endif()
+if(TARGET kf4_player_ui) # (without this its notices are player_ui.h's empty ones)
+    if(TARGET kf4_coop_port)
+        target_compile_definitions(kf4_coop_port PRIVATE KF4_HAVE_PLAYER_UI)
+    endif()
+    set_source_files_properties(game/coop.c game/saves.c PROPERTIES COMPILE_DEFINITIONS KF4_HAVE_PLAYER_UI)
 endif()
 target_sources(kf4_port PRIVATE port/platform/hands.c port/platform/hands_rules.c)
 # the HUD's fade when idle (port/include/port/hud_fade.h): the setting and timing, and what wakes it
@@ -924,6 +931,14 @@ foreach(target ${KF4_GAME_TARGETS})
     target_compile_definitions(${target} PRIVATE PORT_VU_GAME_THREADS)
 endforeach()
 add_custom_target(game DEPENDS ${KF4_GAME_TARGETS} game_host)
+
+# Co-op's packs, between two machines whose tables the test keeps (game/coop_pack.h)
+add_executable(coop_pack_test tests/coop_pack_test.c game/coop_pack.c)
+target_include_directories(coop_pack_test PRIVATE ${KF4_SRC}/src/game game port/include)
+target_compile_options(coop_pack_test PRIVATE ${KF4_GAME_FLAGS} ${KF4_GAME_ERRORS})
+if(KF4_TESTS)
+    add_test(NAME coop_pack COMMAND coop_pack_test)
+endif()
 
 # ---- The PS2's math library -----------------------------------------------------------------------
 # newlib's libm as the SDK built it, from the decomp's own sources (read, never edited), its names made
@@ -1291,7 +1306,7 @@ if(KF4_TESTS)
 endif()
 
 # Co-op's rooms (port/coop/): the messages, the shared world, whose creature is whose, and a whole room in memory
-foreach(part message world room)
+foreach(part message world room listing)
     add_executable(coop_${part}_test tests/coop_${part}_test.cpp)
     target_link_libraries(coop_${part}_test PRIVATE kf4_coop)
     set_target_properties(coop_${part}_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
@@ -1320,6 +1335,18 @@ foreach(module coop_figure coop_pose coop_gait coop_swing coop_joints coop_clear
     if(NOT WIN32)
         target_compile_options(${module}_test PRIVATE -Wall -Wextra -Wshadow)
         target_link_libraries(${module}_test PRIVATE m)
+    endif()
+    if(KF4_TESTS)
+        add_test(NAME ${module} COMMAND ${module}_test)
+    endif()
+endforeach()
+
+# Co-op's rules: falling, and what the host chose (game/coop_fallen.h, coop_rules.h)
+foreach(module coop_fallen coop_rules)
+    add_executable(${module}_test tests/${module}_test.c game/${module}.c)
+    target_include_directories(${module}_test PRIVATE game port/include)
+    if(NOT WIN32)
+        target_compile_options(${module}_test PRIVATE -Wall -Wextra -Wshadow)
     endif()
     if(KF4_TESTS)
         add_test(NAME ${module} COMMAND ${module}_test)

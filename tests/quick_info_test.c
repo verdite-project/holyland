@@ -100,6 +100,20 @@ static void made_up(void) {
     CHECK(back.neighbour_origin == -1);
 }
 
+/* a list of saves reads no more of a file than this */
+static void flag_before_coop(void) {
+    PortQuickInfo info = sample(), back;
+    uint8_t block[PORT_QUICK_INFO_SIZE];
+
+    port_quick_info_pack(block, &info);
+    port_quick_info_unpack(block, sizeof(block), &back);
+    CHECK(!back.before_coop);
+    info.before_coop = 1;
+    port_quick_info_pack(block, &info);
+    port_quick_info_unpack(block, PORT_QUICK_INFO_SIZE_FLAGS, &back);
+    CHECK(back.before_coop == 1 && back.neighbour_set_up == info.neighbour_set_up && !back.made_up);
+}
+
 /* more maps than two is not a file this program wrote: none taken */
 static void too_many_maps(void) {
     PortQuickInfo info = sample(), back;
@@ -117,6 +131,7 @@ int main(void) {
     older_blocks();
     made_up();
     too_many_maps();
+    flag_before_coop();
     if (failures != 0) {
         fprintf(stderr, "quick_info_test: %d failed\n", failures);
         return 1;

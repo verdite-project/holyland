@@ -183,7 +183,10 @@ std::optional<ListedRoom> parse_listed_room(const cJSON *row) {
     const auto most = int_field(row, "most", 1, 64);
     if (!room || !valid_room(*room) || !host || !valid_host(*host) || !floor || !players || !most)
         return std::nullopt;
-    return ListedRoom{std::move(*room), std::move(*host), static_cast<std::uint32_t>(*floor),
+    std::string note = string_field(row, "note").value_or("");
+    if (!valid_note(note))
+        return std::nullopt;
+    return ListedRoom{std::move(*room), std::move(*host), std::move(note), static_cast<std::uint32_t>(*floor),
                       static_cast<std::uint32_t>(*players), static_cast<std::uint32_t>(*most)};
 }
 
@@ -288,6 +291,10 @@ std::string print(const cJSON *json) {
 }
 
 } // namespace
+
+bool valid_note(std::string_view note) {
+    return note.empty() || matches(note, 32, [](char c) { return is_alnum(c) || c == ',' || c == '.' || c == '_' || c == '-'; });
+}
 
 bool candidate_is_address(std::string_view candidate) {
     // foundation, component, transport, priority, then the address
@@ -400,8 +407,15 @@ std::string ping_frame() {
     return R"({"type":"ping"})";
 }
 
-std::string describe_frame(std::uint32_t floor) {
-    return R"({"type":"describe","floor":)" + std::to_string(std::min(floor, floor_most)) + "}";
+std::string describe_frame(std::uint32_t floor, std::string_view note) {
+    std::string frame = R"({"type":"describe","floor":)" + std::to_string(std::min(floor, floor_most));
+    if (!note.empty() && valid_note(note))
+        frame += R"(,"note":")" + std::string(note) + '"';
+    return frame + "}";
+}
+
+std::string remove_frame(PeerId peer) {
+    return R"({"type":"remove","peer":")" + peer_hex(peer) + R"("})";
 }
 
 } // namespace vo

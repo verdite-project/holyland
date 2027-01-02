@@ -2,7 +2,7 @@
 // arrives is another person's bytes: decode() gives a message only when every field is in the range its comment names
 // and no byte is missing or left over, so that nothing else has to doubt one. Pure; any thread.
 //
-// The host is the room's first player. Only it says Welcome, World and Wipe (coop_room.hpp takes them from no one else).
+// The host is the room's first player. Only it says Welcome, World, Rules, Saved and Wipe (coop_room.hpp takes them from no one else).
 #pragma once
 
 #include <array>
@@ -36,6 +36,7 @@ bool name_valid(std::string_view name);
 // Everyone to everyone, on opening
 struct Hello {
     std::string name;
+    std::uint64_t install = 0;       // to the host alone, which knows by it whom it sent away; 0 to the others
 };
 // The host to a guest, after its Hello: the world comes as World messages before it, and this is where to arrive
 struct Welcome {
@@ -62,6 +63,7 @@ struct Pose {
     float look = 0;                  // radians up
     bool hurt = false;
     std::uint8_t health = 0;         // hundredths, to 100
+    bool fighting = false;           // a hit taken or dealt lately, or a creature after it
     Worn worn;
 };
 inline constexpr std::uint8_t acts = 8; // COOP_ACT_COUNT
@@ -86,6 +88,15 @@ struct Hit {
     std::uint8_t map = 0, spawn = 0, type = 0;
     std::uint16_t damage = 0;        // 1 to 9999
 };
+// A player to everyone: a creature its machine runs launched a shot
+struct Shot {
+    std::uint8_t map = 0, spawn = 0, type = 0;
+    std::uint8_t magic = 0;          // the magic table's row
+    std::array<float, 3> place{};
+    float heading = 0, pitch = 0;
+};
+// The host to everyone: its game was saved just now, and that is what the party goes back to
+struct Saved {};
 // The host to everyone: all were down, and the party goes back to the last save. The world and a Welcome come again
 struct Wipe {};
 // A guest to the host: it stood at a save point, so the world is to be saved
@@ -93,9 +104,25 @@ struct Save {};
 // The host to a guest it no longer wants there
 struct SentAway {};
 
+// The host to a guest before its Welcome, and to everyone when it changes them (PortCoopRules, port/include/port/coop.h)
+struct Rules {
+    std::uint8_t enemy_health = 0;   // below enemy_healths
+    std::uint8_t longest_wait = 1;   // below longest_waits
+    bool go_to_friend = true;
+    bool operator==(const Rules &) const = default;
+};
+inline constexpr int enemy_healths = 4, longest_waits = 3;
+
+// A player to everyone: it took this, and each of them gets one too
+struct Find {
+    std::uint16_t item = 0;          // below item_numbers, or 0 and
+    std::int32_t gold = 0;           // 1 to gold_most
+};
+inline constexpr int item_numbers = 380, gold_most = 999999; // ITEM_COUNT, GOLD_MAX
+
 // The host has put this guest's next World in the game, or refused it
 struct Taken {};
-using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken>;
+using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken, Saved, Rules, Shot, Find>;
 
 std::vector<std::uint8_t> encode(const Message &message);
 std::optional<Message> decode(std::span<const std::uint8_t> bytes);

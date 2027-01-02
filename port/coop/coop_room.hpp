@@ -8,6 +8,7 @@
 #pragma once
 
 #include "coop_clock.hpp"
+#include "coop_listing.hpp"
 #include "coop_message.hpp"
 #include "coop_owners.hpp"
 #include "coop_world.hpp"
@@ -17,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -39,7 +41,14 @@ public:
     virtual std::optional<Event> poll() = 0;
     // reliable: arrives, and in order; else it may be lost
     virtual bool send(PeerId peer, bool reliable, std::span<const std::uint8_t> bytes) = 0;
-    virtual void drop(PeerId peer) = 0;
+    virtual void drop(PeerId peer) = 0;   // no more is heard of it
+    virtual void remove(PeerId peer) = 0; // the host sends it out of the room, and it cannot come back
+    virtual void describe(const Listing &listing) = 0; // the host's: a public room's row says so
+};
+
+struct Found {
+    Find find;
+    std::string by; // a player's name
 };
 
 enum class Stage {
@@ -53,15 +62,16 @@ enum class Stage {
 struct Player {
     PeerId peer = 0;
     std::string name;
-    bool here = false; // it has said where it is lately
-    Pose pose;         // smoothed to now
+    bool here = false;  // it has said where it is lately
+    bool heard = false; // or ever
+    Pose pose;          // smoothed to now; not here: its last
 };
 
 class Room {
 public:
     // `hosting`: whoever is in the room first otherwise is the host; a host that is not first gives up, as does a guest
-    // that is
-    Room(std::unique_ptr<Wire> wire, std::string name, bool hosting);
+    // that is. `self`: what this player says of itself (its install goes to the host alone)
+    Room(std::unique_ptr<Wire> wire, Hello self, bool hosting);
 
     // Everything the network brought. The world's changes are put into the game only by a poll that `may_change_world`:
     // one from the main loop, not from under an open menu; the others keep them.
@@ -83,14 +93,20 @@ public:
     void arrived();
 
     std::vector<Player> players(std::uint32_t now_ms) const;
-    // The host: it is told to go, and nothing it says is heard any more
+    // The host: it is told to go, nothing it says is heard any more, and it is not let in to this room again: this game
+    // knows it by its install, and the service by its address, which no player is told.
     bool send_away(PeerId peer);
 
     void tell(const Pose &pose);
     void tell(const Creatures &creatures);
     void tell(const Hit &hit);
+    void tell(const Shot &shot);
+    void tell(const Find &find);
     void tell_world(); // what changed since
     void ask_save();
+    void tell_saved(); // the host: its game was saved just now
+    void set_rules(const Rules &rules); // the host: told when they are others
+    const Rules &rules() const { return rules_; }
     // The host: everyone goes back to the last save. Its game then loads it, share()s again, and the guests are let in
     // anew by welcome_all().
     void wipe();
@@ -100,7 +116,10 @@ public:
     // What the machine that runs it last said of a creature; null: nothing lately
     const Creature *creature(std::uint8_t map, std::uint8_t spawn, std::uint32_t now_ms) const;
     std::optional<Hit> next_hit();
+    std::optional<Shot> next_shot();
+    std::optional<Found> next_find();
     bool take_save();  // the host: a guest stood at a save point
+    bool take_saved(); // a guest: the host's game was saved
     bool take_wipe();  // a guest: back to the last save; its stage is waiting again
     std::uint32_t refused() const { return refused_; }
 
@@ -108,6 +127,7 @@ private:
     struct Heard { std::uint32_t at_ms = 0; Pose pose; };
     struct Other {
         std::string name;         // empty: it has not said Hello
+        std::uint64_t install = 0;
         bool welcomed = false;    // the host: it has the world
         std::deque<Heard> poses;  // told one after the other, by its clock
         SenderClock clock;
@@ -125,30 +145,40 @@ private:
     bool take_creatures(PeerId from, Other &other, const Creatures &creatures, std::uint32_t now_ms);
     bool keep_world(PeerId from, const Other &other, World world);
     void put_world();
+    void remove_sent_away();
     bool within_budget(Other &other, std::uint32_t now_ms);
+    bool take_hello(PeerId from, Other &other, const Hello &hello);
     void welcome(PeerId peer, Other &other);
     void end(std::string why);
     bool send(PeerId peer, bool reliable, const Message &message);
     void send_all(bool reliable, const Message &message, PeerId but = 0);
 
     std::unique_ptr<Wire> wire_;
-    std::string name_, why_;
+    Hello self_says_;
+    std::string why_;
     bool hosting_;
     Stage stage_ = Stage::connecting;
     PeerId self_ = 0, host_ = 0;
     std::map<PeerId, Other> others_;
+    std::set<std::uint64_t> sent_away_; // their installs
     std::unique_ptr<SharedWorld> world_;
     Welcome stand_, arrival_;
     std::uint16_t pose_number_ = 0, creatures_number_ = 0;
     CreatureOwners owners_;
     std::map<std::pair<std::uint8_t, std::uint8_t>, Seen> seen_;
     std::deque<Hit> hits_;
+    std::deque<Shot> shots_;
+    std::deque<Found> finds_; // not in this player's pack yet
     struct Told { PeerId from; World world; }; // (no runs: Taken, which counts from its place among them on)
     std::deque<Told> waiting_world_;           // not in the game yet
     std::deque<std::vector<std::uint8_t>> untaken_; // a guest's own changes that the host has not taken yet
     std::size_t waiting_bytes_ = 0;
     bool world_changed_ = false;
-    bool save_asked_ = false, wiped_ = false;
+    Rules rules_;
+    struct Removal { PeerId peer; std::uint32_t at_ms; }; // sent away, and out of the room then if it has not left
+    std::vector<Removal> removals_;
+    std::uint32_t polled_ms_ = 0;
+    bool save_asked_ = false, saved_ = false, wiped_ = false;
     std::uint32_t refused_ = 0;
 };
 

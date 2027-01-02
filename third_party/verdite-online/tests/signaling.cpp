@@ -84,6 +84,11 @@ TEST_CASE("rooms lists the public rooms, every row checked") {
     CHECK(frame.rooms[0].players == 2);
     CHECK(frame.rooms[0].most == 4);
     CHECK(parsed(R"({"type":"rooms","rooms":[]})").rooms.empty());
+    CHECK(parsed(R"({"type":"rooms","rooms":[{"room":"r","host":"h","floor":1,"players":1,"most":4,"note":"1,0"}]})").rooms[0].note == "1,0");
+    CHECK_FALSE(parse_service_frame(R"({"type":"rooms","rooms":[{"room":"r","host":"h","floor":1,"players":1,"most":4,"note":"<b>"}]})"));
+    CHECK(describe_frame(3, "1,0") == R"({"type":"describe","floor":3,"note":"1,0"})");
+    CHECK(describe_frame(3, "\"") == R"({"type":"describe","floor":3})");
+    CHECK(remove_frame(0xab) == R"({"type":"remove","peer":"00000000000000ab"})");
     CHECK_FALSE(parse_service_frame(R"({"type":"rooms","rooms":[{"room":"a/b","host":"h","floor":1,"players":1,"most":4}]})"));
     CHECK_FALSE(parse_service_frame(R"({"type":"rooms","rooms":[{"room":"r","host":"<b>","floor":1,"players":1,"most":4}]})"));
     CHECK_FALSE(parse_service_frame(R"({"type":"rooms","rooms":[{"room":"r","host":"h","floor":100,"players":1,"most":4}]})"));
@@ -96,8 +101,8 @@ TEST_CASE("rooms lists the public rooms, every row checked") {
 }
 
 TEST_CASE("describe carries the floor, at most the most") {
-    CHECK(describe_frame(3) == R"({"type":"describe","floor":3})");
-    CHECK(describe_frame(500) == R"({"type":"describe","floor":99})");
+    CHECK(describe_frame(3, "") == R"({"type":"describe","floor":3})");
+    CHECK(describe_frame(500, "") == R"({"type":"describe","floor":99})");
 }
 
 TEST_CASE("welcome names you and the peers already in the room") {

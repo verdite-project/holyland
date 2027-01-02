@@ -2574,19 +2574,20 @@ index ec4439c89563faa6065889b01343678e84d49ae4..e405525f86bc4871cf9a281e83145e84
  /* The height of the ground of the loaded maps at `point` less the point's own. */
  f32 EntityCollision_DistanceToGround(f32 *point);
 diff --git a/src/game/entity/entity_events.c b/src/game/entity/entity_events.c
-index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f98857684 100644
+index 488715a1070f0be1c6606005b37e62ae59d64374..edf7e2a892b9345db463251de0230e3364f80044 100644
 --- a/src/game/entity/entity_events.c
 +++ b/src/game/entity/entity_events.c
-@@ -8,6 +8,8 @@
+@@ -8,6 +8,9 @@
  #include "entity/entity_world.h"
  #include "item/gold.h"
  #include "map/map.h"
 +#include "port/vu_float.h" /* PC: the VU0 blocks' arithmetic */
 +int Coop_LeavesDrops(const Entity *entity); /* PC: co-op (game/coop.h) */
++int Coop_RunsItsEnd(const Entity *entity);
  
  float sqrtf(float);
  float atan2f(float, float);
-@@ -17,8 +19,10 @@ void Vector_Copy(void *, void *);
+@@ -17,8 +20,10 @@ void Vector_Copy(void *, void *);
  int Attack_LaunchMagicEffect(u16, void *, void *, void *, void *);
  extern char *entity_params;
  extern PlayerState player_state;
@@ -2599,7 +2600,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
  extern EntitySpawnInfo *map_spawn_infos[2];
  extern MapSlot map_slots[];
  extern int current_map_slot;
-@@ -40,20 +44,15 @@ static inline f32 wrap_angle(f32 angle) {
+@@ -40,20 +45,15 @@ static inline f32 wrap_angle(f32 angle) {
  
  /* EntityMath_DistanceXZ inlined: the distance between two points, height left out */
  static inline f32 flat_distance(f32 *from, f32 *target) {
@@ -2628,7 +2629,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
  }
  
  /* EntityMath_Approach inlined: `current` moved one step of `rate` towards `goal` */
-@@ -152,7 +151,7 @@ int EntityShot_LaunchAimed(Entity *entity, EntityParamsUnk3D8 *unk3D8, s32 frame
+@@ -152,7 +152,7 @@ int EntityShot_LaunchAimed(Entity *entity, EntityParamsUnk3D8 *unk3D8, s32 frame
                      angles[1] = wrap_angle(angles[1] + 3.1415927f);
                  }
                  if (target != NULL) {
@@ -2637,7 +2638,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
                      yaw = atan2f(target[0] - from[0], target[2] - from[2]);
                      angles[0] = approach_angle(angles[0], pitch, pitch_rate);
                      angles[1] = approach_angle(angles[1], yaw, yaw_rate);
-@@ -192,12 +191,12 @@ int EntityShot_Launch(Entity *entity, EntityParamsUnk3D8 *unk3D8, s32 frame_from
+@@ -192,12 +192,12 @@ int EntityShot_Launch(Entity *entity, EntityParamsUnk3D8 *unk3D8, s32 frame_from
  }
  
  /* Starts effect `effect_id` at point `point_id` of the entity's model, turned by `rotation`. */
@@ -2652,7 +2653,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
      }
  }
  
-@@ -216,6 +215,9 @@ void EntityEvent_StartFrameEffects(Entity *entity, s32 animation, s32 frame_from
+@@ -216,6 +216,9 @@ void EntityEvent_StartFrameEffects(Entity *entity, s32 animation, s32 frame_from
      s32 frame;
      s32 i;
  
@@ -2662,7 +2663,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
      record = (EntityParamsUnk130 *)(entity_params + entity->params->anim_effect_offsets[animation]);
      count = entity->params->anim_effect_counts[animation];
      if (count <= 0) {
-@@ -265,6 +267,9 @@ void EntityEvent_StartFrameCues(Entity *entity, s32 animation, s32 frame_from, s
+@@ -265,6 +268,9 @@ void EntityEvent_StartFrameCues(Entity *entity, s32 animation, s32 frame_from, s
      s32 frame;
      f32 angle;
  
@@ -2672,7 +2673,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
      record = (EntityParamsUnk1B0 *)(entity_params + entity->params->anim_sound_offsets[animation]);
      count = entity->params->anim_sound_counts[animation];
      if (count > 0 && record != NULL) {
-@@ -286,7 +291,7 @@ void EntityEvent_StartFrameCues(Entity *entity, s32 animation, s32 frame_from, s
+@@ -286,7 +292,7 @@ void EntityEvent_StartFrameCues(Entity *entity, s32 animation, s32 frame_from, s
              if (entity->ailment_4_frames != 0 && record->skip_while_ailing != 0) {
                  continue;
              }
@@ -2681,7 +2682,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
          }
      }
  }
-@@ -296,6 +301,9 @@ void EntityEvent_StartFrameCues(Entity *entity, s32 animation, s32 frame_from, s
+@@ -296,6 +302,9 @@ void EntityEvent_StartFrameCues(Entity *entity, s32 animation, s32 frame_from, s
  void EntityEvent_StartCue(Entity *entity, s32 unknown1, s32 unknown2, s32 skip_if_unk2A) {
      f32 angle;
  
@@ -2691,7 +2692,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
      angle = atan2f(entity->model->position[0] - player_state.position.x, entity->model->position[2] - player_state.position.z) - player_state.rotation.y;
      angle = angle - (f32)(s32)(angle / 6.2831855f) * 6.2831855f;
      if (angle > 3.1415927f) {
-@@ -306,7 +314,7 @@ void EntityEvent_StartCue(Entity *entity, s32 unknown1, s32 unknown2, s32 skip_i
+@@ -306,7 +315,7 @@ void EntityEvent_StartCue(Entity *entity, s32 unknown1, s32 unknown2, s32 skip_i
      if (entity->ailment_4_frames != 0 && skip_if_unk2A != 0) {
          return;
      }
@@ -2700,7 +2701,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
  }
  
  /* As EntityEvent_StartCue, without the unk2A test. */
-@@ -314,6 +322,9 @@ void EntityEvent_StartCueAlways(Entity *entity, s32 unknown1, s32 unknown2) {
+@@ -314,6 +323,9 @@ void EntityEvent_StartCueAlways(Entity *entity, s32 unknown1, s32 unknown2) {
      f32 angle;
      f32 wrapped;
  
@@ -2710,7 +2711,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
      angle = atan2f(entity->model->position[0] - player_state.position.x, entity->model->position[2] - player_state.position.z);
      angle -= player_state.rotation.y;
      wrapped = angle - (f32)(s32)(angle / 6.2831855f) * 6.2831855f;
-@@ -322,7 +333,7 @@ void EntityEvent_StartCueAlways(Entity *entity, s32 unknown1, s32 unknown2) {
+@@ -322,7 +334,7 @@ void EntityEvent_StartCueAlways(Entity *entity, s32 unknown1, s32 unknown2) {
      } else if (wrapped < -3.1415927f) {
          wrapped += 6.2831855f;
      }
@@ -2719,7 +2720,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
  }
  
  /* Puts the entity back at its spawn point (Entity_ResetToSpawn), sets flag bits 1 and 8 and clears bits 2-3,
-@@ -333,10 +344,10 @@ void EntityEvent_Respawn(Entity *entity) {
+@@ -333,10 +345,10 @@ void EntityEvent_Respawn(Entity *entity) {
      Entity_ResetToSpawn(entity);
      entity->flags = ((entity->flags | ENTITY_FLAG_LIVE) & ~ENTITY_FLAG_DYING_MASK) | ENTITY_FLAG_100;
      Effect_FreeForOwner(entity);
@@ -2732,7 +2733,7 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
          }
      }
  }
-@@ -345,14 +356,18 @@ void EntityEvent_Respawn(Entity *entity) {
+@@ -345,14 +357,18 @@ void EntityEvent_Respawn(Entity *entity) {
     the player killed it (flag bits 38-39), passes the map tag and spawn index to Game_CountSpawnDeath, frees its
     effects and starts the spawn's script. */
  void EntityEvent_OnDeath(Entity *entity) {
@@ -2751,11 +2752,11 @@ index 488715a1070f0be1c6606005b37e62ae59d64374..9d682b8c03ceda4efe4a1a213e03e14f
 +    Game_CountSpawnDeath(map_slots[entity->group_id].tag, (s32)(entity->spawn_info - map_spawn_infos[entity->group_id]));
      Effect_FreeForOwner(entity);
 -    if (entity->spawn_info->death_script_id != 0 && entity->group_id == current_map_slot) {
-+    if (leaves && entity->spawn_info->death_script_id != 0 && entity->group_id == current_map_slot) {
++    if (Coop_RunsItsEnd(entity) /* PC */ && entity->spawn_info->death_script_id != 0 && entity->group_id == current_map_slot) {
          Script_Start(entity->spawn_info->death_script_id, 0);
      }
  }
-@@ -396,16 +411,14 @@ s32 Bone_TurnPart(ModelPart *part, f32 *angles, s32 mode, f32 *goal, f32 *limits
+@@ -396,16 +412,14 @@ s32 Bone_TurnPart(ModelPart *part, f32 *angles, s32 mode, f32 *goal, f32 *limits
  
  /* Bone_TurnPart for a part that is to look at a point: in mode 1 `angles` turn towards what Bone_LookAngles
     gives for `target` (FALSE if it gives none). FALSE: no model or no part. */

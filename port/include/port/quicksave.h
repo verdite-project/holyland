@@ -67,6 +67,8 @@ typedef struct {
        bit 1. Loading it puts the player on the floor under (or else over) the position, as the
        game would not, and works the neighbour out from there. Never set by a quick save. */
     int32_t made_up;
+    int32_t before_coop; /* 1: taken as the player opened a co-op room (the PC block's flags bit 2); the history keeps the
+                            last few of these whatever else it keeps */
     /* The two map slots' live world, which the game makes again each time it sets a map up, and so
        which loading the save image alone would make again: map_count 0 for a file older than it. */
     int32_t map_count;
@@ -80,6 +82,8 @@ void port_quick_request_save(int slot);
 void port_quick_request_load(int slot);
 /* A quick save to a file (the flash recorder's folder: port/debug/debug.c); path is copied */
 void port_quick_request_save_file(const char *path);
+/* A quick save to the history alone, no slot: the game as it was before others joined it */
+void port_quick_request_save_before_coop(void);
 /* A quick load from a file (the history's: port/include/port/quick_history.h); path is copied. A file has no exact
    state beside it: the game loads its save image. */
 void port_quick_request_load_file(const char *path);
@@ -121,6 +125,8 @@ int port_quick_wanted(void);
 int port_quick_load_exact(void);
 /* The game cannot do it now: why. A key's request is dropped; the command line's waits. */
 void port_quick_refuse(const char *why);
+/* 1 when the save asked for is the player's, to a slot; 0: to a file (a recording's, not one to go back to) */
+int port_quick_to_slot(void);
 /* Writes the save image and the info as the requested slot or file: 1 when written */
 int port_quick_write(const uint8_t *image, size_t size, const PortQuickInfo *info);
 /* Reads and checks the requested slot or file: the image (malloc'd, the caller frees it) and its info,

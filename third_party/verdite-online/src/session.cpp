@@ -232,6 +232,8 @@ std::optional<vo_error> fatal_error(std::string_view code) {
         return VO_ERROR_FULL;
     if (code == "build_mismatch")
         return VO_ERROR_BUILD_MISMATCH;
+    if (code == "removed")
+        return VO_ERROR_REMOVED;
     if (code == "unavailable")
         return VO_ERROR_UNAVAILABLE;
     if (code == "protocol")
@@ -290,6 +292,7 @@ struct vo_session {
     bool listed = false;
     std::optional<std::uint32_t> floor;
     std::optional<std::uint32_t> floor_sent;
+    std::string note, note_sent; // the game's, with the floor
     Clock::time_point floor_sent_at{};
 
     std::optional<Clock::time_point> ping_sent_at;
@@ -938,11 +941,12 @@ struct vo_session {
     void describe_if_due(Clock::time_point now) {
         if (!listed || self == 0 || !floor)
             return;
-        const bool changed = floor != floor_sent;
+        const bool changed = floor != floor_sent || note != note_sent;
         if (now - floor_sent_at < (changed ? describe_every : describe_refresh))
             return;
-        send_frame(vo::describe_frame(*floor));
+        send_frame(vo::describe_frame(*floor, note));
         floor_sent = floor;
+        note_sent = note;
         floor_sent_at = now;
     }
 
@@ -1134,6 +1138,13 @@ void vo_drop(vo_session *session, vo_peer peer) {
         session->drop_peer(peer, std::nullopt);
 }
 
+void vo_remove(vo_session *session, vo_peer peer) {
+    if (session == nullptr)
+        return;
+    session->send_frame(vo::remove_frame(peer));
+    session->drop_peer(peer, std::nullopt);
+}
+
 void vo_broadcast(vo_session *session, vo_channel channel, const uint8_t *data, size_t size) {
     if (session == nullptr)
         return;
@@ -1164,9 +1175,11 @@ vo_link vo_link_of(const vo_session *session, vo_peer peer) {
     }
 }
 
-void vo_describe(vo_session *session, uint32_t floor) {
-    if (session != nullptr && session->listed)
-        session->floor = std::min(floor, vo::floor_most);
+void vo_describe(vo_session *session, uint32_t floor, const char *note) {
+    if (session == nullptr || !session->listed)
+        return;
+    session->floor = std::min(floor, vo::floor_most);
+    session->note = note != nullptr && vo::valid_note(note) ? note : "";
 }
 
 } // extern "C"
@@ -1294,6 +1307,7 @@ size_t vo_lobby_rooms(vo_lobby *lobby, vo_listed_room *rooms, size_t most, int *
         vo_listed_room &to = out[i];
         copy_text(to.room, from.room);
         copy_text(to.host, from.host);
+        copy_text(to.note, from.note);
         to.floor = from.floor;
         to.players = from.players;
         to.most = from.most;

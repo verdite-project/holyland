@@ -25,7 +25,7 @@ static int span_seen(const PortQuickHistoryEntry *entries, int index) {
 }
 
 int port_quick_history_choose(const PortQuickHistoryEntry *entries, int count, uint8_t *keep) {
-    int spans = 0, leaves = 0, kept = 0;
+    int spans = 0, leaves = 0, before_coop = 0, kept = 0;
 
     if (count <= 0) {
         return 0;
@@ -44,6 +44,10 @@ int port_quick_history_choose(const PortQuickHistoryEntry *entries, int count, u
         if (i >= PORT_QUICK_HISTORY_NEWEST && entries[i - 1].map_tag != entries[i].map_tag &&
             leaves < PORT_QUICK_HISTORY_MAP_LEAVES) {
             leaves++;
+            take = 1;
+        }
+        if (entries[i].before_coop && before_coop < PORT_QUICK_HISTORY_BEFORE_COOP) {
+            before_coop++;
             take = 1;
         }
         keep[i] = (uint8_t)take;

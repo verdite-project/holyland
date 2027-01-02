@@ -8,6 +8,7 @@
 #include "port/own_text.h"
 #include "port/player_ui.h"
 #include "port/settings.h"
+#include "port/teleport.h"
 #include "port/version.h"
 
 extern "C" {
@@ -15,6 +16,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -35,7 +37,10 @@ namespace {
 using namespace port::coop;
 
 constexpr const char *kService = "https://verdite-online.voicedrew11.workers.dev";
+constexpr std::uint32_t kListKeptMs = 30000; // (a menu closed and opened again asks the service for no new list)
 constexpr unsigned kNoticeMs = 5000;
+constexpr unsigned kCodeNoticeMs = 15000;
+constexpr unsigned kStartingNoticeMs = 120000; // (until the next one)
 
 struct State {
     std::mutex mutex;
@@ -45,6 +50,14 @@ struct State {
     std::string code;
     std::vector<Player> players; // as of the last poll
     std::uint32_t refused = 0;   // told of in the log
+    PortCoopWait wait = PORT_COOP_WAIT_NONE; // what puts the request off
+    std::string hosted_code;     // of the last room this player hosted
+    std::string starting_notice; // what was last shown of a room that is starting
+    PortCoopView view{};         // what port_coop_tell_view last said
+    PeerId visit = 0;            // whom the menu asked to go to
+    std::unique_ptr<RoomList> list;
+    std::uint32_t list_wanted_ms = 0;
+    std::array<std::optional<PublicRoom>, PORT_COOP_ROOMS_MOST> rooms; // the list's, each in its place while it is there
 };
 
 State &state() {
@@ -88,32 +101,38 @@ void tell_player(const std::string &text) {
 
 std::filesystem::path folder() { return std::filesystem::path(port_data_dir()) / "coop"; }
 
-// This install's number, which its guests keep their characters under
-std::uint32_t own_world() {
-    const auto path = folder() / "world.id";
-    std::uint32_t id = 0;
+// A random number of this install's, kept in the co-op folder; never 0
+template <class Number> Number kept_number(const char *file_name) {
+    const auto path = folder() / file_name;
+    Number number = 0;
     if (std::FILE *file = std::fopen(path.string().c_str(), "rb")) {
-        if (std::fread(&id, sizeof(id), 1, file) != 1)
-            id = 0;
+        if (std::fread(&number, sizeof(number), 1, file) != 1)
+            number = 0;
         std::fclose(file);
     }
-    if (id == 0) {
+    if (number == 0) {
         std::random_device random;
-        id = random() | 1u;
+        number = static_cast<Number>(std::uint64_t{random()} << 32 | random() | 1u);
         std::error_code error;
         std::filesystem::create_directories(path.parent_path(), error);
-        if (std::FILE *file = std::fopen(path.string().c_str(), "wb")) {
-            if (std::fwrite(&id, sizeof(id), 1, file) != 1)
-                port_event("co-op: %s cannot be written", path.string().c_str());
-            std::fclose(file);
-        }
+        std::FILE *file = std::fopen(path.string().c_str(), "wb");
+        bool ok = file != nullptr && std::fwrite(&number, sizeof(number), 1, file) == 1;
+        if (file != nullptr)
+            ok = std::fclose(file) == 0 && ok;
+        if (!ok)
+            port_event("co-op: %s cannot be written", path.string().c_str());
     }
-    return id;
+    return number;
 }
 
-std::filesystem::path character_path(std::uint32_t world) {
+// Which this install's guests keep their characters under
+std::uint32_t own_world() { return kept_number<std::uint32_t>("world.id"); }
+// Which a host knows this player by, if it sent them away
+std::uint64_t own_install() { return kept_number<std::uint64_t>("player.id"); }
+
+std::filesystem::path kept_path(PortCoopKept what, std::uint32_t world) {
     char name[40];
-    std::snprintf(name, sizeof(name), "character-%08x.bin", static_cast<unsigned>(world));
+    std::snprintf(name, sizeof(name), "%s-%08x.bin", what == PORT_COOP_KEPT_PACK ? "pack" : "character", static_cast<unsigned>(world));
     return folder() / name;
 }
 
@@ -135,12 +154,115 @@ std::filesystem::path character_path(std::uint32_t world) {
 };
 
 void close(State &s, const char *why) {
+    if (why == nullptr && !s.starting_notice.empty())
+        port_player_ui_notice("", 0);
+    s.starting_notice.clear();
     if (why != nullptr)
         tell_player(port_own_text(why));
     s.room.reset();
     s.players.clear();
+    s.view = {};
+    s.visit = 0;
     s.code.clear();
     s.request = PORT_COOP_NO_REQUEST;
+}
+
+bool hosts(const State &s) { return s.hosting && (s.room || s.request == PORT_COOP_OPEN_ROOM); }
+
+std::string service() {
+    const char *test = environment("KF4_COOP_SERVICE");
+    return test != nullptr ? test : kService;
+}
+
+std::string map_name(int map) {
+    const char *name = port_teleport_map_name(map);
+    if (name[0] != '\0')
+        return port_own_text(name);
+    char number[16];
+    std::snprintf(number, sizeof(number), "%03d", map);
+    return number;
+}
+
+void forget_list(State &s) {
+    s.list.reset();
+    s.rooms = {};
+}
+
+// Each room in the place it had: a row does not become another room's as the player chooses it
+void place_rooms(State &s) {
+    std::vector<PublicRoom> listed = s.list->rooms();
+    for (auto &place : s.rooms) {
+        const auto same = std::ranges::find_if(listed, [&](const PublicRoom &each) { return place && each.code == place->code; });
+        if (same == listed.end()) {
+            place.reset();
+        } else {
+            place = std::move(*same);
+            listed.erase(same);
+        }
+    }
+    std::ranges::stable_partition(listed, [](const PublicRoom &each) { return each.players < each.most; });
+    auto next = listed.begin();
+    for (auto &place : s.rooms)
+        if (!place && next != listed.end())
+            place = std::move(*next++);
+}
+
+PortCoopRules told(const Rules &rules) {
+    return {rules.enemy_health, rules.longest_wait, static_cast<std::uint8_t>(rules.go_to_friend)};
+}
+
+// Those this player hosts with
+Rules own_rules() {
+    Rules rules;
+    rules.enemy_health = static_cast<std::uint8_t>(port_settings.coop_enemy_health);
+    rules.longest_wait = static_cast<std::uint8_t>(port_settings.coop_longest_wait);
+    rules.go_to_friend = port_settings.coop_go_to_friend != 0;
+    return rules;
+}
+static_assert(enemy_healths == PORT_COOP_ENEMY_HEALTH_COUNT && longest_waits == PORT_COOP_LONGEST_WAIT_COUNT);
+
+// How far a room that is asked for or opening has come; empty: it is open
+std::string starting_words(const State &s) {
+    if (!s.room) {
+        if (s.request != PORT_COOP_OPEN_ROOM)
+            return "";
+        if (s.wait == PORT_COOP_WAIT_GAME)
+            return port_own_text(OWN_WORD("Load or start a game to host"));
+        return port_own_text(s.wait == PORT_COOP_WAIT_EVENT ? OWN_WORD("Waiting for the current event to end") : OWN_WORD("Connecting..."));
+    }
+    switch (s.room->stage()) {
+    case Stage::connecting: return port_own_text(OWN_WORD("Connecting..."));
+    case Stage::waiting:
+    case Stage::arriving: return port_own_text(OWN_WORD("Loading the host's world..."));
+    case Stage::playing:
+    case Stage::over: break;
+    }
+    return "";
+}
+
+std::string grouped(const std::string &code) { return code.substr(0, 4) + "-" + code.substr(4); }
+
+void show_open_room(State &s) {
+    s.hosted_code = s.code;
+    const std::string code = grouped(s.code);
+    char text[160];
+    std::snprintf(text, sizeof(text), port_own_text(port_player_ui_copy(code.c_str()) ? OWN_WORD("Room open. Code copied: %s") : OWN_WORD("Room open. Code: %s")), code.c_str());
+    port_event("co-op: the room is open");
+    port_player_ui_notice(text, kCodeNoticeMs);
+}
+
+// Over the game, each step of a room's start once; then a host's code, or nothing
+void show_start(State &s) {
+    const std::string now = starting_words(s);
+    if (now == s.starting_notice)
+        return;
+    s.starting_notice = now;
+    if (!now.empty())
+        port_player_ui_notice(now.c_str(), kStartingNoticeMs);
+    else if (s.hosting && s.room)
+        show_open_room(s);
+    else
+        port_player_ui_notice("", 0);
 }
 
 // Who came and went, for the notices
@@ -199,7 +321,57 @@ PortCoopState port_coop_state(void) {
 int port_coop_hosting(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    return s.hosting && (s.room || s.request == PORT_COOP_OPEN_ROOM);
+    return hosts(s);
+}
+
+int port_coop_public(void) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    return s.room || s.request == PORT_COOP_OPEN_ROOM ? room_code_public(s.code) : port_settings.coop_public != 0;
+}
+
+PortCoopRooms port_coop_want_rooms(void) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    s.list_wanted_ms = now_ms();
+    if (s.room)
+        return PORT_COOP_ROOMS_LOADING;
+    if (!s.list)
+        s.list = open_room_list(service(), build());
+    if (!s.list)
+        return PORT_COOP_ROOMS_FAILED;
+    switch (s.list->state()) {
+    case RoomList::State::loading: return PORT_COOP_ROOMS_LOADING;
+    case RoomList::State::listing: place_rooms(s); return PORT_COOP_ROOMS_LISTED;
+    case RoomList::State::failed: break;
+    }
+    s.rooms = {};
+    return PORT_COOP_ROOMS_FAILED;
+}
+
+void port_coop_retry_rooms(void) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    forget_list(s);
+}
+
+int port_coop_public_room(int n, PortCoopPublicRoom *out) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (n < 0 || static_cast<std::size_t>(n) >= s.rooms.size() || !s.rooms[n])
+        return 0;
+    const PublicRoom &room = *s.rooms[n];
+    *out = {};
+    std::snprintf(out->code, sizeof(out->code), "%s", room.code.c_str());
+    std::snprintf(out->host, sizeof(out->host), "%s", room.host.c_str());
+    out->players = room.players;
+    out->most = room.most;
+    if (room.listing) {
+        std::snprintf(out->where, sizeof(out->where), "%s", map_name(room.listing->map).c_str());
+        out->rules_known = 1;
+        out->rules = told(room.listing->rules);
+    }
+    return 1;
 }
 
 void port_coop_ask_host(void) {
@@ -209,8 +381,10 @@ void port_coop_ask_host(void) {
         return;
     const char *test = environment("KF4_COOP_HOST");
     s.hosting = true;
-    s.code = test != nullptr && room_code_valid(test) ? test : new_room_code();
+    s.code = test != nullptr && room_code_valid(test) ? test : port_settings.coop_public != 0 ? new_public_code() : new_private_code();
     s.request = PORT_COOP_OPEN_ROOM;
+    s.wait = PORT_COOP_WAIT_NONE;
+    show_start(s);
 }
 
 void port_coop_ask_join(const char *code) {
@@ -222,6 +396,8 @@ void port_coop_ask_join(const char *code) {
     s.hosting = false;
     s.code = tidy;
     s.request = PORT_COOP_OPEN_ROOM;
+    s.wait = PORT_COOP_WAIT_NONE;
+    show_start(s);
 }
 
 void port_coop_ask_leave(void) {
@@ -235,6 +411,12 @@ void port_coop_ask_leave(void) {
 
 int port_coop_code_valid(const char *code) { return room_code_valid(tidy_code(code)); }
 
+int port_coop_code_own(const char *code) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    return tidy_code(code) == s.hosted_code;
+}
+
 const char *port_coop_code(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
@@ -244,16 +426,9 @@ const char *port_coop_code(void) {
 const char *port_coop_status(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    if (!s.room)
-        return port_own_text(s.request == PORT_COOP_OPEN_ROOM ? OWN_WORD("Starts when you are in play and this menu is closed.") : "");
-    switch (s.room->stage()) {
-    case Stage::connecting: return port_own_text(OWN_WORD("Connecting..."));
-    case Stage::waiting:
-    case Stage::arriving: return port_own_text(OWN_WORD("Joining the host's world..."));
-    case Stage::playing: return port_own_text(s.players.empty() ? OWN_WORD("Waiting for others to join.") : OWN_WORD("In a room."));
-    case Stage::over: break;
-    }
-    return "";
+    if (s.room && s.room->stage() == Stage::playing)
+        return s.players.empty() ? port_own_text(OWN_WORD("Waiting for others to join.")) : "";
+    return kept_text(starting_words(s));
 }
 
 int port_coop_player_name(int n, char *name, size_t size) {
@@ -272,6 +447,51 @@ void port_coop_ask_send_away(int n) {
         s.room->send_away(s.players[n].peer);
 }
 
+void port_coop_ask_visit(int n) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (s.room && n >= 0 && static_cast<std::size_t>(n) < s.players.size())
+        s.visit = s.players[n].peer;
+}
+
+void port_coop_rules(PortCoopRules *rules) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    *rules = told(s.room && !s.hosting ? s.room->rules() : own_rules());
+}
+
+// ---- Over the game ------------------------------------------------------------------------------------------------
+
+int port_coop_friend(int n, PortCoopFriend *out) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (!s.view.hud_shown || n < 0 || static_cast<std::size_t>(n) >= s.players.size() || !s.players[n].heard)
+        return 0;
+    const Player &from = s.players[n];
+    *out = {};
+    std::snprintf(out->name, sizeof(out->name), "%s", from.name.c_str());
+    if (from.pose.map != s.view.map)
+        std::snprintf(out->where, sizeof(out->where), "%s", map_name(from.pose.map).c_str());
+    out->health = from.pose.health;
+    out->state = !from.here ? PORT_COOP_FRIEND_SILENT : from.pose.act == PORT_COOP_ACT_DOWN ? PORT_COOP_FRIEND_DOWN : PORT_COOP_FRIEND_UP;
+    return 1;
+}
+
+PortCoopFall port_coop_fall(char *name, size_t size, unsigned int *next_button) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    int standing = 0;
+    if (size > 0)
+        name[0] = '\0';
+    for (const Player &each : s.players) {
+        if (each.peer == s.view.watched)
+            std::snprintf(name, size, "%s", each.name.c_str());
+        standing += each.here && each.pose.act != PORT_COOP_ACT_DOWN;
+    }
+    *next_button = standing > 1 ? s.view.next_button : 0;
+    return s.view.fall;
+}
+
 // ---- The game ---------------------------------------------------------------------------------------------------------
 
 PortCoopRequest port_coop_request(void) {
@@ -284,16 +504,26 @@ PortCoopRequest port_coop_request(void) {
 void port_coop_open(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    const char *service = environment("KF4_COOP_SERVICE");
     std::string why;
-    auto wire = open_wire({service != nullptr ? service : kService, build(), s.code}, why);
+    const bool listed = s.hosting && room_code_public(s.code);
+    forget_list(s);
+    auto wire = open_wire({service(), build(), s.code, listed ? listed_name(player_name()) : ""}, why);
     s.request = PORT_COOP_NO_REQUEST;
     if (!wire) {
         close(s, why.c_str());
         return;
     }
     s.refused = 0;
-    s.room = std::make_unique<Room>(std::move(wire), player_name(), s.hosting);
+    s.room = std::make_unique<Room>(std::move(wire), Hello{player_name(), own_install()}, s.hosting);
+}
+
+void port_coop_cannot_open_yet(PortCoopWait why) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (s.request != PORT_COOP_OPEN_ROOM || s.wait == why)
+        return;
+    s.wait = why;
+    show_start(s);
 }
 
 void port_coop_close(const char *why) {
@@ -323,12 +553,17 @@ PortCoopStage port_coop_stage(void) {
 int port_coop_poll(int may_change_world) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
+    const std::uint32_t now = now_ms();
+    if (s.list && now - s.list_wanted_ms > kListKeptMs)
+        forget_list(s);
     if (!s.room)
         return 0;
-    const std::uint32_t now = now_ms();
+    s.room->set_rules(own_rules());
     s.room->poll(now, may_change_world != 0);
-    if (s.room->stage() != Stage::over)
+    if (s.room->stage() != Stage::over) {
+        show_start(s);
         note_players(s, s.room->players(now));
+    }
     if (s.room->refused() >= s.refused * 2 + 1) { // (at 1, 3, 7...: a peer that floods does not fill the log)
         s.refused = s.room->refused();
         port_event("co-op: %u messages refused so far", static_cast<unsigned>(s.refused));
@@ -351,7 +586,7 @@ void port_coop_share(const PortCoopRegion *regions, int count) {
     s.room->share(std::move(shared));
 }
 static_assert(static_cast<int>(RegionKind::state) == PORT_COOP_STATE && static_cast<int>(RegionKind::counts) == PORT_COOP_COUNTS &&
-              static_cast<int>(RegionKind::purse) == PORT_COOP_PURSE && static_cast<int>(RegionKind::dropped_items) == PORT_COOP_DROPPED_ITEMS &&
+              static_cast<int>(RegionKind::dropped_items) == PORT_COOP_DROPPED_ITEMS &&
               static_cast<int>(RegionKind::trigger_items) == PORT_COOP_TRIGGER_ITEMS);
 
 int port_coop_shared(void) {
@@ -403,6 +638,7 @@ void port_coop_tell_pose(const PortCoopPose *pose) {
     told.look = pose->look;
     told.hurt = pose->hurt != 0;
     told.health = pose->health;
+    told.fighting = pose->fighting != 0;
     told.worn = {pose->worn[0], pose->worn[1], pose->worn[2], pose->worn[3], pose->worn[4], pose->worn[5]};
     s.room->tell(told);
 }
@@ -430,6 +666,13 @@ void port_coop_tell_hit(uint8_t map, uint8_t spawn, uint8_t type, int damage) {
         s.room->tell(Hit{map, spawn, type, static_cast<std::uint16_t>(std::min(damage, 9999))});
 }
 
+void port_coop_tell_shot(const PortCoopShot *shot) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (s.room)
+        s.room->tell(Shot{shot->map, shot->spawn, shot->type, shot->magic, {shot->place[0], shot->place[1], shot->place[2]}, shot->heading, shot->pitch});
+}
+
 void port_coop_tell_world(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
@@ -442,6 +685,13 @@ void port_coop_ask_save(void) {
     const std::lock_guard lock(s.mutex);
     if (s.room)
         s.room->ask_save();
+}
+
+void port_coop_tell_saved(void) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (s.room)
+        s.room->tell_saved();
 }
 
 void port_coop_wipe(void) {
@@ -458,10 +708,30 @@ void port_coop_welcome_all(void) {
         s.room->welcome_all();
 }
 
+void port_coop_tell_view(const PortCoopView *view) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    s.view = s.room ? *view : PortCoopView{};
+}
+
+int port_coop_take_visit(uint64_t *peer) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    *peer = s.visit;
+    s.visit = 0;
+    return *peer != 0;
+}
+
 int port_coop_take_save(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
     return s.room && s.room->take_save();
+}
+
+int port_coop_take_saved(void) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    return s.room && s.room->take_saved();
 }
 
 int port_coop_take_wipe(void) {
@@ -483,6 +753,35 @@ int port_coop_next_hit(uint8_t *map, uint8_t *spawn, uint8_t *type, int *damage)
     return 1;
 }
 
+int port_coop_next_shot(PortCoopShot *shot) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    const auto next = s.room ? s.room->next_shot() : std::nullopt;
+    if (!next)
+        return 0;
+    *shot = {next->map, next->spawn, next->type, next->magic, {next->place[0], next->place[1], next->place[2]}, next->heading, next->pitch};
+    return 1;
+}
+
+void port_coop_tell_find(int item, int gold) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (s.room && item >= 0 && item < item_numbers && gold >= 0 && gold <= gold_most && (item == 0) != (gold == 0))
+        s.room->tell(Find{static_cast<std::uint16_t>(item), gold});
+}
+
+int port_coop_next_find(PortCoopFind *find) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    const auto next = s.room ? s.room->next_find() : std::nullopt;
+    if (!next)
+        return 0;
+    find->item = next->find.item;
+    find->gold = next->find.gold;
+    std::snprintf(find->name, sizeof(find->name), "%s", next->by.c_str());
+    return 1;
+}
+
 int port_coop_player_count(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
@@ -492,12 +791,15 @@ int port_coop_player_count(void) {
 int port_coop_player(int n, PortCoopPose *pose, uint64_t *peer) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    if (n < 0 || static_cast<std::size_t>(n) >= s.players.size() || !s.players[n].here)
+    *peer = 0;
+    if (n < 0 || static_cast<std::size_t>(n) >= s.players.size())
+        return 0;
+    *peer = s.players[n].peer;
+    if (!s.players[n].here)
         return 0;
     const Pose &from = s.players[n].pose;
-    *pose = {{from.map, {from.place[0], from.place[1], from.place[2]}, from.heading}, from.act, from.act_count, from.hurt, from.act_frame, from.look, from.health,
+    *pose = {{from.map, {from.place[0], from.place[1], from.place[2]}, from.heading}, from.act, from.act_count, from.hurt, from.act_frame, from.look, from.health, from.fighting,
              {from.worn.weapon, from.worn.shield, from.worn.head, from.worn.body, from.worn.arms, from.worn.legs}, from.told_ms};
-    *peer = s.players[n].peer;
     return 1;
 }
 
@@ -517,8 +819,8 @@ int port_coop_creature(uint8_t map, uint8_t spawn, uint16_t distance, PortCoopCr
     return 1;
 }
 
-int port_coop_character_read(uint32_t world, void *bytes, size_t size) {
-    std::FILE *file = std::fopen(character_path(world).string().c_str(), "rb");
+int port_coop_kept_read(PortCoopKept what, uint32_t world, void *bytes, size_t size) {
+    std::FILE *file = std::fopen(kept_path(what, world).string().c_str(), "rb");
     if (file == nullptr)
         return 0;
     const bool whole = std::fread(bytes, 1, size, file) == size && std::fgetc(file) == EOF;
@@ -527,10 +829,10 @@ int port_coop_character_read(uint32_t world, void *bytes, size_t size) {
 }
 
 // Whole or not at all: written beside it, then put in its place
-void port_coop_character_write(uint32_t world, const void *bytes, size_t size) {
+void port_coop_kept_write(PortCoopKept what, uint32_t world, const void *bytes, size_t size) {
     std::error_code error;
     std::filesystem::create_directories(folder(), error);
-    const std::string path = character_path(world).string(), made = path + ".tmp";
+    const std::string path = kept_path(what, world).string(), made = path + ".tmp";
     std::FILE *file = std::fopen(made.c_str(), "wb");
     bool ok = file != nullptr && std::fwrite(bytes, 1, size, file) == size;
     if (file != nullptr)
@@ -538,5 +840,5 @@ void port_coop_character_write(uint32_t world, const void *bytes, size_t size) {
     if (ok)
         ok = port_replace_file(made.c_str(), path.c_str()) != 0;
     if (!ok)
-        port_event("co-op: the character could not be kept in %s", path.c_str());
+        port_event("co-op: %s could not be written", path.c_str());
 }

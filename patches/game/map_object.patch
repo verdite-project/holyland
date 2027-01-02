@@ -1,5 +1,5 @@
 diff --git a/src/game/map_object/chest.c b/src/game/map_object/chest.c
-index 22c57f5f873812a6442640267f8592f88c9d1da3..2abd2ff5a45b1a599021b655fc66ce73e95bea78 100644
+index 22c57f5f873812a6442640267f8592f88c9d1da3..7abd44d81e4f8206ae0779a52fbb116e282d4e67 100644
 --- a/src/game/map_object/chest.c
 +++ b/src/game/map_object/chest.c
 @@ -3,22 +3,22 @@
@@ -39,6 +39,15 @@ index 22c57f5f873812a6442640267f8592f88c9d1da3..2abd2ff5a45b1a599021b655fc66ce73
                  MAP_OBJECT_BYTES(object)->map_slot & 1, object->source->kind_param_0, (void *)object->model->get_point(object->model, 0),
                  &object->model->rotation, &unk_value, object));
          } else if (work[0] <= 0) {
+@@ -79,7 +79,7 @@ void MapObject_SpawnHeldItem(MapObject *object) {
+ /* Start handler of a chest: closed (animation 4, step 1) or open (animation 5, step 3);
+    an open chest that isn't emptied yet drops its item (MapObjectUnk08.kind_param_0) through MapItem_PutOutForObject. */
+ void MapObject_StartChest(MapObject *object) {
+-    f32 drop_position[3];
++    f32 drop_position[4] = {0.0f, 0.0f, 0.0f, 1.0f}; /* PC: four, as Vector_Copy reads */
+     s64 drop_params[2];
+     ModelInstance *model;
+     MapObjectUnk08 *source;
 @@ -186,7 +186,7 @@ void MapObject_UpdateOpeningChest(MapObject *object) {
  void MapObject_UpdateOpenChest(MapObject *object) {
      s32 *work = object->work;
@@ -646,10 +655,19 @@ index a893434f21df17435f4f6a42f7dc3b527a373b4b..8e01b4f8a6de8e48b946716264d06058
  /* Step 0 of the things that are only examined (kind 0xB): takes the message (the definition's name when the
     source gives none) and, from the source, whether a sign picture goes with it; step 1. */
 diff --git a/src/game/map_object/socket.c b/src/game/map_object/socket.c
-index 332361ed7773a7f18078a870c81217554314c530..a617bafccf2aedd54857a1570ac1edfe53deab6c 100644
+index 332361ed7773a7f18078a870c81217554314c530..078292f5ac5e24702ea85aed676ab98c6befdd71 100644
 --- a/src/game/map_object/socket.c
 +++ b/src/game/map_object/socket.c
-@@ -15,7 +15,8 @@ void Vector_Scale(float *, float *, float);
+@@ -4,6 +4,8 @@
+ #include "ui/message.h"
+ #include "map/map.h"
+ 
++void Coop_Found(int item); /* PC: co-op (game/coop.h) */
++
+ void MapObject_RebuildMatrices(char *);
+ void Vector_ApplyMatrix(void *, void *, void *);
+ void Vector_Copy(void *, void *);
+@@ -15,7 +17,8 @@ void Vector_Scale(float *, float *, float);
  void Vector_Add(void *, void *, void *);
  void Player_AddItem(int);
  extern GameStatus game_status;
@@ -659,6 +677,14 @@ index 332361ed7773a7f18078a870c81217554314c530..a617bafccf2aedd54857a1570ac1edfe
  extern float player_state[];
  extern f32 identity_matrix[16];
  extern ItemCommonDef item_common_defs[];
+@@ -133,6 +136,7 @@ void MapObject_UpdateFilledPedestal(MapObject *object) {
+             MAP_OBJECT_BYTES(object)->step = 5;
+             object->state_flags &= ~MAP_OBJECT_ON;
+             Player_AddItem(source->kind_param_0);
++            Coop_Found(source->kind_param_0); /* PC: co-op: one for everyone (game/coop.h) */
+             game_status.update_hold_flags |= 1;
+         }
+     }
 diff --git a/src/game/map_object/switch.c b/src/game/map_object/switch.c
 index dc4d6c684d966eec0a56f5d8d022fac88f69b0b9..5e0ae4ca53903b13177300b22804741825576d14 100644
 --- a/src/game/map_object/switch.c

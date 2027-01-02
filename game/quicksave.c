@@ -533,6 +533,7 @@ static void quick_save(void) {
     PortQuickInfo info;
     u8 *kept = malloc(SAVE_IMAGE_SIZE);
     u32 size;
+    int written, to_slot = port_quick_to_slot();
     const char *why = Coop_WhyNot(0) != NULL ? Coop_WhyNot(0) : why_not_now();
 
     if (why != NULL || kept == NULL) {
@@ -547,9 +548,12 @@ static void quick_save(void) {
     fill_info(&info); /* the play time just read */
     size = *(u32 *)(save_image + 4);
     /* the blocks, then their byte sums (one per 128 bytes) */
-    port_quick_write(save_image, size + size / 128, &info);
+    written = port_quick_write(save_image, size + size / 128, &info);
     memcpy(save_image, kept, SAVE_IMAGE_SIZE);
     free(kept);
+    if (written && to_slot) {
+        Coop_GameSaved();
+    }
 }
 
 /* Puts a quick save's image where loading a save puts it: 1 when the game's check passes */
@@ -804,6 +808,9 @@ int Quick_PollTitle(void) {
     port_hands_title(); /* the hands mod: the same (game/hands.c) */
     port_mod_title(); /* the mods' plugins: HL_EVENT_TITLE (port/include/port/mod_api.h) */
     port_update_title(); /* a new release: the offer to update, once (port/overlay/update_badge.cpp) */
+    if (Coop_PollTitle()) { /* co-op (game/coop.c) */
+        return 1;
+    }
     if (wanted == PORT_QUICK_SAVE || wanted == PORT_QUICK_TELEPORT) {
         port_quick_refuse(OWN_WORD("no game is being played"));
     } else if (wanted == PORT_QUICK_LOAD) {

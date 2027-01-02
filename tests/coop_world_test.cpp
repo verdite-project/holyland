@@ -21,13 +21,12 @@ struct Game {
     std::array<std::uint8_t, 380> pack{};
     std::array<std::uint8_t, 0x14 * 16> dropped{};
     std::array<std::uint8_t, 20> triggers{};
-    std::array<std::uint8_t, 4> purse{};
-    SharedWorld world{{{flags, RegionKind::state}, {pack, RegionKind::counts}, {dropped, RegionKind::dropped_items}, {triggers, RegionKind::trigger_items}, {purse, RegionKind::purse}}};
+    SharedWorld world{{{flags, RegionKind::state}, {pack, RegionKind::counts}, {dropped, RegionKind::dropped_items}, {triggers, RegionKind::trigger_items}}};
     bool same(const Game &other) const {
-        return flags == other.flags && pack == other.pack && dropped == other.dropped && triggers == other.triggers && purse == other.purse;
+        return flags == other.flags && pack == other.pack && dropped == other.dropped && triggers == other.triggers;
     }
     bool valid() const {
-        return region_valid(RegionKind::counts, pack) && region_valid(RegionKind::dropped_items, dropped) && region_valid(RegionKind::trigger_items, triggers) && region_valid(RegionKind::purse, purse);
+        return region_valid(RegionKind::counts, pack) && region_valid(RegionKind::dropped_items, dropped) && region_valid(RegionKind::trigger_items, triggers);
     }
 };
 
@@ -73,28 +72,10 @@ void counts_add_up() {
 }
 
 // 1000 of gold; one spends 300 as the other finds 70
-void purse_adds_up() {
-    Game a, b;
-    const auto put = [](Game &game, int gold) {
-        for (int i = 0; i < 4; ++i)
-            game.purse[i] = static_cast<std::uint8_t>(gold >> (8 * i));
-    };
-    const auto gold = [](const Game &game) { return game.purse[0] | game.purse[1] << 8 | game.purse[2] << 16 | game.purse[3] << 24; };
-    put(a, 1000);
-    CHECK(b.world.accept(a.world.changes(100)) && gold(b) == 1000);
-    put(a, 700);
-    put(b, 1070);
-    const auto from_a = a.world.changes(100), from_b = b.world.changes(100);
-    CHECK(a.world.accept(from_b) && b.world.accept(from_a) && gold(a) == 770 && gold(b) == 770);
-    CHECK(a.world.accept(std::vector<std::uint8_t>{0x84, 0, 0, 4, 0, 0xFF, 0xFF, 0xFF, 0x7F}) && gold(a) == purse_most);
-    CHECK(a.world.accept(std::vector<std::uint8_t>{0x84, 0, 0, 4, 0, 0, 0, 0, 0x80}) && gold(a) == 0);
-    CHECK(!a.world.accept(std::vector<std::uint8_t>{4, 0, 0, 4, 0, 0, 0, 0, 0x80}) && !a.world.accept(std::vector<std::uint8_t>{4, 0, 0, 1, 0, 5}));
-}
-
 void refused() {
     Game a;
     const auto stays = [&](std::vector<std::uint8_t> runs) {
-        const Game before{a.flags, a.pack, a.dropped, a.triggers, a.purse};
+        const Game before{a.flags, a.pack, a.dropped, a.triggers};
         return !a.world.accept(runs) && a.same(before);
     };
     CHECK(stays({}) && stays({0}) && stays({0, 0, 0, 0, 0}));              // nothing, cut short, an empty run
@@ -167,7 +148,6 @@ void creatures_have_one_machine() {
 int main() {
     kept_the_same();
     counts_add_up();
-    purse_adds_up();
     refused();
     random_bytes();
     creatures_have_one_machine();

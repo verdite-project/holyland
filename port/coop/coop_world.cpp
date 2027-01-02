@@ -1,4 +1,4 @@
-// (coop_world.hpp) A run: the region (its top bit: to add, for counts and the purse, which goes whole), the offset and length (16 bits each), the bytes.
+// (coop_world.hpp) A run: the region (its top bit: to add, for counts), the offset and length (16 bits each), the bytes.
 #include "coop_world.hpp"
 
 #include "coop_bytes.hpp"
@@ -14,28 +14,12 @@ constexpr std::size_t run_head = 5;
 constexpr std::size_t same_bytes_joined = 4; // a gap this short costs less inside a run than a new run's head
 constexpr std::size_t dropped_bytes = 0x14, trigger_bytes = 4;
 
-std::int32_t word(std::span<const std::uint8_t> bytes) {
-    std::uint32_t value = 0;
-    for (std::size_t i = 0; i < 4; ++i)
-        value |= static_cast<std::uint32_t>(bytes[i]) << (8 * i);
-    return static_cast<std::int32_t>(value);
-}
-
-void put_word(std::span<std::uint8_t> bytes, std::int64_t value) {
-    for (std::size_t i = 0; i < 4; ++i)
-        bytes[i] = static_cast<std::uint8_t>(value >> (8 * i));
-}
-
 bool adds_up(RegionKind kind) {
-    return kind == RegionKind::counts || kind == RegionKind::purse;
+    return kind == RegionKind::counts;
 }
 
-// `change` added to what is there, within the kind's bounds; both of the run's length
-void add(RegionKind kind, std::span<std::uint8_t> to, std::span<const std::uint8_t> change) {
-    if (kind == RegionKind::purse) {
-        put_word(to, std::clamp<std::int64_t>(std::int64_t{word(to)} + word(change), 0, purse_most));
-        return;
-    }
+// `change` added to what is there, 0 to count_most; both of the run's length
+void add(std::span<std::uint8_t> to, std::span<const std::uint8_t> change) {
     for (std::size_t i = 0; i < to.size(); ++i)
         to[i] = static_cast<std::uint8_t>(std::clamp(to[i] + static_cast<std::int8_t>(change[i]), 0, count_most));
 }
@@ -91,7 +75,6 @@ bool region_valid(RegionKind kind, std::span<const std::uint8_t> bytes) {
     switch (kind) {
     case RegionKind::state: return true;
     case RegionKind::counts: return std::ranges::all_of(bytes, [](std::uint8_t count) { return count <= count_most; });
-    case RegionKind::purse: return bytes.size() == 4 && word(bytes) >= 0 && word(bytes) <= purse_most;
     case RegionKind::dropped_items: return each_valid(bytes, dropped_bytes, dropped_valid);
     case RegionKind::trigger_items: return each_valid(bytes, trigger_bytes, trigger_valid);
     }
@@ -104,8 +87,6 @@ SharedWorld::SharedWorld(std::vector<Region> regions) : regions_(std::move(regio
     for (const Region &region : regions_) {
         if (region.bytes.size() > region_bytes_most)
             throw std::invalid_argument("a region too large");
-        if (region.kind == RegionKind::purse && region.bytes.size() != 4)
-            throw std::invalid_argument("a purse is four bytes");
         told_.emplace_back(region.bytes.begin(), region.bytes.end());
     }
 }
@@ -122,16 +103,6 @@ std::vector<std::uint8_t> SharedWorld::changes(std::size_t most) {
         const auto now = regions_[region].bytes;
         auto &told = told_[region];
         const bool adds = adds_up(regions_[region].kind);
-        if (regions_[region].kind == RegionKind::purse) {
-            if (written + run_head + 4 <= most && word(now) != word(told)) {
-                std::vector<std::uint8_t> change(4);
-                put_word(change, std::int64_t{word(now)} - word(told));
-                put_run(out, region, true, 0, change);
-                std::ranges::copy(now, told.begin());
-                written += run_head + 4;
-            }
-            continue;
-        }
         for (std::size_t from = 0; written + run_head < most;) {
             const Stretch change = next_change(now, told, from);
             if (change.end == from)
@@ -176,7 +147,6 @@ std::optional<std::vector<SharedWorld::Run>> SharedWorld::read_runs(std::span<co
         run.bytes = in.raw(in.u16());
         if (!in.ok() || run.bytes.empty() || run.region >= regions_.size() ||
             (run.added && !adds_up(regions_[run.region].kind)) ||
-            (regions_[run.region].kind == RegionKind::purse && run.bytes.size() != 4) ||
             run.offset + run.bytes.size() > regions_[run.region].bytes.size())
             return std::nullopt;
         runs.push_back(run);
@@ -212,7 +182,7 @@ bool SharedWorld::accept(std::span<const std::uint8_t> bytes, const std::deque<s
         for (auto *copy : {&now[run.region], &told[run.region]}) {
             const auto there = std::span(*copy).subspan(run.offset, run.bytes.size());
             if (run.added)
-                add(regions_[run.region].kind, there, run.bytes);
+                add(there, run.bytes);
             else
                 for (std::size_t i = 0; i < run.bytes.size(); ++i)
                     if (!told_since(own, run, run.offset + i))
