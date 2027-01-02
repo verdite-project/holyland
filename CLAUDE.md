@@ -127,6 +127,10 @@ Test scripts in `tools/` (see `tools/README.md`): `boot_test.py`, `frame_test.py
 - Mods (`port/platform/mods.c`, `docs/port/MODS.md`): `<data folder>/mods/<mod>/files/` (whole KF4.DAT members) and
   `text.json` (messages, item and spell names), read after the disc opens. `port_disc_replace_member` serves the new
   contents from memory past the disc's end and changes KF4.DAT's table as it is read; the game code is unchanged.
+- Randomizer (`port/randomizer/`, `game/randomizer.c`, `port/include/port/randomizer.h`): a save created in F1's
+  Randomizer page keeps the list of its changed items at the save image's end, and they are written into each map's file as it loads.
+  `world_data.inc` (which finds need what) is written by `tools/randomizer/make_world_data.py` from the disc and
+  `world_rules.py`; `KF4_RANDOMIZE=SEED` randomizes every new game.
 - No memory card: the save points' three saves are files (`<data folder>/saves/saveN.kf4save`, `--saves DIR|none`).
   `game/saves.c` stands in for the game's card layer (`save/save_card.c` and `save/mc.c` are left out of the
   build) and `port/platform/save_files.c` writes the files; the save and load screens skip choosing a card.

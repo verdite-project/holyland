@@ -1252,10 +1252,15 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
              Vector_Copy(&player_state, old_position);
          }
 diff --git a/src/game/player/player_items.c b/src/game/player/player_items.c
-index de8c2b9e63010c554f3b2b4087ebff2d25334ada..d9052c79fb84460e11216f84c392358fce8025b1 100644
+index de8c2b9e63010c554f3b2b4087ebff2d25334ada..5e54fb13d828a0a1c24f684839ebc5c1ab22520d 100644
 --- a/src/game/player/player_items.c
 +++ b/src/game/player/player_items.c
-@@ -16,13 +16,13 @@ void MapViewer_OpenForItem(int);
+@@ -12,17 +12,18 @@ int Script_Start(int, int);
+ void Player_ApplyItem(int);
+ void Player_ApplyPoisonWater(int);
+ int MapChange_StartPassage(int);
++int Randomizer_WandsAnywhere(void); /* PC: game/randomizer.h */
+ void MapViewer_OpenForItem(int);
  void Player_RecomputeStats(void);
  void Player_PickChargingMagic(void);
  int Player_LearnSpellInRow(int);
@@ -1270,7 +1275,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..d9052c79fb84460e11216f84c392358f
  extern int current_map_slot;
  extern u32 frame_counter;
  extern u8 spell_levels[6][5];
-@@ -77,7 +77,11 @@ void Player_AddItem(int index) {
+@@ -77,7 +78,11 @@ void Player_AddItem(int index) {
                  Menu_AddKeyItem(index);
              }
          } else {
@@ -1283,7 +1288,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..d9052c79fb84460e11216f84c392358f
          }
      }
  }
-@@ -106,6 +110,7 @@ void Player_UseItem(void) {
+@@ -106,6 +111,7 @@ void Player_UseItem(void) {
          game_status.bit6 = FALSE;
          game_status.item_use_cooldown = 1;
          if (item_counts[item] != 0) {
@@ -1291,16 +1296,20 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..d9052c79fb84460e11216f84c392358f
              entity = view_ray_status.facing_entity;
              if (entity != NULL && entity->spawn_info->item_script_id != 0 && entity->group_id == current_map_slot) {
                  if (entity->spawn_info->talk_script_id != 0 && Script_IsRunning(entity->spawn_info->talk_script_id) != 0) {
-@@ -168,7 +173,7 @@ void Player_UseItem(void) {
+@@ -168,8 +174,10 @@ void Player_UseItem(void) {
                  }
                  break;
              case 2:
 -                stood_on = object_under_player[0];
+-                if (stood_on == NULL || stood_on->definition->kind != MAP_OBJECT_KIND_SYMBOL_OF_PASSAGE || !MapChange_StartPassage(item)) {
 +                stood_on = player_state.floor_map_object;
-                 if (stood_on == NULL || stood_on->definition->kind != MAP_OBJECT_KIND_SYMBOL_OF_PASSAGE || !MapChange_StartPassage(item)) {
++                /* PC: a randomized save may let the wands work anywhere (game/randomizer.h) */
++                if ((!Randomizer_WandsAnywhere() && (stood_on == NULL || stood_on->definition->kind != MAP_OBJECT_KIND_SYMBOL_OF_PASSAGE)) ||
++                    !MapChange_StartPassage(item)) {
                      Message_ShowNotice(0, 0, 0, 1, 0x2D, MSG_NOTHING_HAPPENED);
                      return;
-@@ -217,7 +222,11 @@ void Player_ApplyItem(int kind) {
+                 }
+@@ -217,7 +225,11 @@ void Player_ApplyItem(int kind) {
          break;
      case ITEM_WISE_MANS_FRUIT:
          if (player_state.magic_base < 999) {
@@ -1313,7 +1322,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..d9052c79fb84460e11216f84c392358f
              player_state.magic_base++;
          } else {
              Message_ShowNotice(0, 0, 0, 1, 0x2D, MSG_NOTHING_HAPPENED);
-@@ -225,8 +234,12 @@ void Player_ApplyItem(int kind) {
+@@ -225,8 +237,12 @@ void Player_ApplyItem(int kind) {
          break;
      case ITEM_FOOLS_FRUIT:
          if (player_state.power_base < 999) {
@@ -1327,7 +1336,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..d9052c79fb84460e11216f84c392358f
          } else {
              Message_ShowNotice(0, 0, 0, 1, 0x2D, MSG_NOTHING_HAPPENED);
          }
-@@ -284,6 +297,9 @@ void Player_ApplyPoisonWater(int kind) {
+@@ -284,6 +300,9 @@ void Player_ApplyPoisonWater(int kind) {
      }
  }
  
@@ -1337,7 +1346,7 @@ index de8c2b9e63010c554f3b2b4087ebff2d25334ada..d9052c79fb84460e11216f84c392358f
  /* Learns the next magic of a spell row: the first of its five slots at level 0 goes to 1. FALSE if all are learned. */
  int Player_LearnSpellInRow(int row) {
      int i;
-@@ -291,6 +307,7 @@ int Player_LearnSpellInRow(int row) {
+@@ -291,6 +310,7 @@ int Player_LearnSpellInRow(int row) {
      for (i = 0; i < 5; i++) {
          if (spell_levels[row][i] == 0) {
              spell_levels[row][i] = 1;

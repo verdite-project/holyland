@@ -19,6 +19,8 @@
 extern "C" {
 #include "port/achievements.h"
 #include "port/antialias.h"
+#include "port/randomizer.h"
+#include "port/save_files.h"
 #include "port/fog.h"
 #include "port/hdr.h"
 #include "port/automap.h"
@@ -2487,11 +2489,129 @@ bool cheats_shown() {
     return port_settings.cheats_shown != 0; // (the logo's five clicks: port/ui/player_ui.cpp)
 }
 
+// ---- The randomizer (port/include/port/randomizer.h) --------------------------------------------------------------------
+constexpr const char *kRandomizerSeed = "randomizer_seed";
+struct RandomizerChoice {
+    PortRandomizerOptions options{1, 1, 1, 1, 0, 0, 10, ""};
+    int save = 0;
+    bool asked_to_replace = false; // Create was chosen once for a save that is not empty
+};
+RandomizerChoice &randomizer_choice() {
+    static RandomizerChoice choice;
+    return choice;
+}
+
+bool randomizer_in_play() { return port_randomizer_current() != nullptr && !port_randomizer_can_create(); } // (on the title screen the last one played is still there)
+bool randomizer_not_in_play() { return !randomizer_in_play(); }
+
+template <uint8_t PortRandomizerOptions::*field> int get_randomizer() {
+    return randomizer_in_play() ? port_randomizer_current()->*field : randomizer_choice().options.*field;
+}
+template <uint8_t PortRandomizerOptions::*field> void set_randomizer(int value) {
+    randomizer_choice().options.*field = uint8_t(value);
+}
+template <uint8_t PortRandomizerOptions::*field>
+constexpr SettingRow randomizer_toggle(const char *label, const char *help) {
+    return {.label = label, .help = help, .kind = RowKind::toggle, .choices = on_off, .get = get_randomizer<field>, .set = set_randomizer<field>,
+            .enabled = randomizer_not_in_play};
+}
+void describe_randomizer_reward(int tenths, char *out, size_t size) {
+    std::snprintf(out, size, "%d.%dx", tenths / 10, tenths % 10);
+}
+
+int get_randomizer_save() { return randomizer_choice().save; }
+void set_randomizer_save(int save) {
+    randomizer_choice().save = save;
+    randomizer_choice().asked_to_replace = false;
+}
+PortSaveState randomizer_save_state() { return port_save_record(randomizer_choice().save, nullptr); }
+const Choice randomizer_saves[] = {{"Save 1", 0}, {"Save 2", 1}, {"Save 3", 2}};
+static_assert(std::size(randomizer_saves) == PORT_SAVE_COUNT);
+
+void type_randomizer_seed() {
+    text_entry().begin(kRandomizerSeed, randomizer_choice().options.seed, TextEntry::Look::plain, PORT_RANDOMIZER_SEED_SIZE - 1,
+                       [](const std::string &typed) {
+        std::string seed;
+        std::copy_if(typed.begin(), typed.end(), std::back_inserter(seed), [](char c) { return c >= ' ' && c <= '~'; });
+        std::snprintf(randomizer_choice().options.seed, PORT_RANDOMIZER_SEED_SIZE, "%s", seed.c_str());
+    });
+}
+void describe_randomizer_seed(int, char *out, size_t size) {
+    const char *seed = randomizer_choice().options.seed;
+    std::snprintf(out, size, "%s", text_entry().typing(kRandomizerSeed) ? text_entry().shown().c_str()
+                                   : seed[0] != 0 ? seed : port_own_text(OWN_WORD("Random")));
+}
+void copy_randomizer_seed() {
+    if (SDL_SetClipboardText(port_randomizer_current()->seed)) {
+        port_player_ui_notice(port_own_text(OWN_WORD("Seed copied.")), 3000);
+    }
+}
+void describe_current_seed(int, char *out, size_t size) {
+    std::snprintf(out, size, "%s", randomizer_in_play() ? port_randomizer_current()->seed : "");
+}
+
+bool randomizer_can_create() {
+    const PortRandomizerOptions &o = randomizer_choice().options;
+    return port_randomizer_can_create() && port_saves_available() && (o.ground || o.containers || o.creatures || o.shops);
+}
+const char *randomizer_note() {
+    if (!port_randomizer_can_create())
+        return port_own_text(OWN_WORD("Only available on the title screen."));
+    if (!port_saves_available())
+        return port_own_text(OWN_WORD("Saving is off."));
+    if (!randomizer_can_create())
+        return port_own_text(OWN_WORD("Turn on something to shuffle."));
+    return randomizer_choice().asked_to_replace ? port_own_text(OWN_WORD("This replaces the save. Choose Create again to confirm.")) : "";
+}
+void create_randomized_game() {
+    RandomizerChoice &choice = randomizer_choice();
+    if (!choice.asked_to_replace && randomizer_save_state() != PORT_SAVE_EMPTY) {
+        choice.asked_to_replace = true;
+        return;
+    }
+    choice.asked_to_replace = false;
+    if (port_randomizer_create(&choice.options, choice.save)) {
+        port_player_ui_close();
+    } else {
+        port_player_ui_notice(port_own_text(OWN_WORD("This seed doesn't work with these options. Try another.")), 5000);
+    }
+}
+void describe_randomizer_create(int, char *out, size_t size) {
+    std::snprintf(out, size, "%s", randomizer_choice().asked_to_replace ? port_own_text(OWN_WORD("Replace?")) : "");
+}
+const char *randomizer_save_note() {
+    return randomizer_save_state() == PORT_SAVE_EMPTY ? port_own_text(OWN_WORD("Empty")) : port_own_text(OWN_WORD("In use"));
+}
+
+const SettingRow randomizer_rows[] = {
+    {.label = "Seed", .help = "The same seed and options always give the same game.", .kind = RowKind::action, .act = type_randomizer_seed,
+     .describe = describe_randomizer_seed, .shown = randomizer_not_in_play},
+    {.label = "Seed", .help = "Copies the seed of the current game.", .kind = RowKind::action, .act = copy_randomizer_seed,
+     .describe = describe_current_seed, .shown = randomizer_in_play},
+    {"Shuffle", "", RowKind::heading},
+    randomizer_toggle<&PortRandomizerOptions::ground>("Ground Items", "Items found lying in the world."),
+    randomizer_toggle<&PortRandomizerOptions::containers>("Containers", "Items in chests, barrels and pots."),
+    randomizer_toggle<&PortRandomizerOptions::creatures>("Enemy Drops", "Items dropped by enemies."),
+    randomizer_toggle<&PortRandomizerOptions::shops>("Shops", "Equipment sold by merchants."),
+    randomizer_toggle<&PortRandomizerOptions::idol>("Idol of Sorrow", "Start without the Idol of Sorrow and find it in the world."),
+    {"Rules", "", RowKind::heading},
+    {.label = "Experience and Gold", .help = "How much enemies give.", .kind = RowKind::number, .range = {10, 30, 5},
+     .get = get_randomizer<&PortRandomizerOptions::reward_tenths>, .set = set_randomizer<&PortRandomizerOptions::reward_tenths>,
+     .describe = describe_randomizer_reward, .enabled = randomizer_not_in_play},
+    randomizer_toggle<&PortRandomizerOptions::wands_anywhere>("Use Wands Anywhere", "Teleport wands work without standing on a Symbol of Passage."),
+    {.label = "New Game", .help = "", .kind = RowKind::heading, .shown = randomizer_not_in_play},
+    {.label = "Save", .help = "Where the new game is saved.", .kind = RowKind::choice, .choices = randomizer_saves, .get = get_randomizer_save,
+     .set = set_randomizer_save, .shown = randomizer_not_in_play, .note = randomizer_save_note},
+    {.label = "Create", .help = "Starts a new game.", .kind = RowKind::action, .act = create_randomized_game,
+     .describe = describe_randomizer_create, .shown = randomizer_not_in_play, .enabled = randomizer_can_create, .note = randomizer_note},
+};
+
 const SettingTab tabs[] = {
     {"display", "Display", display_rows},       {"graphics", "Graphics", graphics_rows},
     {"controls", "Controls", controls_rows},    {"keys", "Key Bindings", binding_rows, nullptr, nullptr, binding_help},
     {"gameplay", "Gameplay", gameplay_rows},    {"interface", "Interface", interface_rows},
     {"general", "General", general_rows},       {"mods", "Mods", mod_rows_table, nullptr, mods_tab_title},
+    {"randomizer", "Randomizer", randomizer_rows},
     {"cheats", "Cheats", cheats_rows, cheats_shown},
     {"report", "Report an Issue", report_rows},
     {"quit", "Quit", quit_rows},

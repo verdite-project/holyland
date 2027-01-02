@@ -45,8 +45,12 @@
 #include "port/quicksave.h"
 #include "port/teleport.h"
 #include "port/update_offer.h"
+#include "randomizer.h"
+#include "item_check.h"
+#include "world_survey.h"
+#include "quicksave.h"
 
-#define SAVE_IMAGE_SIZE 0x20000
+#define SAVE_IMAGE_SIZE QUICK_IMAGE_SIZE
 #define SAVE_IMAGE_MAGIC 0x15400
 #define MAP_ORIGIN_COUNT 32 /* MapSlot.origins: 0x200 bytes of the map file (Map_ParseFile) */
 
@@ -506,7 +510,7 @@ const char *Quick_WhyNotInPlay(void) {
    done so far but not the script, so it would load with the rest of it never done: a door it opened that it was
    to close (the Dark Knight's on map 036, which then never shows his text nor sets him on), a lever half thrown.
    A save point's save is taken there, where no such script runs. */
-static const char *why_not_now(void) {
+const char *Quick_WhyNotNow(void) {
     static char text[256];
     const char *why = Quick_WhyNotInPlay();
     int script;
@@ -527,7 +531,7 @@ static void quick_save(void) {
     PortQuickInfo info;
     u8 *kept = malloc(SAVE_IMAGE_SIZE);
     u32 size;
-    const char *why = why_not_now();
+    const char *why = Quick_WhyNotNow();
 
     if (why != NULL || kept == NULL) {
         free(kept);
@@ -541,7 +545,7 @@ static void quick_save(void) {
     fill_info(&info); /* the play time just read */
     size = *(u32 *)(save_image + 4);
     /* the blocks, then their byte sums (one per 128 bytes) */
-    port_quick_write(save_image, size + size / 128, &info);
+    port_quick_write(save_image, Randomizer_ImageSize(save_image, size + size / 128), &info);
     memcpy(save_image, kept, SAVE_IMAGE_SIZE);
     free(kept);
 }
@@ -586,6 +590,10 @@ static int quick_load_image(void) {
    and the first vblank after is the top of the main loop's first frame: the player stands where the
    game put him, before the frame moves him */
 void kf4_quick_vblank(void) {
+#ifndef KF4_PLAYER_BUILD
+    WorldSurvey_Vblank();
+    ItemCheck_Vblank();
+#endif
     if (placed_check && !save_loaded) {
         PortQuickInfo now;
 
@@ -682,6 +690,7 @@ void Quick_PollGame(void) {
     Cheat_Poll(); /* the debug cheats (game/cheats.c) */
     Automap_Poll(); /* the automap mod (game/automap.c) */
     Hands_Poll(); /* the hands mod (game/hands.c) */
+    Randomizer_PollGame(); /* a randomized game just created (game/randomizer.c) */
 
     if (wanted == PORT_QUICK_SAVE) {
         quick_save();
