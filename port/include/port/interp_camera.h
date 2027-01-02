@@ -36,6 +36,14 @@ int interp_cameras_cut(const InterpCamera *a, MouseTurn mouse_a, const InterpCam
    eye along the line */
 InterpCamera interp_camera_between(const InterpCamera *a, const InterpCamera *b, double f);
 
+/* A place in the world as the camera sees it: x and y across and down, z the depth */
+void interp_place_in_view(const InterpCamera *camera, const double place[3], double view[3]);
+
+/* How far a place moves on the screen, in GS pixels, from `frame`'s camera, where it is at `now`, to `between`'s, t of
+   the way from `was` to `now`; sx and sy the projection's scales (X = sx x / z + cx). 0: behind either camera. */
+int interp_place_shift(const InterpCamera *frame, const InterpCamera *between, double sx, double sy, const double was[3],
+                       const double now[3], double t, double shift[2]);
+
 /* How far rotation b is turned from rotation a, in radians (0 to pi) */
 double interp_turn_between(const double a[3][3], const double b[3][3]);
 

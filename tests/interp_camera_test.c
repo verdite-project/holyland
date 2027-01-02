@@ -103,6 +103,36 @@ int main(void) {
         check("half way: the eye half way", fabs(h.eye[0] - 20) < 1e-9 && fabs(h.eye[2] - 20) < 1e-9);
     }
 
+    /* a place in the world on the screen: how far it moves between two cameras (a name over a head) */
+    {
+        InterpCamera b = camera(0.3 + 0.2, 0.1 + 0.05, 30, 20, 10);
+        InterpCamera h = interp_camera_between(&a, &b, 0.25);
+        double was[3], now[3], between[3], va[3] = {0}, vb[3], vh[3], shift[2];
+        const double sx = 500, sy = 230;
+        int i;
+
+        /* places before the cameras: 300 along the first's view, then 40 to the side */
+        for (i = 0; i < 3; i++) {
+            was[i] = a.eye[i] + 300 * a.r[2][i];
+            now[i] = was[i] + 40 * a.r[0][i];
+            between[i] = was[i] + 0.25 * (now[i] - was[i]);
+        }
+        interp_place_in_view(&a, was, va);
+        check("a place 300 before the eye is at 0, 0, 300", fabs(va[0]) < 1e-9 && fabs(va[1]) < 1e-9 && fabs(va[2] - 300) < 1e-9);
+        check("no move of camera or place: no shift",
+              interp_place_shift(&b, &b, sx, sy, now, now, 0.25, shift) && fabs(shift[0]) < 1e-9 && fabs(shift[1]) < 1e-9);
+        interp_place_in_view(&b, now, vb);
+        interp_place_in_view(&h, between, vh);
+        check("the shift lands on the place between, seen by the camera between",
+              interp_place_shift(&b, &h, sx, sy, was, now, 0.25, shift) &&
+                  fabs(sx * vb[0] / vb[2] + shift[0] - sx * vh[0] / vh[2]) < 1e-9 &&
+                  fabs(sy * vb[1] / vb[2] + shift[1] - sy * vh[1] / vh[2]) < 1e-9);
+        for (i = 0; i < 3; i++) {
+            now[i] = b.eye[i] - 300 * b.r[2][i];
+        }
+        check("a place behind the camera has no shift", !interp_place_shift(&b, &h, sx, sy, now, now, 0.25, shift));
+    }
+
     printf("%d of %d checks passed\n", checked - failed, checked);
     return failed != 0;
 }

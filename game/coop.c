@@ -26,6 +26,7 @@
 #include "entity/entity_ai_handlers.h"
 #include "entity/entity_events.h"
 #include "gfx/screen.h"
+#include "frame_interp.h"
 #include "hud_packet.h"
 #include "item/gold.h"
 #include "item/item.h"
@@ -36,6 +37,7 @@
 #include "player/player.h"
 #include "port/automap.h"
 #include "port/coop.h"
+#include "port/interp_camera.h"
 #include "port/own_text.h"
 #include "port/platform.h"
 #include "port/player_ui.h"
@@ -1759,6 +1761,16 @@ void Coop_AfterCreatures(void) {
 #define NAME_SIZE 0.8f
 #define NAME_CHARS 16
 #define NAME_FAR 6000.0f
+/* A name this far off the screen is still sent (the GS cuts it off at the edge): the pictures between turn on from the
+   game's frame, and may have it on the screen */
+#define NAME_PAST_EDGE 320.0f
+
+/* Where each player's name was drawn over in the last frame (`drawn` 0: it was not) */
+typedef struct {
+    f32 point[4];
+    int drawn;
+} NameSpot;
+static NameSpot name_spots[COOP_BODIES];
 
 /* The game's half-width glyphs are ASCII's: any other letter shows as a question mark here, and as it is in the menu */
 static void ascii_name(const char *name, char *out) {
@@ -1772,43 +1784,54 @@ static void ascii_name(const char *name, char *out) {
     out[length] = 0;
 }
 
-static void draw_name(int n) {
+/* 1: the name is drawn over `point` */
+static int draw_name(int n, const NameSpot *before, f32 point[4]) {
     char full[64], name[NAME_CHARS + 1];
-    f32 point[4], x, y;
+    f32 x, y;
     PortCoopColour colour;
     HudPacket p;
-    int quadwords;
+    int quadwords, still_there;
 
     if (!CoopBody_NamePoint(n, point) || CoopPlace_Distance(point, (const f32 *)&player_state.position) > NAME_FAR ||
         !port_coop_player_name(n, full, sizeof(full))) {
-        return;
+        return 0;
     }
     if (!arrow_path_on_screen(world_screen_matrix, point, &x, &y)) {
-        return;
+        return 0;
     }
     ascii_name(full, name);
     x -= HUD_SCREEN_X;
     y -= HUD_SCREEN_Y;
     colour = port_coop_player_colour(n);
     quadwords = HUD_QUADWORDS_USE + HUD_QUADWORDS_TEXT((int)strlen(name)) + HUD_QUADWORDS_FIXED;
-    if (x < 0 || x > HUD_WIDTH || y < 0 || y > HUD_HEIGHT || !HudPacket_Fits(quadwords)) {
-        return;
+    if (x < -NAME_PAST_EDGE || x > HUD_WIDTH + NAME_PAST_EDGE || y < -NAME_PAST_EDGE || y > HUD_HEIGHT + NAME_PAST_EDGE ||
+        !HudPacket_Fits(quadwords)) {
+        return 0;
     }
+    /* (one who jumped there, by Go to Friend or a door, did not walk the way between) */
+    still_there = before->drawn && CoopPlace_Distance(point, before->point) <= (f32)INTERP_MAX_MOVE;
     HudPacket_QueueFont();
+    FrameInterp_BeginPin(point, still_there ? before->point : point);
     HudPacket_Begin(&p, quadwords, (HudPlace){x, y, 1.0f});
     HudPacket_UseFont(&p);
     /* (half way to white, to be read against dark rock; 0x80 is full) */
     HudPacket_Text(&p, name, -hud_text_width(name, NAME_SIZE) / 2.0f, -20.0f, NAME_SIZE, hud_rgba((colour.red + 255) / 4, (colour.green + 255) / 4, (colour.blue + 255) / 4, 0x70));
     HudPacket_End(&p);
+    FrameInterp_EndPin();
+    return 1;
 }
 
 void Coop_DrawNames(void) {
     int n;
 
     if (!in_room() || map_draw_state.hud_shown == 0 || game_status.camera_mode != 0) {
+        memset(name_spots, 0, sizeof(name_spots));
         return;
     }
     for (n = 0; n < COOP_BODIES; n++) {
-        draw_name(n);
+        NameSpot now = {.drawn = 0};
+
+        now.drawn = draw_name(n, &name_spots[n], now.point);
+        name_spots[n] = now;
     }
 }

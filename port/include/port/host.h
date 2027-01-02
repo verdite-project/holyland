@@ -263,6 +263,10 @@ int port_frame_interp(void);
 #define PORT_FRAME_INTERP_FOG_NEAR 23 /* 23-25, with the world's camera (mode 0), before its header: the map's fog now */
 #define PORT_FRAME_INTERP_FOG_FAR 24  /* (map_draw_state.current_fog_block): its near and far terms (floats: F = near + */
 #define PORT_FRAME_INTERP_FOG 25      /* far / w, port/fog.h), its colour (bits 0-23, FOGCOL's) | PORT_FOG_* << 24 */
+#define PORT_FRAME_INTERP_PIN_NOW 26  /* 26-28: the place in the world (floats) that the 2D after PIN 1 is drawn over, */
+#define PORT_FRAME_INTERP_PIN_WAS 29  /* 29-31: and where that place was in the frame before */
+#define PORT_FRAME_INTERP_PIN 32      /* 1: the 2D from here (A+D vertices: game/hud_packet.h's) moves on the screen as that
+                                         place does in the pictures between; 0: no longer */
 
 /* port_fog(): how the 3D world is fogged, PORT_FOG_* (port/fog.h): --fog, or the player menu's Fog. With
    PORT_FOG_VOLUMETRIC the world is marked (as for the pictures between, above) whatever the frame rate, so that the

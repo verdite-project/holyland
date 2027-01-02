@@ -17,6 +17,8 @@
    renderer draws its fog where the world ends (the first FrameInterp_EndWorld, before the screen passes and the depth's
    clear for the arm), from the world's depth, by its camera, with the map's fog as it is now, which the world's camera
    mark carries (PORT_FRAME_INTERP_FOG). */
+#include "frame_interp.h"
+
 #include "common.h"
 #include "map/map.h"
 
@@ -154,6 +156,30 @@ void FrameInterp_EndWorld(void) {
     }
     Packet_BeginGsRegisters();
     add_field(PORT_FRAME_INTERP_HEADER, PORT_FRAME_INTERP_END);
+    Packet_EndGsRegisters();
+}
+
+void FrameInterp_BeginPin(const f32 now[3], const f32 was[3]) {
+    int i;
+
+    if (!port_frame_interp()) {
+        return;
+    }
+    Packet_BeginGsRegisters();
+    for (i = 0; i < 3; i++) {
+        add_float(PORT_FRAME_INTERP_PIN_NOW + i, now[i]);
+        add_float(PORT_FRAME_INTERP_PIN_WAS + i, was[i]);
+    }
+    add_field(PORT_FRAME_INTERP_PIN, 1);
+    Packet_EndGsRegisters();
+}
+
+void FrameInterp_EndPin(void) {
+    if (!port_frame_interp()) {
+        return;
+    }
+    Packet_BeginGsRegisters();
+    add_field(PORT_FRAME_INTERP_PIN, 0);
     Packet_EndGsRegisters();
 }
 

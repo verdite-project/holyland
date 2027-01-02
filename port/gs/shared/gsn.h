@@ -181,6 +181,9 @@ typedef struct {
 #define GSN_IM_XYZF 0x100u   /* 24-bit Z */
 #define GSN_IM_FRAME_ONLY 0x400u /* drawn in the frame only: in a picture between its triangles are dropped
                                     (PORT_FRAME_INTERP_FRAME_ONLY) */
+#define GSN_IM_PINNED 0x800u /* 2D over a place in the world (PORT_FRAME_INTERP_PIN): w[4..13] are that place's, not the
+                                vertex's (always with GSN_IM_OBJ, and no run's bit asked), and the vertex moves on the
+                                screen as far as it does; w[14] 0, its Z kept */
 #define GSN_IM_SCREEN_ST 0x200u /* its S and T made from the screen, with the place (frame_interp.c, StPlane):
                                    H's h0..h5 in w[8..13], h6 in w[15], h7 in w[1] (floats) */
 /* FLAT */
