@@ -829,6 +829,14 @@ target_sources(game_data PRIVATE game/menu_sounds.c)
 target_sources(game_data PRIVATE game/hand_sounds.c)
 # Smith Job Timers: the smith's Receive list with the time left (game/smith_jobs.c; ui.patch)
 target_sources(game_data PRIVATE game/smith_jobs.c)
+# the Verdite Project's startup screen, a texture file as the disc's (tools/verdite_splash.py; ui/title.c in ui.patch)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/verdite_splash_tm2.c
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/game/verdite_splash.tm2
+            -DOUT=${CMAKE_BINARY_DIR}/verdite_splash_tm2.c -DNAME=verdite_splash_tm2
+            -P ${CMAKE_SOURCE_DIR}/cmake/embed_file.cmake
+    DEPENDS ${CMAKE_SOURCE_DIR}/game/verdite_splash.tm2 ${CMAKE_SOURCE_DIR}/cmake/embed_file.cmake
+    COMMENT "The Verdite Project's startup screen" VERBATIM)
+target_sources(game_data PRIVATE ${CMAKE_BINARY_DIR}/verdite_splash_tm2.c)
 # the font layout of the disc's release (game/release_text.h; ui.patch)
 target_sources(game_data PRIVATE game/release_text.c)
 # the mods' plugins (port/include/port/mod_api.h, modding/include/holyland_mod.h): the game's side of their events

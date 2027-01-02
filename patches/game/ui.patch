@@ -3340,7 +3340,7 @@ index 0000000000000000000000000000000000000000..882f07b65bf6bab2936fe88998ef3f83
 +
 +#endif
 diff --git a/src/game/ui/menu_screens.c b/src/game/ui/menu_screens.c
-index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..c201ad9ee3e212f5e413953ba2b321372d7ed94d 100644
+index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..4e4baea4622e0d8813d405a33c90deb928b18add 100644
 --- a/src/game/ui/menu_screens.c
 +++ b/src/game/ui/menu_screens.c
 @@ -4,6 +4,7 @@
@@ -5495,7 +5495,43 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..c201ad9ee3e212f5e413953ba2b32137
              break;
          }
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
-@@ -6891,16 +7321,16 @@ static void Menu_UpdateCardCheck(void) {
+@@ -6856,31 +7286,10 @@ static void Menu_UpdateCardCheck(void) {
+     case 3:
+         if (result > 0) {
+             card_screen_state.check_step = 4;
+-            for (i = 0; (s32)i < 2; i++) {
+-                switch (SaveCard_GetCardProblem(i)) {
+-                case 0:
+-                    card_screen_state.card_problem_codes |= 1 << (i * 4);
+-                    break;
+-                case 8:
+-                    card_screen_state.card_problem_codes |= 2 << (i * 4);
+-                    break;
+-                default:
+-                    card_screen_state.card_problem_codes |= 4 << (i * 4);
+-                    break;
+-                }
+-            }
+-            if (card_screen_state.card_problem_codes == 0x44) {
+-                card_screen_state.dialog_id = 0x10;
+-            } else if (card_screen_state.card_problem_codes == 0x22) {
+-                card_screen_state.dialog_id = 0x13;
+-            } else if (card_screen_state.card_problem_codes == 0x42) {
+-                card_screen_state.dialog_id = 0x11;
+-            } else if (card_screen_state.card_problem_codes == 0x24) {
+-                card_screen_state.dialog_id = 0x12;
+-            } else {
+-                card_screen_state.skip_drawing = card_screen_state.is_leaving = 1;
+-                SaveCard_Close();
+-            }
++            /* PC: no notice here that no memory card with 150 KB free is in a slot: there are no cards, and with no
++               folder to save in the save and load screens say so themselves */
++            card_screen_state.skip_drawing = card_screen_state.is_leaving = 1;
++            SaveCard_Close();
+         }
+         return;
+     }
+@@ -6891,16 +7300,16 @@ static void Menu_UpdateCardCheck(void) {
              ((void (*)(u8))Menu_SetBlendMode)(mc_mess_parts[i].blend_mode); // match: called as returning nothing, which frees $2 for the switch
              switch (card_screen_state.dialog_id) {
              case 0x10:
@@ -5516,7 +5552,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..c201ad9ee3e212f5e413953ba2b32137
                  break;
              }
              Menu_SetBlendMode(0);
-@@ -6908,6 +7338,9 @@ static void Menu_UpdateCardCheck(void) {
+@@ -6908,6 +7317,9 @@ static void Menu_UpdateCardCheck(void) {
      }
  
      if (card_screen_state.skip_drawing == 0) {
@@ -5526,7 +5562,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..c201ad9ee3e212f5e413953ba2b32137
          bar.first.f.lo16 = 0x75D0;
          bar.first.f.mid16 = card_screen_state.selected_card * 0xE0 + 0x8250;
          bar.first.f.mid24 = 0xDBBA0;
-@@ -7043,7 +7476,7 @@ static void Menu_UpdateBrightness(void) {
+@@ -7043,7 +7455,7 @@ static void Menu_UpdateBrightness(void) {
      for (i = 0; i < bright_part_count; i++) {
          kind = bright_parts[i].handler_index;
          Menu_SetBlendMode(bright_parts[i].blend_mode);
@@ -5535,7 +5571,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..c201ad9ee3e212f5e413953ba2b32137
          Menu_SetBlendMode(0);
      }
      switch (system_screen_state) {
-@@ -7097,7 +7530,7 @@ static void Menu_WaitForCancel(void) {
+@@ -7097,7 +7509,7 @@ static void Menu_WaitForCancel(void) {
     text drawer returns, nothing without a text. */
  static int Menu_DrawEquipItemText(s32 index) {
      DataNode *node;
@@ -5544,7 +5580,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..c201ad9ee3e212f5e413953ba2b32137
      s32 slot;
      s32 entry;
      GsPackedWord word;
-@@ -7110,8 +7543,9 @@ static int Menu_DrawEquipItemText(s32 index) {
+@@ -7110,8 +7522,9 @@ static int Menu_DrawEquipItemText(s32 index) {
      MenuText_SetPen(word);
      if (entry != 0) {
          MenuDraw_SetGsRegister(GS_REG_TEST_1, 0x30000);
@@ -5555,7 +5591,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..c201ad9ee3e212f5e413953ba2b32137
  }
  
  /* If the item list has anything: names its five models and chains the five load nodes for them. */
-@@ -7459,10 +7893,10 @@ void Menu_DrawBrightness(s32 level) {
+@@ -7459,10 +7872,10 @@ void Menu_DrawBrightness(s32 level) {
      (cursor++)->as_float = 0.4375f;
      cursor[0].as_int = 0x86F89400;
      cursor[1].as_int = 0xFFFFF;
@@ -6137,27 +6173,61 @@ index 9158a8a2bd6b47784a7aaa33e7bd5e8787d6e157..a2f71653e166205babb740e9d138dab2
  /* the effect shown when item `kind` is used (files item_ms/...), item_effect_defs_by_kind[kind] (kinds 0x46 to 0x52 are used) */
  typedef struct {
 diff --git a/src/game/ui/title.c b/src/game/ui/title.c
-index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc372a8f4df0 100644
+index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4d03dfe51cb6baf6f8ce016d15a7588e6dfaf084 100644
 --- a/src/game/ui/title.c
 +++ b/src/game/ui/title.c
-@@ -7,6 +7,8 @@
+@@ -7,6 +7,10 @@
  #include <eeregs.h>
  #include <libgraph.h>
  #include "ui/menu_screens.h"
 +#include "port/menu_pointer.h" /* PC: the mouse in the menus */
 +#include "port/disc_members.h" /* PC: the members the disc's archive has */
++#include <stddef.h>
++#include <string.h>
  
  #define LOGO_FRAMES         300  /* each logo stays this long */
  #define PRESS_START_FRAMES  3600 /* the PRESS START screen goes back to the logos after this long */
-@@ -18,6 +20,7 @@ int SoundDriver_PlayStreamFile(int, char *, int);
+@@ -18,6 +22,14 @@ int SoundDriver_PlayStreamFile(int, char *, int);
  s32 Sound_PlayMenu(s32);
  int SoundDriver_FlushCommands(void);
  void Texture_SendTexFlush(void);
 +int Quick_PollTitle(void); /* PC: quick saves (game/quicksave.c) */
++/* PC: the Verdite Project's screen, a texture file as the disc's title\*.tm2 (made by tools/verdite_splash.py) */
++extern const unsigned char verdite_splash_tm2[];
++extern const size_t verdite_splash_tm2_size;
++#define TITLE_TEXTURE_VERDITE 0x0D /* its slot in title_textures, one the disc's leave free (ui/title.h) */
++
++/* PC: the logos in the order they show (retail's logo_phase is 0 for logo2, 1 for logo) */
++enum { LOGO_PHASE_VERDITE, LOGO_PHASE_LOGO2, LOGO_PHASE_LOGO };
  
  typedef void (*TitleScreenInit)(void);
  
-@@ -103,6 +106,9 @@ int Title_Run(int screen) {
+@@ -37,6 +49,7 @@ static u64 sprite_blend_alpha[4] = { 0x48, 0x42, 0x44, 0x0A }; /* 0x42C1C0 GS AL
+ 
+ static BootSpriteTrack logo_track = { { 0, 60, 240, 300 }, { 0, 96, 96, 0 }, 300 };                  /* 0x42C1E0 */
+ static BootSpriteTrack logo2_track = { { 0, 60, 240, 300 }, { 0, 96, 96, 0 }, 300 };                 /* 0x42C208 */
++static BootSpriteTrack verdite_track = { { 0, 60, 240, 300 }, { 0, 96, 96, 0 }, 300 };               /* PC */
+ static BootSpriteTrack picture_left_track = { { 0, 32, 64, 100 }, { 32, 32, 32, 0 }, 64 };           /* 0x42C230 */
+ static BootSpriteTrack picture_middle_track = { { 0, 32, 64, 100 }, { 32, 32, 32, 0 }, 64 };         /* 0x42C258 */
+ static BootSpriteTrack picture_right_track = { { 0, 32, 64, 100 }, { 32, 32, 32, 0 }, 64 };          /* 0x42C280 */
+@@ -70,7 +83,7 @@ static u32 *packet_cursor;                             /* 0x4473BC */
+ static int packet_cursor_unused;                       /* 0x4473C0 never used by this code */
+ static int (*current_screen_update)(void);             /* 0x4473C4 one frame of the screen shown; nonzero ends Title_Run */
+ static int screen_timer;                               /* 0x4473C8 frames left on the screen, or of its fade-out */
+-static int logo_phase;                                 /* 0x4473CC 0 while logo2 shows, then 1 for logo */
++static int logo_phase;                                 /* 0x4473CC the logo shown; PC: a LOGO_PHASE_* */
+ static s8 press_start_fading_out;                      /* 0x4473D0 */
+ static int menu_choice;                                /* 0x4473D4 */
+ static s8 menu_confirmed;                              /* 0x4473D8 */
+@@ -81,6 +94,7 @@ static Uint128 sprite_packet[0x100];                   /* 0x5F9B60 */
+ static BootTexture title_textures[32];                 /* 0x5FAB60 */
+ static BootSprite logo_sprite;                         /* 0x5FAD60 */
+ static BootSprite logo2_sprite;                        /* 0x5FAD80 */
++static BootSprite verdite_sprite;                      /* PC */
+ static BootSprite picture_left_sprite;                 /* 0x5FADA0 */
+ static BootSprite picture_middle_sprite;               /* 0x5FADC0 */
+ static BootSprite picture_right_sprite;                /* 0x5FADE0 */
+@@ -103,6 +117,9 @@ int Title_Run(int screen) {
      do {
          result = current_screen_update();
          Title_SwapBuffers();
@@ -6167,7 +6237,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
      } while (result == 0);
      Title_StopMusic();
      return result;
-@@ -128,7 +134,9 @@ int Title_Init(void) {
+@@ -128,7 +145,14 @@ int Title_Init(void) {
      Title_LoadTexture("title\\itimaie_00.tm2", TITLE_TEXTURE_PICTURE_LEFT);
      Title_LoadTexture("title\\itimaie_01.tm2", TITLE_TEXTURE_PICTURE_MIDDLE);
      Title_LoadTexture("title\\itimaie_02.tm2", TITLE_TEXTURE_PICTURE_RIGHT);
@@ -6175,10 +6245,15 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
 +    if (port_disc_has_member("title/logo2.tm2")) { /* PC: the Japanese release has no logo2 */
 +        Title_LoadTexture("title\\logo2.tm2", TITLE_TEXTURE_LOGO2);
 +    }
++    /* PC: the Verdite Project's, as Title_LoadTexture does a file of the disc's */
++    memcpy(texture_cursor, verdite_splash_tm2, verdite_splash_tm2_size);
++    title_textures[TITLE_TEXTURE_VERDITE].file = texture_cursor;
++    title_textures[TITLE_TEXTURE_VERDITE].tex0 = *(BootTex0 *)&texture_cursor->tex0;
++    texture_cursor = (TextureHeader *)((char *)texture_cursor + verdite_splash_tm2_size);
      Texture_SendTexFlush();
      return 0;
  }
-@@ -158,15 +166,13 @@ int Title_UploadTexture(int index) {
+@@ -158,15 +182,13 @@ int Title_UploadTexture(int index) {
                           title_textures[index].tex0.psm, 0, 0, width, height);
      FlushCache(0);
      sceGsExecLoadImage(&load_image, (char *)title_textures[index].file + sizeof(TextureHeader));
@@ -6196,7 +6271,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
      }
      Texture_SendTexFlush();
      return 0;
-@@ -209,30 +215,30 @@ int Title_DrawSprite(float scale, BootSprite *sprite, int blend) {
+@@ -209,30 +231,30 @@ int Title_DrawSprite(float scale, BootSprite *sprite, int blend) {
      *packet_cursor++ = 0x20000000;
      *packet_cursor++ = 0xEE;
      *packet_cursor++ = 0;
@@ -6238,7 +6313,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
      sprite->frame++;
      if (sprite->track->length < sprite->frame) {
          sprite->frame = 0;
-@@ -243,10 +249,10 @@ int Title_DrawSprite(float scale, BootSprite *sprite, int blend) {
+@@ -243,10 +265,10 @@ int Title_DrawSprite(float scale, BootSprite *sprite, int blend) {
  /* Sends a packet to the GS through DMA channel 2 and waits for it. */
  int Title_SendPacket(u32 packet, u32 qword_count) {
      FlushCache(0);
@@ -6251,27 +6326,57 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
      sceGsSyncPath(0, 0);
      return 0;
  }
-@@ -283,6 +289,9 @@ void Title_InitLogos(void) {
-     Title_SetSprite(TITLE_TEXTURE_LOGO, -0x100, -0x20, 0x200, 0x40, &logo_sprite, &logo_track);
-     Title_SetSprite(TITLE_TEXTURE_LOGO2, -0x100, -0x80, 0x200, 0x100, &logo2_sprite, &logo2_track);
-     logo_phase = 0;
-+    if (!port_disc_has_member("title/logo2.tm2")) { /* PC: no logo2 (the Japanese release): the logo alone */
-+        logo_phase = 1;
-+    }
+@@ -277,15 +299,16 @@ void Title_StopMusic(void) {
+     SoundDriver_Remote(1, 0x3030, 0);
  }
  
- /* One frame of the logo screen; after both logos, or on START, goes on to PRESS START. */
-@@ -305,7 +314,8 @@ int Title_UpdateLogos(void) {
+-/* Sets up the logo screen: logo2, then logo, for LOGO_FRAMES each. */
++/* Sets up the logo screen: logo2, then logo, for LOGO_FRAMES each. PC: the Verdite Project's before them. */
+ void Title_InitLogos(void) {
+     screen_timer = LOGO_FRAMES;
+     Title_SetSprite(TITLE_TEXTURE_LOGO, -0x100, -0x20, 0x200, 0x40, &logo_sprite, &logo_track);
+     Title_SetSprite(TITLE_TEXTURE_LOGO2, -0x100, -0x80, 0x200, 0x100, &logo2_sprite, &logo2_track);
+-    logo_phase = 0;
++    Title_SetSprite(TITLE_TEXTURE_VERDITE, -0x100, -0x80, 0x200, 0x100, &verdite_sprite, &verdite_track); /* PC */
++    logo_phase = LOGO_PHASE_VERDITE;
+ }
+ 
+-/* One frame of the logo screen; after both logos, or on START, goes on to PRESS START. */
++/* One frame of the logo screen; after the last logo, or on START, goes on to PRESS START. */
+ int Title_UpdateLogos(void) {
+     PadReport *report;
+     int phase;
+@@ -294,18 +317,24 @@ int Title_UpdateLogos(void) {
+     Pad_Update();
+     report = Pad_GetReport(0, 0);
+     phase = logo_phase;
+-    if (phase == 0 && screen_timer <= 0) {
+-        phase = 1;
++    if (phase != LOGO_PHASE_LOGO && screen_timer <= 0) {
++        phase++;
++        if (phase == LOGO_PHASE_LOGO2 && !port_disc_has_member("title/logo2.tm2")) {
++            phase = LOGO_PHASE_LOGO; /* PC: the Japanese release has no logo2 */
++        }
+         screen_timer = LOGO_FRAMES;
+-        logo_phase = 1;
++        logo_phase = phase;
+     }
+-    if (phase == 0) {
++    if (phase == LOGO_PHASE_VERDITE) {
++        Title_DrawSprite(1.0f, &verdite_sprite, 0); /* PC */
++    } else if (phase == LOGO_PHASE_LOGO2) {
+         Title_DrawSprite(1.0f, &logo2_sprite, 0);
+     } else {
          Title_DrawSprite(1.0f, &logo_sprite, 0);
      }
      // match: retail returns early here rather than guarding the switch below
 -    if (!((report->pressed & PAD_START) || (screen_timer <= 0 && logo_phase == 1))) {
 +    /* PC: cross and circle too (the mouse's buttons, Escape) */
-+    if (!((report->pressed & (PAD_START | PAD_CROSS | PAD_CIRCLE)) || (screen_timer <= 0 && logo_phase == 1))) {
++    if (!((report->pressed & (PAD_START | PAD_CROSS | PAD_CIRCLE)) || (screen_timer <= 0 && logo_phase == LOGO_PHASE_LOGO))) {
          return 0;
      }
      current_screen_update = Title_UpdatePressStart;
-@@ -358,7 +368,7 @@ int Title_UpdatePressStart(void) {
+@@ -358,7 +387,7 @@ int Title_UpdatePressStart(void) {
      Title_DrawSprite(brightness, &copyright_sprite, 0);
      Title_DrawSprite(brightness, &title_logo_left_sprite, 2);
      Title_DrawSprite(brightness, &title_logo_right_sprite, 2);
@@ -6280,7 +6385,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
          current_screen_update = Title_UpdateMenu;
          Title_InitMenu();
      }
-@@ -394,6 +404,33 @@ int Title_InitMenu(void) {
+@@ -394,6 +423,33 @@ int Title_InitMenu(void) {
      return 0;
  }
  
@@ -6314,7 +6419,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
  /* One frame of the menu: moves the choice with the pad, and once one is confirmed
     fades the screen out and returns the choice plus one. Returns 0 until then. */
  int Title_UpdateMenu(void) {
-@@ -413,6 +450,9 @@ int Title_UpdateMenu(void) {
+@@ -413,6 +469,9 @@ int Title_UpdateMenu(void) {
      }
      stick_pressed = stick & ~menu_held_stick;
      menu_held_stick = stick;
@@ -6324,7 +6429,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
      if (menu_confirmed) {
          screen_timer--;
          if (screen_timer <= 0) {
-@@ -455,6 +495,9 @@ int Title_RunGameOver(void) {
+@@ -455,6 +514,9 @@ int Title_RunGameOver(void) {
      do {
          result = Title_UpdateGameOver();
          Title_SwapBuffers();
@@ -6334,7 +6439,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
      } while (result == 0);
      return result;
  }
-@@ -466,7 +509,7 @@ int Title_InitGameOver(void) {
+@@ -466,7 +528,7 @@ int Title_InitGameOver(void) {
      sceGsSyncV(0);
      sceGsResetGraph(0, 1, 2, 1);
      sceGsSetDefDBuff(&title_dbuff, 0, 640, 224, 3, 0, 1);
@@ -6343,7 +6448,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4f7fe06b7ad0adee128de4ea795ffc37
      ((int (*)(void))Title_SwapBuffers)(); // match: called as if it returned a value, which keeps $2 busy
      texture_cursor = (TextureHeader *)map_file_area;
      Title_LoadTexture("title\\gameover_load.tm2", TITLE_TEXTURE_GAME_OVER_LOAD);
-@@ -510,6 +553,9 @@ int Title_UpdateGameOver(void) {
+@@ -510,6 +572,9 @@ int Title_UpdateGameOver(void) {
      }
      stick_pressed = stick & ~game_over_held_stick;
      game_over_held_stick = stick;

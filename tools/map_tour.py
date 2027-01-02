@@ -61,7 +61,7 @@ MAP_RECORD_SIZE = 0x80
 RECORD_NO_COLLISION = 0x40000000
 
 # ---- The run --------------------------------------------------------------------------------------
-FIRST_LOAD = 130    # the first view is loaded on the title screen (about vblank 123, after the card notice)
+FIRST_LOAD = 130    # the first view is loaded on the title screen (up by then)
 STRIDE = 100        # vblanks per view: the load, the fade in (about 70 vblanks), the picture
 SETTLE = 90         # the picture, this long after the view's load was asked for
 CLOCK = "2026-01-01T12:00:00"
@@ -459,7 +459,7 @@ def run_map(args, base, number, name, places, folder):
     loads = ",".join(("%d:%s" % (v["load_at"], v["save"])) if v["load_at"] else v["save"] for v in views)
     pad = os.path.join(folder, "title.pad")
     with open(pad, "w") as f:
-        f.write("100 CROSS 4     # the notice that there is nowhere to save; the first view loads on the title screen\n")
+        f.write("# nothing pressed: the first view loads on the title screen\n")
         if args.turn:
             f.write("%d RIGHT %d     # (--turn) turning all along\n" % (FIRST_LOAD, last))
     log = os.path.join(folder, "log.txt")
