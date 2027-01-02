@@ -68,3 +68,6 @@ SMAA
 SMAA T2x
 IPA Mincho
 Enter
+# What the system calls the links the launcher opens (launcher/session.cpp)
+Holyland (mod install links)
+Holyland (Discord invites)

@@ -37,6 +37,7 @@
 #include "player/player.h"
 #include "port/automap.h"
 #include "port/coop.h"
+#include "port/discord_presence.h"
 #include "port/interp_camera.h"
 #include "port/own_text.h"
 #include "port/platform.h"
@@ -351,7 +352,50 @@ static void open_room(void) {
     port_coop_open();
 }
 
-/* The host's world put in this game's place: a body of its own in the host's world */
+/* The host's world put in this game's place, and this player in it. `character`: NULL: new there */
+static void enter_world(const Character *character, const PortCoopPlace *at) {
+    Quick_NoLiveMaps(1); /* (the maps loaded now are the other world's: what is live in them is not to be filed) */
+    Game_ResetProgress();
+    Player_ResetForNewGame();
+    Ini_Load(0x263);
+    Game_NormalizeStartState();
+    share_world();
+    if (port_coop_stage() == PORT_COOP_STAGE_OVER) {
+        Quick_NoLiveMaps(0);
+        go_home(NULL);
+        return;
+    }
+    make_character(character);
+    player_state.position.x = at->place[0];
+    player_state.position.y = at->place[1];
+    player_state.position.z = at->place[2];
+    player_state.rotation.x = player_state.rotation.z = 0.0f;
+    player_state.rotation.y = at->heading;
+    coop.arriving = 1;
+    coop.restart_expected = 1;
+    Quick_RestartOnMap(at->map);
+    Quick_NoLiveMaps(0);
+}
+
+/* After its connection was lost: as it was, and where it was, unless the party has gone back to a save since. One that was down
+   stands up beside the host */
+static void arrive_again(const PortCoopPlace *beside_host) {
+    static Character character;
+    PortCoopPlace at = *beside_host;
+
+    read_character(&character);
+    if (coop.fallen.down) {
+        character.hp_now = player_state.hp_max > 1 ? player_state.hp_max / 2 : 1;
+    } else if (port_coop_arrival_stays()) {
+        at.map = map_slots[current_map_slot].tag;
+        CoopPlace_ToMap(current_map_slot, (const f32 *)&player_state.position, at.place);
+        at.heading = remainderf(player_state.rotation.y, 2.0f * PI);
+    }
+    port_event("co-op: back on map %03d", at.map);
+    enter_world(&character, &at);
+}
+
+/* A guest in the host's world, for the first time or as the party goes back to the last save: a body of its own there */
 static void arrive(void) {
     static Character character;
     PortCoopPlace at;
@@ -360,6 +404,10 @@ static void arrive(void) {
     coop.world = port_coop_arrival(&at);
     if (!CoopPlace_MapOnDisc(at.map)) {
         go_home(OWN_WORD("The host is on a map this disc does not have."));
+        return;
+    }
+    if (coop.playing && !coop.returning_from_wipe) {
+        arrive_again(&at);
         return;
     }
     if (!coop.returning_from_wipe && !coop.at_title && !keep_image(&coop.own_game)) {
@@ -377,27 +425,7 @@ static void arrive(void) {
             saved_character = character;
         }
     }
-    Quick_NoLiveMaps(1); /* (the maps loaded now are the other world's: what is live in them is not to be filed) */
-    Game_ResetProgress();
-    Player_ResetForNewGame();
-    Ini_Load(0x263);
-    Game_NormalizeStartState();
-    share_world();
-    if (port_coop_stage() == PORT_COOP_STAGE_OVER) {
-        Quick_NoLiveMaps(0);
-        go_home(NULL);
-        return;
-    }
-    make_character(known ? &character : NULL);
-    player_state.position.x = at.place[0];
-    player_state.position.y = at.place[1];
-    player_state.position.z = at.place[2];
-    player_state.rotation.x = player_state.rotation.z = 0.0f;
-    player_state.rotation.y = at.heading;
-    coop.arriving = 1;
-    coop.restart_expected = 1;
-    Quick_RestartOnMap(at.map);
-    Quick_NoLiveMaps(0);
+    enter_world(known ? &character : NULL, &at);
 }
 
 /* The host's part of a wipe: its last save, then everyone let in to it anew */
@@ -464,9 +492,14 @@ void Coop_PollGame(void) {
     if (port_coop_take_wipe()) {
         coop.returning_from_wipe = 1;
     }
-    if (port_coop_stage() == PORT_COOP_STAGE_ARRIVING && (Quick_WhyNotInPlay() == NULL || coop.returning_from_wipe)) {
+    if (port_coop_stage() == PORT_COOP_STAGE_ARRIVING && (Quick_WhyNotInPlay() == NULL || coop.returning_from_wipe || coop.fallen.down)) {
         arrive();
         return;
+    }
+    if (in_room() && !coop.guest && !port_coop_shared()) { /* (its connection was lost, and the room is a new one) */
+        MapObject_SaveAllFlags();
+        share_world();
+        port_coop_welcome_all();
     }
     if (in_room() && !coop.guest) {
         save_for_guests();
@@ -545,7 +578,7 @@ int Coop_SaveIsTheHosts(void) {
 }
 
 void Coop_GameSaved(void) {
-    if (in_room() && !coop.guest && keep_image(&coop.last_save)) {
+    if (coop.playing && !coop.guest && keep_image(&coop.last_save)) { /* (out of reach of the others too) */
         port_coop_tell_saved();
     }
 }
@@ -563,6 +596,7 @@ static int tracing(void) {
 /* ---- What this player does, told to the others ---- */
 
 static int shared_creature(const Entity *entity);
+static const Entity *creature_of(const void *owner);
 static Puppet *puppet_of(const Entity *entity);
 static int live(const Entity *entity);
 static void tell_cast(int magic, const f32 place[3], const f32 angles[3], int strength);
@@ -822,10 +856,14 @@ int Coop_RunsElsewhere(Entity *entity) {
     PortCoopCreature now;
     Puppet *puppet;
 
-    if (!in_room() || !shared_creature(entity)) {
+    if (!shared_creature(entity)) {
         return 0;
     }
     puppet = puppet_of(entity);
+    if (!in_room()) {
+        take_back(entity, puppet); /* (a host whose connection was lost runs them all) */
+        return 0;
+    }
     if (!live(entity) || !port_coop_creature(map_slots[(int)entity->group_id].tag, entity->spawn_index, whole_distance(entity), &now) ||
         now.type != (u8)entity->spawn_info->type_id) {
         take_back(entity, puppet);
@@ -899,6 +937,22 @@ int Coop_HitCreature(Entity *entity, int damage) {
     }
     port_coop_tell_hit(map_slots[(int)entity->group_id].tag, entity->spawn_index, (u8)entity->spawn_info->type_id, damage);
     return 1;
+}
+
+int Coop_HurtPlayer(const Entity *owner, int damage) {
+    PortCoopRules rules;
+    int players, hurt;
+
+    if (!in_room() || creature_of(owner) == NULL) {
+        return damage;
+    }
+    port_coop_rules(&rules);
+    players = players_on(map_slots[current_map_slot].tag);
+    hurt = CoopRules_Hurt((PortCoopEnemyDamage)rules.enemy_damage, players, damage);
+    if (tracing()) {
+        port_event("co-op hit: %d, by the rules %d (%d players here)", damage, hurt, players);
+    }
+    return hurt;
 }
 
 int Coop_LeavesDrops(const Entity *entity) {
@@ -1584,6 +1638,8 @@ static void do_scripted(const char *what, int a, int b) {
         Player_CastMagic(a);
     } else if (strcmp(what, "look") == 0) {
         player_state.rotation.x = (f32)a * 0.01f;
+    } else if (strcmp(what, "let_in") == 0) {
+        port_discord_let_in();
     } else if (strcmp(what, "kill") == 0) {
         player_state.hp_now = 0;
     } else if (strcmp(what, "object") == 0 && a >= 0 && a < map_object_counts[current_map_slot]) {

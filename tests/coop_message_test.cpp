@@ -32,7 +32,7 @@ std::vector<Message> samples() {
     creatures.map = 9;
     for (std::size_t i = 0; i < creatures_most; ++i)
         creatures.creatures.push_back({static_cast<std::uint8_t>(i * 4), 72, {1, 2, 3}, 0.5f, 3, 1, 500, 300});
-    return {Hello{"Andr\xC3\xA9", 0xFEDCBA9876543210}, Welcome{5, 9, {1, 2, 3}, 1}, World{{1, 2, 3}}, pose, creatures, Hit{9, 127, 72, 9999}, Wipe{}, Save{}, SentAway{}, Taken{}, Saved{}, Rules{3, 2, false}, Shot{9, 127, 72, 255, {1, 2, 3}, 1, -1}, News{2, 379, 99, 0}, News{0, 0, 0, gold_most}, Wear{{219, 249, 274, 299, 324, 349, 359, 369, 379}},
+    return {Hello{"Andr\xC3\xA9", 0xFEDCBA9876543210}, Welcome{5, 9, {1, 2, 3}, 1, 65535}, World{{1, 2, 3}}, pose, creatures, Hit{9, 127, 72, 9999}, Wipe{}, Save{}, SentAway{}, Taken{}, Saved{}, Ended{}, Rules{3, 2, false, 3}, Shot{9, 127, 72, 255, {1, 2, 3}, 1, -1}, News{2, 379, 99, 0}, News{0, 0, 0, gold_most}, Wear{{219, 249, 274, 299, 324, 349, 359, 369, 379}},
             Wearers{{{0xFEDCBA9876543210, {151, 0, 251}}, {2, {152, 0, 252}}}}, Seats{{0xFEDCBA9876543210, 0, 2, 3}},
             Cast{0xFFFFFFF0, 127, cast_magics - 1, strength_most, {1, 2, 3}, 1, -1}};
 }
@@ -56,7 +56,7 @@ void check_in_range(const Message &message) {
         CHECK(cast->map < map_tags && cast->magic >= 1 && cast->magic < cast_magics && cast->strength <= strength_most);
         CHECK(std::fabs(cast->place[2]) <= place_most && std::fabs(cast->heading) <= angle_most && std::fabs(cast->pitch) <= angle_most);
     } else if (const auto *rules = std::get_if<Rules>(&message)) {
-        CHECK(rules->enemy_health < enemy_healths && rules->longest_wait < longest_waits);
+        CHECK(rules->enemy_health < enemy_healths && rules->longest_wait < longest_waits && rules->enemy_damage < enemy_damages);
     } else if (const auto *hello = std::get_if<Hello>(&message)) {
         CHECK(name_valid(hello->name));
     }
@@ -86,7 +86,7 @@ void out_of_range() {
     CHECK(refused(Shot{128}) && refused(Shot{0, 128}) && refused(Shot{0, 0, 0, 0, {}, 0, NAN}) && refused(Shot{0, 0, 0, 0, {NAN, 0, 0}}));
     CHECK(!refused(Cast{}) && refused(Cast{0, 128}) && refused(Cast{0, 0, 0}) && refused(Cast{0, 0, cast_magics}) && refused(Cast{0, 0, 1, strength_most + 1}));
     CHECK(refused(Cast{0, 0, 1, 0, {0, INFINITY, 0}}) && refused(Cast{0, 0, 1, 0, {}, NAN}) && refused(Cast{0, 0, 1, 0, {}, 0, angle_most * 2}));
-    CHECK(refused(Rules{enemy_healths, 0, true}) && refused(Rules{0, longest_waits, true}));
+    CHECK(refused(Rules{enemy_healths, 0, true}) && refused(Rules{0, longest_waits, true}) && refused(Rules{0, 0, true, enemy_damages}));
     Pose pose;
     CHECK(!refused(pose));
     pose.place[1] = std::numeric_limits<float>::quiet_NaN();

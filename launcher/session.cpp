@@ -32,6 +32,7 @@
 #include "setup_flow.h"
 #include "setup_pages.h"
 #include "update_check.h"
+#include "port/discord_presence.h"
 #include "port/mod_link_request.hpp"
 #include "window.h"
 
@@ -271,14 +272,21 @@ int Session::run() {
             return 0;
         }
     }
+    if (options_.discord_join && port::game_running(paths_.data)) {
+        std::fprintf(stderr, "[%s] the game is running: Discord tells it of the invite\n", kProductId);
+        return 0;
+    }
     choices_ = read_choices(paths_.choices());
     std::error_code error;
     fs::create_directories(paths_.data, error);
     installation_ = platform_.installation(no_update_why_);
     if (installation_)
         installation_->remove_leftovers();
-    if (launcher_version()[0]) // (a developer's build leaves the links to the release the player installed)
-        platform_.register_mod_links();
+    if (launcher_version()[0]) { // (a developer's build leaves the links to the release the player installed)
+        platform_.register_link({"holyland", "holyland-link", "Holyland (mod install links)"});
+        if (const std::string application = port_discord_application(); !application.empty())
+            platform_.register_link({"discord-" + application, "discord-" + application, "Holyland (Discord invites)"});
+    }
     updates_.start(platform_, paths_, choices_, launcher_version());
     content_ = platform_.content_dir();
     std::string why;
@@ -517,6 +525,8 @@ int Session::play() {
     ProcessSpec spec;
     spec.argv = {game_path().u8string(), "--disc", choices_.disc};
     spec.argv.insert(spec.argv.end(), options_.game_args.begin(), options_.game_args.end());
+    if (std::exchange(options_.discord_join, false)) // (once: a game started again has joined)
+        spec.argv.push_back("--discord-join");
     // the player's working folder, so that paths given after "--" mean what they meant there
     spec.capture_output = true;
     spec.stop_with_children = false;

@@ -9,7 +9,7 @@
 namespace port::coop {
 namespace {
 
-constexpr std::uint8_t message_version = 9;
+constexpr std::uint8_t message_version = 10;
 
 bool between(std::uint8_t value, int first, int next) {
     return value >= first && value < next;
@@ -78,11 +78,13 @@ void put(ByteWriter &out, const Welcome &welcome) {
     out.u32(welcome.world);
     out.u8(welcome.map);
     put_place(out, welcome.place, welcome.heading);
+    out.u16(welcome.wipes);
 }
 bool take(ByteReader &in, Welcome &welcome) {
     welcome.world = in.u32();
     welcome.map = in.u8();
     take_place(in, welcome.place, welcome.heading);
+    welcome.wipes = in.u16();
     return in.ok() && welcome.map < map_tags;
 }
 
@@ -216,13 +218,15 @@ void put(ByteWriter &out, const Rules &rules) {
     out.u8(rules.enemy_health);
     out.u8(rules.longest_wait);
     out.u8(rules.go_to_friend ? 1 : 0);
+    out.u8(rules.enemy_damage);
 }
 bool take(ByteReader &in, Rules &rules) {
     rules.enemy_health = in.u8();
     rules.longest_wait = in.u8();
     const std::uint8_t go = in.u8();
     rules.go_to_friend = go == 1;
-    return in.ok() && rules.enemy_health < enemy_healths && rules.longest_wait < longest_waits && go <= 1;
+    rules.enemy_damage = in.u8();
+    return in.ok() && rules.enemy_health < enemy_healths && rules.longest_wait < longest_waits && go <= 1 && rules.enemy_damage < enemy_damages;
 }
 
 void put(ByteWriter &out, const News &news) {

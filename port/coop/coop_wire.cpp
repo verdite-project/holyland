@@ -36,6 +36,11 @@ const char *words(vo_error error) {
     }
 }
 
+// What another try cannot mend
+Ending ending_of(vo_error error) {
+    return error == VO_ERROR_BUILD_MISMATCH || error == VO_ERROR_REMOVED || error == VO_ERROR_PROTOCOL ? Ending::for_good : Ending::lost;
+}
+
 class ServiceWire : public Wire {
 public:
     explicit ServiceWire(vo_session *session) : session_(session) {}
@@ -52,7 +57,7 @@ public:
                 if (event.error != VO_ERROR_PEER_FAILED) // (that one is closed too, and said so)
                 {
                     port_event("co-op: the service's connection ended: %s", event.message != nullptr ? event.message : "");
-                    return Event{Kind::failed, 0, 0, {}, words(event.error)};
+                    return Event{Kind::failed, 0, 0, {}, words(event.error), ending_of(event.error)};
                 }
                 break;
             }

@@ -19,6 +19,7 @@ constexpr std::uint32_t cast_late_ms = 1000;   // seen so long after it was cast
 constexpr std::size_t waiting_world_most = 2 * 1024 * 1024;
 constexpr std::size_t waiting_messages_most = 20000;
 constexpr std::size_t untaken_most = 4000; // (8 minutes of them: the host is in a menu, or gone)
+constexpr std::size_t seats_remembered = 64;     // (a game may give a new install each time it comes)
 constexpr std::uint32_t removal_after_ms = 1000; // one sent away hears so first
 constexpr float same_step = 600.0f;            // further between two poses is no step: it is put there
 constexpr float pi = 3.14159265f;
@@ -49,14 +50,15 @@ Pose between(const Pose &a, const Pose &b, float part) {
 
 } // namespace
 
-Room::Room(std::unique_ptr<Wire> wire, Hello self, bool hosting)
-    : wire_(std::move(wire)), self_says_(std::move(self)), hosting_(hosting) {}
+Room::Room(std::unique_ptr<Wire> wire, Hello self, bool hosting, HostMemory memory)
+    : wire_(std::move(wire)), self_says_(std::move(self)), hosting_(hosting), memory_(std::move(memory)) {}
 
-void Room::end(std::string why) {
+void Room::end(std::string why, Ending ending) {
     if (stage_ == Stage::over)
         return;
     stage_ = Stage::over;
     why_ = std::move(why);
+    ending_ = ending;
     others_.clear();
     owners_.clear();
     seen_.clear();
@@ -88,6 +90,7 @@ void Room::poll(std::uint32_t now_ms, bool may_change_world) {
     polled_ms_ = now_ms;
     if (hosting_ && stage_ == Stage::playing) {
         remove_sent_away();
+        drop_ghosts(now_ms);
         wire_->describe({stand_.map, rules_});
     }
     if (may_change_world && stage_ == Stage::playing)
@@ -109,33 +112,58 @@ void Room::take(const Wire::Event &event, std::uint32_t now_ms) {
         self_ = event.peer;
         host_ = event.first == 0 ? event.peer : event.first;
         if (hosting_ != (event.first == 0))
-            end(hosting_ ? "That room code is taken. Try again." : "No room has that code now.");
+            end(hosting_ ? "That room code is taken. Try again." : "No room has that code now.", Ending::lost);
         else
             stage_ = hosting_ ? Stage::playing : Stage::waiting;
         if (hosting_)
-            seat(self_);
+            seat(self_, 0);
         break;
     case Wire::Kind::peer_open:
         if (others_.size() >= others_most || event.peer == 0 || event.peer == self_) {
             wire_->drop(event.peer);
             break;
         }
-        others_[event.peer] = {};
+        others_[event.peer].heard_ms = now_ms;
         send(event.peer, true, Hello{self_says_.name, event.peer == host_ ? self_says_.install : 0});
         break;
     case Wire::Kind::peer_closed:
-        others_.erase(event.peer);
         std::erase_if(removals_, [&](const Removal &each) { return each.peer == event.peer; });
-        owners_.left(event.peer);
-        wardrobe_.left(event.peer); // (what it had on is the party's, and free again)
-        tell_wearers();
-        leave_seat(event.peer);
-        std::erase_if(seen_, [&](const auto &each) { return each.second.from == event.peer; });
+        forget(event.peer);
         if (event.peer == host_)
-            end("The host has left.");
+            end("The host has left.", Ending::lost); // (one that means to says so: Ended)
         break;
     case Wire::Kind::packet: take_packet(event.peer, event.bytes, now_ms); break;
-    case Wire::Kind::failed: end(event.why); break;
+    case Wire::Kind::failed: end(event.why, event.ending); break;
+    }
+}
+
+void Room::forget(PeerId peer) {
+    others_.erase(peer);
+    owners_.left(peer);
+    wardrobe_.left(peer); // (what it had on is the party's, and free again)
+    tell_wearers();
+    leave_seat(peer);
+    std::erase_if(seen_, [&](const auto &each) { return each.second.from == peer; });
+}
+
+// One whose connection broke comes back before the service has given it up: the one it was, silent since, goes, and its seat
+// is the same player's again. Two that are both heard are two players, whatever they say they are
+void Room::drop_ghosts(std::uint32_t now_ms) {
+    for (const auto &[ghost, was] : others_) {
+        if (was.install == 0 || now_ms - was.heard_ms < gone_after_ms)
+            continue;
+        const auto back = std::ranges::find_if(others_, [&](const auto &each) {
+            return each.first != ghost && each.second.install == was.install && now_ms - each.second.heard_ms < gone_after_ms;
+        });
+        if (back == others_.end())
+            continue;
+        const PeerId gone = ghost, same = back->first;
+        const std::uint64_t install = was.install;
+        forget(gone);
+        wire_->drop(gone);
+        leave_seat(same);
+        seat(same, install);
+        return; // (the next poll looks for another)
     }
 }
 
@@ -151,6 +179,7 @@ void Room::take_packet(PeerId from, std::span<const std::uint8_t> bytes, std::ui
     const auto other = others_.find(from);
     if (other == others_.end())
         return;
+    other->second.heard_ms = now_ms;
     auto message = decode(bytes);
     if (!message || !take_message(from, other->second, *message, now_ms))
         ++refused_;
@@ -248,6 +277,8 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
         world_.reset();
         waiting_world_.clear();
         waiting_bytes_ = 0;
+    } else if (std::holds_alternative<Ended>(message)) {
+        end("The host has left.");
     } else {
         end("The host sent you out of the room.");
     }
@@ -258,14 +289,14 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
 bool Room::take_hello(PeerId from, Other &other, const Hello &hello) {
     if (!other.name.empty())
         return false; // (a name is said once)
-    if (hosting_ && sent_away_.contains(hello.install)) {
+    if (hosting_ && memory_.sent_away.contains(hello.install)) {
         send_away(from);
         return true;
     }
     other.name = hello.name;
     other.install = hello.install;
     if (hosting_) {
-        seat(from);
+        seat(from, hello.install);
         welcome(from, other);
     }
     return true;
@@ -349,7 +380,9 @@ void Room::welcome(PeerId peer, Other &other) {
     send(peer, true, rules_);
     send(peer, true, Wearers{wardrobe_.wearers()});
     send(peer, true, seats_);
-    send(peer, true, stand_);
+    Welcome arrival = stand_;
+    arrival.wipes = memory_.wipes;
+    send(peer, true, arrival);
     other.welcomed = true;
 }
 
@@ -396,14 +429,10 @@ bool Room::send_away(PeerId peer) {
     if (!hosting_ || other == others_.end())
         return false;
     if (other->second.install != 0)
-        sent_away_.insert(other->second.install);
+        memory_.sent_away.insert(other->second.install);
     send(peer, true, SentAway{});
     removals_.push_back({peer, polled_ms_ + removal_after_ms});
-    others_.erase(other);
-    owners_.left(peer);
-    wardrobe_.left(peer);
-    tell_wearers();
-    leave_seat(peer);
+    forget(peer);
     return true; // (what it still sends is of no one here; its own game leaves when it hears)
 }
 
@@ -443,11 +472,16 @@ void Room::tell_wearers() {
         send_all(true, Wearers{wardrobe_.wearers()});
 }
 
-void Room::seat(PeerId peer) {
-    const auto free = std::ranges::find(seats_.peers, PeerId{0});
+void Room::seat(PeerId peer, std::uint64_t install) {
+    const auto last = install != 0 ? memory_.seats.find(install) : memory_.seats.end();
+    const auto free = last != memory_.seats.end() && seats_.peers[last->second] == 0 ? seats_.peers.begin() + last->second
+                                                                                     : std::ranges::find(seats_.peers, PeerId{0});
     if (free == seats_.peers.end())
-        return; // (never: a room has no more players than seats)
+        return; // (a ghost has it: drop_ghosts)
     *free = peer;
+    // (one that has a seat already keeps it in mind: a ghost may be in it)
+    if (install != 0 && last == memory_.seats.end() && memory_.seats.size() < seats_remembered)
+        memory_.seats[install] = static_cast<std::size_t>(free - seats_.peers.begin());
     send_all(true, seats_);
 }
 
@@ -497,6 +531,11 @@ void Room::tell_saved() {
         send_all(true, Saved{});
 }
 
+void Room::tell_ended() {
+    if (hosting_)
+        send_all(true, Ended{});
+}
+
 void Room::set_rules(const Rules &rules) {
     if (!hosting_ || rules == rules_)
         return;
@@ -507,6 +546,7 @@ void Room::set_rules(const Rules &rules) {
 void Room::wipe() {
     if (!hosting_)
         return;
+    ++memory_.wipes;
     send_all(true, Wipe{});
     world_.reset();
     waiting_world_.clear();

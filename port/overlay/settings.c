@@ -35,7 +35,7 @@
                     "attack_tracking": 0, "sidestep_room": 100, "hud_fade": "off",
                     "bow_reticle": false},
        "game":     {"language": "fr", "opening_voice": "ja", "skip_logos": false, "discord_presence": false, "coop_name": ""},
-       "coop":     {"party_display": true, "enemy_health": 0, "longest_wait": 1, "go_to_friend": true, "public": false},
+       "coop":     {"party_display": true, "enemy_health": 0, "longest_wait": 1, "go_to_friend": true, "enemy_damage": 0, "public": false},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
                     "cheats_shown": false, "setup_version": 1}
      }
@@ -827,6 +827,7 @@ void port_settings_load(void) {
         s->coop_enemy_health = (int)read_number(coop, "enemy_health", s->coop_enemy_health, 0, PORT_COOP_ENEMY_HEALTH_COUNT - 1);
         s->coop_longest_wait = (int)read_number(coop, "longest_wait", s->coop_longest_wait, 0, PORT_COOP_LONGEST_WAIT_COUNT - 1);
         s->coop_go_to_friend = read_bool(coop, "go_to_friend", s->coop_go_to_friend);
+        s->coop_enemy_damage = (int)read_number(coop, "enemy_damage", s->coop_enemy_damage, 0, PORT_COOP_ENEMY_DAMAGE_COUNT - 1);
         s->coop_public = read_bool(coop, "public", s->coop_public);
     }
     s->skip_logos = read_bool(cJSON_GetObjectItemCaseSensitive(document, "game"), "skip_logos", s->skip_logos);
@@ -1209,6 +1210,7 @@ void port_settings_save(void) {
     put(section("coop"), "enemy_health", cJSON_CreateNumber(s->coop_enemy_health));
     put(section("coop"), "longest_wait", cJSON_CreateNumber(s->coop_longest_wait));
     put(section("coop"), "go_to_friend", cJSON_CreateBool(s->coop_go_to_friend));
+    put(section("coop"), "enemy_damage", cJSON_CreateNumber(s->coop_enemy_damage));
     put(section("coop"), "public", cJSON_CreateBool(s->coop_public));
     put(section("game"), "skip_logos", cJSON_CreateBool(s->skip_logos));
     overlay = section("overlay");

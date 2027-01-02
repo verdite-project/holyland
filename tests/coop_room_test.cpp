@@ -1,5 +1,6 @@
 // coop_room_test: rooms of a host and guests in memory: the world on arrival, poses smoothed, hits, saves, someone sent
 // away, the host leaving; and what a guest that forges its messages gets, which is nothing.
+#include "coop_rejoin.hpp"
 #include "coop_room.hpp"
 
 #include <algorithm>
@@ -67,8 +68,8 @@ struct Machine {
     std::array<std::uint8_t, 380> pack{};
     std::unique_ptr<Room> owned; // (a room is 400 KB: three on the stack are more than Windows gives)
     Room &room;
-    Machine(Post &post, PeerId self, const char *name, bool hosting, std::uint64_t install = 0)
-        : owned(std::make_unique<Room>(std::make_unique<Mailbox>(post, self), Hello{name, install}, hosting)), room(*owned) {}
+    Machine(Post &post, PeerId self, const char *name, bool hosting, std::uint64_t install = 0, HostMemory memory = {})
+        : owned(std::make_unique<Room>(std::make_unique<Mailbox>(post, self), Hello{name, install}, hosting, std::move(memory))), room(*owned) {}
     void share() { room.share({{flags, RegionKind::state}, {pack, RegionKind::counts}}); }
 };
 
@@ -244,7 +245,113 @@ void play_together() {
     CHECK(host.room.refused() == 0 && one.room.refused() == 0 && two.room.refused() == 0); // honest play refuses nothing
     post.leave(1);
     one.room.poll(1600, true);
-    CHECK(one.room.stage() == Stage::over && one.room.why() == "The host has left.");
+    CHECK(one.room.stage() == Stage::over && one.room.why() == "The host has left." && one.room.ending() == Ending::lost);
+}
+
+// The host's connection breaks: its new room knows who was sent away and who sat where, and its guests can tell the world they
+// were in. One that leaves for good says so
+void lost_and_back() {
+    HostMemory memory;
+    {
+        Post post;
+        Machine host(post, 1, "Host", true, 100);
+        host.flags[0] = 1;
+        host.share();
+        host.room.stand({77, 9, {}, 0});
+        Machine one(post, 2, "One", false, 200);
+        arrive(host, one);
+        Machine two(post, 3, "Two", false, 300), bad(post, 4, "Bad", false, 400);
+        arrive(host, two);
+        arrive(host, bad);
+        CHECK(host.room.send_away(4));
+        host.room.wipe();
+        host.share();
+        host.room.welcome_all();
+        one.room.poll(0, true);
+        CHECK(one.room.arrival().wipes == 1);
+        post.mail[1].push_back({Wire::Kind::failed, 0, 0, {}, "The connection was lost.", Ending::lost});
+        host.room.poll(10, true);
+        CHECK(host.room.stage() == Stage::over && host.room.ending() == Ending::lost && host.room.memory().wipes == 1);
+        memory = host.room.memory();
+    }
+    Post post;
+    Machine host(post, 11, "Host", true, 100, memory);
+    host.flags[0] = 2;
+    host.room.poll(20, true); // (open before its world is shared: nobody is let in yet)
+    Machine two(post, 13, "Two", false, 300);
+    for (int i = 0; i < 4; ++i) {
+        host.room.poll(20, true);
+        two.room.poll(20, true);
+    }
+    CHECK(two.room.stage() == Stage::waiting && !host.room.shared());
+    host.share();
+    host.room.stand({77, 9, {}, 0});
+    host.room.welcome_all();
+    arrive(host, two);
+    CHECK(two.room.arrival().world == 77 && two.room.arrival().wipes == 1);
+    Machine one(post, 14, "One", false, 200), bad(post, 15, "Bad", false, 400);
+    arrive(host, one);
+    for (int i = 0; i < 4; ++i) {
+        bad.room.poll(30, true);
+        host.room.poll(30, true);
+    }
+    CHECK(host.room.seat_of(14) == 1 && host.room.seat_of(13) == 2); // (the colours they had)
+    CHECK(bad.room.stage() == Stage::over && bad.room.ending() == Ending::for_good);
+    one.room.tell_ended(); // (not a guest's to say)
+    host.room.tell_ended();
+    one.room.poll(40, true);
+    two.room.poll(40, true);
+    CHECK(one.room.stage() == Stage::over && one.room.ending() == Ending::for_good && two.room.ending() == Ending::for_good);
+}
+
+// A guest is back before the service has given up the one it was
+void ghost() {
+    Post post;
+    Machine host(post, 1, "Host", true, 100);
+    host.flags[0] = 1;
+    host.share();
+    Machine was(post, 2, "One", false, 200);
+    arrive(host, was);
+    was.room.wear(Gear{151});
+    host.room.poll(0, true);
+    Machine same(post, 3, "One", false, 200); // (both are heard: another copy of the same install, and a player like any)
+    arrive(host, same);
+    same.room.tell(Pose{});
+    was.room.tell(Pose{});
+    host.room.poll(1000, true);
+    CHECK(host.room.players(1000).size() == 2 && host.room.seat_of(3) == 2);
+    Pose pose;
+    pose.number = 1;
+    for (std::uint32_t now = 1500; now <= 5000; now += 500) {
+        pose.told_ms = now;
+        same.room.tell(pose);
+        host.room.poll(now, true);
+    }
+    CHECK(host.room.players(5000).size() == 1 && host.room.seat_of(3) == 1 && !host.room.seat_of(2));
+    CHECK(wearer_of(host.room.wearers(), 151) == 0); // (what it had on can be put on again)
+    post.leave(2);
+    host.room.poll(5100, true);
+    CHECK(host.room.players(5100).size() == 1);
+}
+
+void when_to_rejoin() {
+    const std::uint32_t start = 0xFFFFF000; // (the clock comes round on the way)
+    Rejoin rejoin(start, 500);
+    CHECK(!rejoin.due(start + 1499) && rejoin.due(start + 1500));
+    rejoin.tries(start + 1500);
+    CHECK(!rejoin.due(start + 9000) && !rejoin.too_long(start + 31499) && rejoin.too_long(start + 31500));
+    rejoin.failed(start + 2000);
+    CHECK(!rejoin.due(start + 10499) && rejoin.due(start + 10500) && !rejoin.over(start + 119999) && rejoin.over(start + 120000));
+    rejoin.tries(start + 119000); // (one begun in time may end late)
+    CHECK(!rejoin.over(start + 125000));
+    int tries = 0; // one address may ask the service 30 times a minute, and four may play from it
+    Rejoin quick(0, 0);
+    for (std::uint32_t now = 0; now < 60000; now += 16)
+        if (quick.due(now)) {
+            ++tries;
+            quick.failed(now);
+        }
+    CHECK(tries == 8);
 }
 
 // Two that change one thing at the same moment end with the same, whichever comes to the host first
@@ -383,9 +490,10 @@ void forged() {
     say(Wipe{}, 4, 2);
     say(Saved{}, 4, 2);
     say(SentAway{}, 4, 2);
+    say(Ended{}, 4, 2);
     say(Wearers{{{4, {151}}}}, 4, 2);
     guest.room.poll(0, true);
-    CHECK(guest.flags[1] == 9 && !guest.room.take_wipe() && !guest.room.take_saved() && guest.room.stage() == Stage::playing && guest.room.wearers().empty() && guest.room.refused() == 6);
+    CHECK(guest.flags[1] == 9 && !guest.room.take_wipe() && !guest.room.take_saved() && guest.room.stage() == Stage::playing && guest.room.wearers().empty() && guest.room.refused() == 7);
     say(Hello{"Forger"}, 4, 1);
     say(Hello{"Host"}, 4, 1);       // a second name
     say(World{{1, 0, 0, 1, 0, 100}}, 4, 1);
@@ -421,6 +529,9 @@ int main() {
     sent_away_for_good();
     codes_taken_and_empty();
     rules();
+    lost_and_back();
+    ghost();
+    when_to_rejoin();
     forged();
     return 0;
 }

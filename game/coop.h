@@ -42,6 +42,8 @@ int Coop_Appears(Entity *entity);
 int Coop_RunsElsewhere(Entity *entity);
 /* Attack_HitEntity: 1 when the creature is another machine's, which has been told of the hit */
 int Coop_HitCreature(Entity *entity, int damage);
+/* Attack_HitPlayer: what a hit of `damage` takes off this player, by the room's Enemy Damage. `owner`: whose hit it is; a trap's stays */
+int Coop_HurtPlayer(const Entity *owner, int damage);
 /* Attack_LaunchMagicEffect: a creature this machine runs launches a shot; the others are told. Anyone else's: nothing. */
 void Coop_Launched(const Entity *owner, int magic, const f32 place[3], const f32 angles[3]);
 /* EntityEvent_OnDeath: 1 when what it drops lies on this machine */

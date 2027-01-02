@@ -31,5 +31,9 @@ int main(void) {
     CHECK(CoopRules_Damage(PORT_COOP_HEALTH_100, 4, 9999, &carry) <= 9999);
     CHECK(CoopRules_LongestWaitVblanks(PORT_COOP_WAIT_10) == 600 && CoopRules_LongestWaitVblanks(PORT_COOP_WAIT_60) == 3600);
     CHECK(CoopRules_LongestWaitVblanks(PORT_COOP_LONGEST_WAIT_COUNT) == 1800);
+    CHECK(CoopRules_Hurt(PORT_COOP_DAMAGE_NORMAL, 4, 37) == 37 && CoopRules_Hurt(PORT_COOP_DAMAGE_50, 1, 37) == 37);
+    CHECK(CoopRules_Hurt(PORT_COOP_DAMAGE_10, 2, 100) == 110 && CoopRules_Hurt(PORT_COOP_DAMAGE_25, 3, 100) == 150);
+    CHECK(CoopRules_Hurt(PORT_COOP_DAMAGE_50, 4, 100) == 250 && CoopRules_Hurt(PORT_COOP_DAMAGE_50, 4, 1) == 2);
+    CHECK(CoopRules_Hurt(PORT_COOP_ENEMY_DAMAGE_COUNT, 4, 37) == 37);
     return 0;
 }

@@ -12,6 +12,7 @@ int port_coop_code_own(const char *) { return 0; }
 void port_coop_cannot_open_yet(PortCoopWait) {}
 void port_coop_rules(PortCoopRules *rules) { *rules = {}; }
 int port_coop_public(void) { return 0; }
+int port_coop_party(PortCoopParty *) { return 0; }
 PortCoopRooms port_coop_want_rooms(void) { return PORT_COOP_ROOMS_FAILED; }
 void port_coop_retry_rooms(void) {}
 int port_coop_public_room(int, PortCoopPublicRoom *) { return 0; }
@@ -28,11 +29,13 @@ PortCoopRequest port_coop_request(void) { return PORT_COOP_NO_REQUEST; }
 void port_coop_open(void) {}
 void port_coop_close(const char *) {}
 PortCoopStage port_coop_stage(void) { return PORT_COOP_STAGE_NONE; }
+int port_coop_holds_game(void) { return 0; }
 int port_coop_poll(int) { return 0; }
 void port_coop_share(const PortCoopRegion *, int) {}
 int port_coop_shared(void) { return 0; }
 void port_coop_stand(const PortCoopPlace *) {}
 uint32_t port_coop_arrival(PortCoopPlace *place) { *place = {}; return 0; }
+int port_coop_arrival_stays(void) { return 0; }
 void port_coop_arrived(void) {}
 void port_coop_tell_pose(const PortCoopPose *) {}
 void port_coop_tell_creatures(uint8_t, const PortCoopCreature *, int) {}

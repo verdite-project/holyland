@@ -351,9 +351,10 @@ public:
         return port::https_download(url, to, max_bytes, user_agent, progress);
     }
 
-    // A desktop entry of its own (the main one's %f stays a disc's): holyland-link.desktop in the user's
+    // A desktop entry of its own (the main one's %f stays a disc's), as holyland-link.desktop, in the user's
     // applications folder, made the link's handler with xdg-mime
-    void register_mod_links() const override {
+    void register_link(const SystemLink &link) const override {
+        const std::string entry_name = link.entry + ".desktop", handled = "x-scheme-handler/" + link.scheme;
         std::string program = env_or_empty("APPIMAGE"); // (the AppImage's own mount moves at each start)
         if (program.empty()) {
             std::error_code error;
@@ -363,7 +364,7 @@ public:
         }
         // (a path the desktop entry would have to escape is left out rather than half escaped)
         if (program.find_first_of("\"`$%\\\n\r") != std::string::npos) {
-            std::fprintf(stderr, "[%s] install links not registered: %s needs quoting\n", kProductId, program.c_str());
+            std::fprintf(stderr, "[%s] %s links not registered: %s needs quoting\n", kProductId, link.scheme.c_str(), program.c_str());
             return;
         }
         std::string data = env_or_empty("XDG_DATA_HOME");
@@ -374,35 +375,34 @@ public:
             data = home + "/.local/share";
         }
         fs::path applications = fs::path(data) / "applications";
-        fs::path entry = applications / kModLinkEntry;
+        fs::path entry = applications / entry_name;
         std::string text = std::string("[Desktop Entry]\n"
                                        "Type=Application\n"
-                                       "Name=Holyland (mod install links)\n"
-                                       "Comment=Installs a mod from its page on verdite.org\n"
+                                       "Name=") + link.title + "\n"
                                        "Icon=holyland\n"
                                        "NoDisplay=true\n"
                                        "Terminal=false\n"
-                                       "MimeType=x-scheme-handler/holyland;\n"
-                                       "Exec=\"") + program + "\" %u\n";
+                                       "MimeType=" + handled + ";\n"
+                                       "Exec=\"" + program + "\" %u\n";
         if (read_file(entry) == text)
             return;
         std::error_code error;
         fs::create_directories(applications, error);
         if (!write_file_atomically(entry, text)) {
-            std::fprintf(stderr, "[%s] install links not registered: cannot write %s\n", kProductId, entry.c_str());
+            std::fprintf(stderr, "[%s] %s links not registered: cannot write %s\n", kProductId, link.scheme.c_str(), entry.c_str());
             return;
         }
-        run_quietly({"xdg-mime", "default", kModLinkEntry, "x-scheme-handler/holyland"});
+        run_quietly({"xdg-mime", "default", entry_name, handled});
         run_quietly({"update-desktop-database", applications.string()});
         // (xdg-mime can fail and still end with 0: without the entry, the next start tries again)
-        std::string handler = first_line_of({"xdg-mime", "query", "default", "x-scheme-handler/holyland"});
-        if (handler != kModLinkEntry) {
+        std::string handler = first_line_of({"xdg-mime", "query", "default", handled});
+        if (handler != entry_name) {
             fs::remove(entry, error);
-            std::fprintf(stderr, "[%s] install links not registered: xdg-mime names \"%s\" for them\n", kProductId,
-                         handler.c_str());
+            std::fprintf(stderr, "[%s] %s links not registered: xdg-mime names \"%s\" for them\n", kProductId,
+                         link.scheme.c_str(), handler.c_str());
             return;
         }
-        std::fprintf(stderr, "[%s] install links registered: %s\n", kProductId, entry.c_str());
+        std::fprintf(stderr, "[%s] %s links registered: %s\n", kProductId, link.scheme.c_str(), entry.c_str());
     }
 
     std::unique_ptr<Installation> installation(std::string &why) const override {
@@ -422,8 +422,6 @@ public:
     }
 
 private:
-    static constexpr const char *kModLinkEntry = "holyland-link.desktop";
-
     // a desktop tool on PATH run to its end, if it is there (its output goes to the launcher's)
     void run_quietly(std::vector<std::string> argv) const {
         auto program = on_path(argv[0]);

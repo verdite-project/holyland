@@ -1,5 +1,5 @@
 // A link from the mods site handed from the launcher to the game (docs/port/MODS.md, "Installing from the mods site").
-// The system gives holyland://install/<id> to the launcher (launcher/platform.h, register_mod_links). The launcher
+// The system gives holyland://install/<id> to the launcher (launcher/platform.h, register_link). The launcher
 // puts it in <data folder>/mod-link.txt and, unless a game is running, starts the game as it always does. The game's
 // menu takes the link, at its start or within a second while it runs, and opens the Mods tab on that mod
 // (port/include/port/mod_link.hpp). C++17. Any thread.

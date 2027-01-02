@@ -134,6 +134,7 @@ typedef struct {
     int coop_enemy_health; /* the rules this player hosts with (PortCoopRules): PortCoopEnemyHealth (normal), */
     int coop_longest_wait; /* PortCoopLongestWait (30 seconds), */
     int coop_go_to_friend; /* (on) */
+    int coop_enemy_damage; /* PortCoopEnemyDamage (normal) */
     int coop_public;       /* the room this player hosts is listed for everyone (off) */
     int skip_logos;        /* the title starts at its menu, past the logos and PRESS START (off) */
     int pause_when_open;

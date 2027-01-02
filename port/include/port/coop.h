@@ -17,17 +17,19 @@ extern "C" {
 /* ---- The rules: the host's choice, everyone's while the room lasts (game/coop_rules.h has what they come to) ---- */
 typedef enum { PORT_COOP_HEALTH_NORMAL, PORT_COOP_HEALTH_25, PORT_COOP_HEALTH_50, PORT_COOP_HEALTH_100, PORT_COOP_ENEMY_HEALTH_COUNT } PortCoopEnemyHealth;
 typedef enum { PORT_COOP_WAIT_10, PORT_COOP_WAIT_30, PORT_COOP_WAIT_60, PORT_COOP_LONGEST_WAIT_COUNT } PortCoopLongestWait;
+typedef enum { PORT_COOP_DAMAGE_NORMAL, PORT_COOP_DAMAGE_10, PORT_COOP_DAMAGE_25, PORT_COOP_DAMAGE_50, PORT_COOP_ENEMY_DAMAGE_COUNT } PortCoopEnemyDamage;
 typedef struct {
     uint8_t enemy_health; /* PortCoopEnemyHealth: added for each player on the map after the first */
     uint8_t longest_wait; /* PortCoopLongestWait: a fallen player's, for the friend it watches to be out of a fight */
     uint8_t go_to_friend; /* 1: a player can go to another from the menu */
+    uint8_t enemy_damage; /* PortCoopEnemyDamage: added for each player on the map after the first */
 } PortCoopRules;
 /* This room's; outside one, those this player would host with */
 void port_coop_rules(PortCoopRules *rules);
 
 /* ---- The player menu ---- */
 int port_coop_available(void);
-typedef enum { PORT_COOP_OFF, PORT_COOP_STARTING, PORT_COOP_IN_ROOM } PortCoopState;
+typedef enum { PORT_COOP_OFF, PORT_COOP_STARTING /* or its connection is being made again */, PORT_COOP_IN_ROOM } PortCoopState;
 PortCoopState port_coop_state(void);
 int port_coop_hosting(void);
 /* Asked for here, done by the game once it is in play */
@@ -39,6 +41,13 @@ int port_coop_code_valid(const char *code);
 int port_coop_code_own(const char *code); /* of the last room this player hosted */
 const char *port_coop_code(void);   /* this room's, "" outside one; until the next call on the same thread */
 const char *port_coop_status(void); /* a line of words for the menu; the same */
+/* This room as it may be shown to who is not in it (port/discord/) */
+typedef struct {
+    uint64_t room;     /* tells one room from another, and says nothing of its code */
+    int players, most; /* this one too */
+    int open;          /* this player hosts it, and it has a place left: its code may be handed on */
+} PortCoopParty;
+int port_coop_party(PortCoopParty *out); /* 0: in no room */
 /* The n-th other player's name, 0 when there is none; the host can send it away */
 int port_coop_player_name(int n, char *name, size_t size);
 /* Each player's colour, the same on every screen: its name over its head and in the party display, and the mark on what it
@@ -144,8 +153,19 @@ typedef enum { PORT_COOP_WAIT_NONE, PORT_COOP_WAIT_EVENT, PORT_COOP_WAIT_GAME } 
 void port_coop_cannot_open_yet(PortCoopWait why); /* asked for, and put off: an event is under way, or no game is in play */
 void port_coop_close(const char *why); /* OWN_WORD, told to the player; NULL: nothing to tell */
 
-typedef enum { PORT_COOP_STAGE_NONE, PORT_COOP_STAGE_WAITING, PORT_COOP_STAGE_ARRIVING, PORT_COOP_STAGE_PLAYING, PORT_COOP_STAGE_OVER } PortCoopStage;
+typedef enum {
+    PORT_COOP_STAGE_NONE,
+    PORT_COOP_STAGE_WAITING,
+    PORT_COOP_STAGE_ARRIVING,
+    PORT_COOP_STAGE_PLAYING,
+    PORT_COOP_STAGE_REJOINING, /* the connection was lost, and is tried again for two minutes: then PLAYING (a host),
+                                  ARRIVING (a guest), or OVER */
+    PORT_COOP_STAGE_OVER
+} PortCoopStage;
 PortCoopStage port_coop_stage(void);
+/* A guest whose connection was lost: its game stands still until it is back or gives up, since what it did meanwhile would be
+   lost. Whoever holds it goes on calling port_coop_poll(0) (port/platform/kernel.c) */
+int port_coop_holds_game(void);
 
 /* What the network brought. The shared world changes only with `may_change_world`; 1 when it did. */
 int port_coop_poll(int may_change_world);
@@ -153,6 +173,9 @@ void port_coop_share(const PortCoopRegion *regions, int count);
 int port_coop_shared(void);
 void port_coop_stand(const PortCoopPlace *place); /* the host's, where guests arrive */
 uint32_t port_coop_arrival(PortCoopPlace *place);  /* a guest's; the host's world's number */
+/* 1: this player was in this world when its connection broke, and the party has not gone back to a save since: it arrives where
+   it stood, not at `place` */
+int port_coop_arrival_stays(void);
 void port_coop_arrived(void);
 
 void port_coop_tell_pose(const PortCoopPose *pose);

@@ -11,6 +11,8 @@
    enemies with more health are ones that lose less. What rounding leaves is kept in `carry`, the creature's own, for the next
    hit; 0 when a hit is too light to show yet. */
 int CoopRules_Damage(PortCoopEnemyHealth health, int players, int damage, uint16_t *carry);
+/* What an enemy's hit of `damage` takes off a player with `players` of the party on its map */
+int CoopRules_Hurt(PortCoopEnemyDamage rule, int players, int damage);
 uint32_t CoopRules_LongestWaitVblanks(PortCoopLongestWait wait);
 
 #endif

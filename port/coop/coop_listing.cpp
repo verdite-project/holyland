@@ -14,11 +14,11 @@ bool ascii_alphanumeric(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && 
 
 std::string listing_note(const Listing &listing) {
     return std::to_string(listing.map) + ',' + std::to_string(listing.rules.enemy_health) + ',' + std::to_string(listing.rules.longest_wait) + ',' +
-           (listing.rules.go_to_friend ? '1' : '0');
+           (listing.rules.go_to_friend ? '1' : '0') + ',' + std::to_string(listing.rules.enemy_damage);
 }
 
 std::optional<Listing> read_listing_note(std::string_view note) {
-    std::array<std::uint8_t, 4> numbers{};
+    std::array<std::uint8_t, 5> numbers{};
     const char *at = note.data(), *const end = at + note.size();
     for (std::size_t i = 0; i < numbers.size(); ++i) {
         if (i > 0) {
@@ -31,10 +31,10 @@ std::optional<Listing> read_listing_note(std::string_view note) {
             return std::nullopt;
         at = after;
     }
-    const auto [map, health, wait, go] = numbers;
-    if (at != end || map >= map_tags || health >= enemy_healths || wait >= longest_waits || go > 1)
+    const auto [map, health, wait, go, damage] = numbers;
+    if (at != end || map >= map_tags || health >= enemy_healths || wait >= longest_waits || go > 1 || damage >= enemy_damages)
         return std::nullopt;
-    return Listing{map, Rules{health, wait, go == 1}};
+    return Listing{map, Rules{health, wait, go == 1, damage}};
 }
 
 std::string listed_name(std::string_view name) {

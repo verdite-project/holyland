@@ -2363,7 +2363,7 @@ const SettingRow general_rows[] = {
      get_skip_logos, set_skip_logos},
     {"Discord", "", RowKind::heading, {}, {}, nullptr, nullptr, nullptr, nullptr, discord_available},
     {"Discord Presence",
-     "While Discord is running, your profile shows the map you are on, your level, HP, MP and the time played.",
+     "While Discord is running, your profile shows the map you are on, your level, HP, MP and the time played. Friends can ask to join a room you host.",
      RowKind::toggle, on_off, {}, get_discord, set_discord, nullptr, nullptr, discord_available},
     {"RetroAchievements", "", RowKind::heading, {}, {}, nullptr, nullptr, nullptr, nullptr,
      achievements_available},
@@ -2549,6 +2549,15 @@ void copy_coop_code() {
         port_player_ui_notice(port_own_text(OWN_WORD("The code is copied.")), 3000);
     }
 }
+// Who asks to join on Discord, one at a time (port/include/port/discord_presence.h)
+bool coop_asker_there() {
+    char name[64];
+    return port_discord_asker(name, sizeof(name)) != 0;
+}
+void describe_coop_asker(int, char *out, size_t size) {
+    if (!port_discord_asker(out, size))
+        out[0] = 0;
+}
 template <int n> bool coop_player_there() {
     char name[64];
     return port_coop_hosting() && port_coop_player_name(n, name, sizeof(name));
@@ -2579,8 +2588,10 @@ template <int PortSettings::*field> void set_coop_setting(int value) {
 int get_coop_party() { return port_settings.coop_party != 0; }
 int get_enemy_health() { return coop_rules_now().enemy_health; }
 int get_longest_wait() { return coop_rules_now().longest_wait; }
+int get_enemy_damage() { return coop_rules_now().enemy_damage; }
 int get_go_to_friend() { return coop_rules_now().go_to_friend; }
 const Choice enemy_healths[] = {{"Normal", PORT_COOP_HEALTH_NORMAL}, {"+25%", PORT_COOP_HEALTH_25}, {"+50%", PORT_COOP_HEALTH_50}, {"+100%", PORT_COOP_HEALTH_100}};
+const Choice enemy_damages[] = {{"Normal", PORT_COOP_DAMAGE_NORMAL}, {"+10%", PORT_COOP_DAMAGE_10}, {"+25%", PORT_COOP_DAMAGE_25}, {"+50%", PORT_COOP_DAMAGE_50}};
 const Choice longest_waits[] = {{"10 seconds", PORT_COOP_WAIT_10}, {"30 seconds", PORT_COOP_WAIT_30}, {"60 seconds", PORT_COOP_WAIT_60}};
 
 template <int n> bool coop_friend_there() {
@@ -2642,7 +2653,8 @@ template <int n> const char *coop_room_details() {
     PortCoopPublicRoom room;
     if (!port_coop_public_room(n, &room) || !room.rules_known)
         return "";
-    std::snprintf(text, sizeof(text), "%s. %s: %s, %s: %s, %s: %s", room.where, port_own_text("Enemy Health"), coop_choice_words(enemy_healths, room.rules.enemy_health),
+    std::snprintf(text, sizeof(text), "%s. %s: %s, %s: %s, %s: %s, %s: %s", room.where, port_own_text("Enemy Health"), coop_choice_words(enemy_healths, room.rules.enemy_health),
+                  port_own_text("Enemy Damage"), coop_choice_words(enemy_damages, room.rules.enemy_damage),
                   port_own_text("Longest Wait"), coop_choice_words(longest_waits, room.rules.longest_wait), port_own_text("Go to Friend"),
                   coop_choice_words(on_off, room.rules.go_to_friend));
     return text;
@@ -2664,6 +2676,7 @@ const SettingRow coop_rows[] = {
      RowKind::action, {}, {}, nullptr, nullptr, type_coop_code, describe_coop_code, coop_outside, nullptr, nullptr, port_coop_status},
     {"Room Code", "Copies the code. Anyone who has it can join.", RowKind::action, {}, {}, nullptr, nullptr, copy_coop_code,
      describe_coop_room, coop_inside, nullptr, nullptr, port_coop_status},
+    {"Let In", "Asked to join on Discord.", RowKind::action, {}, {}, nullptr, nullptr, port_discord_let_in, describe_coop_asker, coop_asker_there},
     coop_visit_row<0>(),
     coop_visit_row<1>(),
     coop_visit_row<2>(),
@@ -2676,6 +2689,8 @@ const SettingRow coop_rows[] = {
     {"Room Rules", "", RowKind::heading},
     {.label = "Enemy Health", .help = "Added for each extra player on the map.", .kind = RowKind::choice, .choices = enemy_healths,
      .get = get_enemy_health, .set = set_coop_setting<&PortSettings::coop_enemy_health>, .enabled = coop_rules_own, .note = coop_rules_note},
+    {.label = "Enemy Damage", .help = "Added for each extra player on the map.", .kind = RowKind::choice, .choices = enemy_damages,
+     .get = get_enemy_damage, .set = set_coop_setting<&PortSettings::coop_enemy_damage>, .enabled = coop_rules_own, .note = coop_rules_note},
     {.label = "Longest Wait", .help = "Fallen players return sooner if the friend they're watching is out of combat.", .kind = RowKind::choice,
      .choices = longest_waits, .get = get_longest_wait, .set = set_coop_setting<&PortSettings::coop_longest_wait>, .enabled = coop_rules_own,
      .note = coop_rules_note},

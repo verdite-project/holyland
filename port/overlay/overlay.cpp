@@ -341,10 +341,10 @@ extern "C" int port_overlay_visible(void) {
 }
 
 extern "C" int port_overlay_each_picture(void) {
-    // While the game is held (the full map, the player menu pausing it, the wait for the pipelines) no pictures come, so
+    // While the game is held (the full map, the player menu pausing it, the wait for the pipelines, a co-op connection made again) no pictures come, so
     // the pictures' thread would show nothing and the map or the menu, drawn again each vblank as it is hovered and
     // moved through, would stay as it opened. The game's thread draws the window each vblank instead, as at 60.
-    return port_overlay_paused() || port_gs_shaders_running() ||
+    return port_overlay_paused() || port_gs_shaders_running() || port_coop_holds_game() ||
            (ready && (shot_pending() || port_automap_full_open()));
 }
 

@@ -44,6 +44,7 @@
 #include "port/profile_run.h"
 #include "port/savestate.h"
 #include "port/quicksave.h"
+#include "port/coop.h"
 #include "port/discord_presence.h"
 #include "port/teleport.h"
 #include "port/render.h"
@@ -513,6 +514,20 @@ static void vblank_start(void) {
             port_sleep(1.0 / 60.0);
             port_pad_poll();
             port_achievements_vblank(0);
+            port_video_present();
+        }
+        port_host_float_end(mode);
+        pace_start_wall = port_wall_seconds() - host_seconds((double)ee_cycle / (double)EE_BUS_HZ);
+    }
+    /* a co-op guest whose connection was lost: the game stands still until it is back in the room. The menu works meanwhile, and
+       its Leave Room lets go */
+    if (port_coop_holds_game()) {
+        mode = port_host_float_begin();
+        while (port_coop_holds_game() && !port_state_wanted()) {
+            port_sleep(1.0 / 60.0);
+            port_pad_poll();
+            port_achievements_vblank(0);
+            port_coop_poll(0);
             port_video_present();
         }
         port_host_float_end(mode);

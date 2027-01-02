@@ -28,6 +28,9 @@ namespace port::coop {
 inline constexpr int others_most = 3;         // a room of four, less this player
 inline constexpr int reliable_a_second = 200; // messages taken from one player, but for its poses, its creatures and the host's world
 
+// How a room ended: lost is the connection alone, and the room may be there to go back to
+enum class Ending { for_good, lost };
+
 class Wire {
 public:
     enum class Kind { joined, peer_open, peer_closed, packet, failed };
@@ -37,6 +40,7 @@ public:
         PeerId first = 0;              // joined: the room's first player, 0: this one
         std::vector<std::uint8_t> bytes;
         std::string why;               // failed
+        Ending ending = Ending::for_good; // failed
     };
     virtual ~Wire() = default;
     virtual std::optional<Event> poll() = 0;
@@ -73,11 +77,18 @@ struct Player {
     Pose pose;          // smoothed to now; not here: its last
 };
 
+// What a host knows of its guests by their installs, for the room that takes this one's place when its connection was lost
+struct HostMemory {
+    std::set<std::uint64_t> sent_away;
+    std::map<std::uint64_t, std::size_t> seats; // where each sat first
+    std::uint16_t wipes = 0;                    // Welcome's
+};
+
 class Room {
 public:
     // `hosting`: whoever is in the room first otherwise is the host; a host that is not first gives up, as does a guest
     // that is. `self`: what this player says of itself (its install goes to the host alone)
-    Room(std::unique_ptr<Wire> wire, Hello self, bool hosting);
+    Room(std::unique_ptr<Wire> wire, Hello self, bool hosting, HostMemory memory = {});
 
     // Everything the network brought. The world's changes are put into the game only by a poll that `may_change_world`:
     // one from the main loop, not from under an open menu; the others keep them.
@@ -86,8 +97,11 @@ public:
     bool take_world_changed();
     Stage stage() const { return stage_; }
     const std::string &why() const { return why_; }
+    Ending ending() const { return ending_; }
+    const HostMemory &memory() const { return memory_; }
     bool hosting() const { return hosting_; }
     PeerId self() const { return self_; }
+    PeerId host() const { return host_; } // 0: not in the room yet
 
     // The world's regions as the game has them; the host's before anyone is let in, a guest's before it arrives
     void share(std::vector<Region> regions);
@@ -117,6 +131,7 @@ public:
     void tell_world(); // what changed since
     void ask_save();
     void tell_saved(); // the host: its game was saved just now
+    void tell_ended(); // the host, about to leave for good
     void set_rules(const Rules &rules); // the host: told when they are others
     const Rules &rules() const { return rules_; }
     // The host: everyone goes back to the last save. Its game then loads it, share()s again, and the guests are let in
@@ -150,6 +165,7 @@ private:
         bool creatures_heard = false;
         std::uint32_t budget_at_ms = 0;
         int budget = reliable_a_second; // what it may still send in this second
+        std::uint32_t heard_ms = 0;     // anything
     };
     struct Seen { PeerId from = 0; std::uint32_t at_ms = 0; Creature creature; };
 
@@ -162,23 +178,26 @@ private:
     void put_world();
     void remove_sent_away();
     void tell_wearers();
-    void seat(PeerId peer);  // the host: in the first that is free, and everyone told
+    void seat(PeerId peer, std::uint64_t install); // the host: where it sat first, else any that is free, and everyone told
     void leave_seat(PeerId peer);
+    void forget(PeerId peer); // gone, and what it had is free again
+    void drop_ghosts(std::uint32_t now_ms);
     bool within_budget(Other &other, std::uint32_t now_ms);
     bool take_hello(PeerId from, Other &other, const Hello &hello);
     void welcome(PeerId peer, Other &other);
-    void end(std::string why);
+    void end(std::string why, Ending ending = Ending::for_good);
     bool send(PeerId peer, bool reliable, const Message &message);
     void send_all(bool reliable, const Message &message, PeerId but = 0);
 
     std::unique_ptr<Wire> wire_;
     Hello self_says_;
     std::string why_;
+    Ending ending_ = Ending::for_good;
     bool hosting_;
+    HostMemory memory_;
     Stage stage_ = Stage::connecting;
     PeerId self_ = 0, host_ = 0;
     std::map<PeerId, Other> others_;
-    std::set<std::uint64_t> sent_away_; // their installs
     std::unique_ptr<SharedWorld> world_;
     Welcome stand_, arrival_;
     std::uint16_t pose_number_ = 0, creatures_number_ = 0;

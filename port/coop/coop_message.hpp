@@ -2,7 +2,7 @@
 // arrives is another person's bytes: decode() gives a message only when every field is in the range its comment names
 // and no byte is missing or left over, so that nothing else has to doubt one. Pure; any thread.
 //
-// The host is the room's first player. Only it says Welcome, World, Rules, Saved and Wipe (coop_room.hpp takes them from no one else).
+// The host is the room's first player. Only it says Welcome, World, Rules, Saved, Wipe and Ended (coop_room.hpp takes them from no one else).
 #pragma once
 
 #include <array>
@@ -44,6 +44,7 @@ struct Welcome {
     std::uint8_t map = 0;            // below map_tags
     std::array<float, 3> place{};    // in the map's own coordinates
     float heading = 0;
+    std::uint16_t wipes = 0;         // how often the party went back to the last save: another number is another world
 };
 // Part of the host's world (coop_world.hpp's runs), when a guest arrives and as it changes; a guest's own changes go to
 // the host as one too
@@ -114,15 +115,18 @@ struct Wipe {};
 struct Save {};
 // The host to a guest it no longer wants there
 struct SentAway {};
+// The host to everyone: it leaves for good, so that no one waits for it to come back
+struct Ended {};
 
 // The host to a guest before its Welcome, and to everyone when it changes them (PortCoopRules, port/include/port/coop.h)
 struct Rules {
     std::uint8_t enemy_health = 0;   // below enemy_healths
     std::uint8_t longest_wait = 1;   // below longest_waits
     bool go_to_friend = true;
+    std::uint8_t enemy_damage = 0;   // below enemy_damages
     bool operator==(const Rules &) const = default;
 };
-inline constexpr int enemy_healths = 4, longest_waits = 3;
+inline constexpr int enemy_healths = 4, longest_waits = 3, enemy_damages = 4;
 
 // A player to everyone: what it did to the pack they share, to be read on the screen. The pack itself comes with the world
 struct News {
@@ -160,7 +164,7 @@ struct Seats {
 
 // The host has put this guest's next World in the game, or refused it
 struct Taken {};
-using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken, Saved, Rules, Shot, News, Wear, Wearers, Seats, Cast>;
+using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken, Saved, Rules, Shot, News, Wear, Wearers, Seats, Cast, Ended>;
 
 std::vector<std::uint8_t> encode(const Message &message);
 std::optional<Message> decode(std::span<const std::uint8_t> bytes);

@@ -91,6 +91,15 @@ public:
     virtual Made made_from_delta(const fs::path &delta, std::string_view whole_sha256) const;
 };
 
+// A kind of link the system opens with the launcher: "holyland" is the mods site's holyland://install/<id>
+// (port/include/port/mod_link_request.hpp), "discord-<application>" what Discord starts a game with for an invite
+// (port/include/port/discord_presence.h)
+struct SystemLink {
+    std::string scheme;
+    std::string entry; // its desktop entry on Linux, without .desktop
+    std::string title; // for the system's lists
+};
+
 class Platform {
 public:
     virtual ~Platform() = default;
@@ -150,10 +159,9 @@ public:
     // Windows: print into the console the launcher was started from, if any
     virtual void attach_console() const {}
 
-    // The mods site's install links (holyland://install/<id>, port/include/port/mod_link_request.hpp) handed to this
-    // program by the system: registered for this user, pointing at this copy, unless they already are. At each start
-    // of a release; a failure is logged, never shown.
-    virtual void register_mod_links() const {}
+    // Links of `link`'s scheme handed to this program by the system: registered for this user, pointing at this copy,
+    // unless they already are. At each start of a release; a failure is logged, never shown.
+    virtual void register_link(const SystemLink &) const {}
 };
 
 const Platform &this_platform();

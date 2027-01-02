@@ -97,6 +97,8 @@ static int launcher_main(int argc, char **argv) {
             return 0;
         } else if (std::strncmp(argv[i], "holyland://", 11) == 0) {
             options.mod_link = argv[i];
+        } else if (std::strncmp(argv[i], "discord-", 8) == 0 && std::strstr(argv[i], "://") != nullptr) {
+            options.discord_join = true;
         } else if (argv[i][0] != '-' && options.disc.empty()) {
             options.disc = path_of_argument(argv[i]);
         } else {

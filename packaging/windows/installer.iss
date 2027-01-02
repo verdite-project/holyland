@@ -12,6 +12,7 @@
 #define AppGuid    GetEnv("HOLYLAND_INNO_APP_ID")
 #define Stage      GetEnv("HOLYLAND_STAGE")
 #define Out        GetEnv("HOLYLAND_OUT")
+#define DiscordApp GetEnv("HOLYLAND_DISCORD_APP")
 #define Privileges GetEnv("HOLYLAND_INNO_PRIVILEGES")
 #if AppVersion == "" || AppName == "" || FileName == "" || AppGuid == "" || Stage == "" || Out == ""
   #error Run packaging/windows/build-windows.sh rather than iscc directly.
@@ -62,12 +63,16 @@ Name: "{group}\{#AppName} (disc, rebuild, updates)"; Filename: "{app}\{#Exe}"; P
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
 
 ; The mods site's install links (holyland://install/<id>, docs/port/MODS.md), for this user, as the launcher writes
-; them at each start (launcher/platform/windows.cpp, register_mod_links); an uninstall takes them away
+; them at each start (launcher/platform/windows.cpp, register_link); an uninstall takes them away
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\holyland"; ValueType: string; ValueName: ""; ValueData: "URL:Holyland mod install link"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\holyland"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\holyland\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#Exe}"",0"
 Root: HKCU; Subkey: "Software\Classes\holyland\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#Exe}"" ""%1"""
+#if DiscordApp != ""
+; Discord's, for an invite to a co-op room: the launcher writes it
+Root: HKCU; Subkey: "Software\Classes\discord-{#DiscordApp}"; Flags: dontcreatekey uninsdeletekey
+#endif
 
 [Run]
 Filename: "{app}\{#Exe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

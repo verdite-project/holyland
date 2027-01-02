@@ -161,6 +161,33 @@ Built 2027-01-01. A friend's spells, weapon magic and arrows are seen, and their
 - Their sounds are loaded into five banks of sound memory the game leaves free, the longest unused going first (`game/coop_banks.h`).
 - Not shown: spells that only act on their caster, such as healing.
 
+## Connections that are lost
+
+Built 2027-01-02 (`port/coop/coop_rejoin.hpp`, `Ending` and `HostMemory` in `coop_room.hpp`). A lost connection is tried again for two minutes,
+by itself.
+
+- **A guest's** game stands still meanwhile (the menu works, and Leave Room). It comes back where it stood, with what it had on.
+  If the party has gone back to a save since, or the guest was down, it comes back beside the host.
+- **The host** plays on, and opens the room again with the same code. Who was removed stays out; who returns keeps their colour.
+- A host that leaves or quits says so (`Ended`), and the guests go home at once. One that crashed is waited for.
+- The service holds the place of a player it no longer hears for up to a minute. A guest gets in beside its old self, which the host then
+  drops. A host has to wait for it: in a test it was back after 73 seconds.
+
+## Enemy Damage
+
+Built 2027-01-02. What enemies' hits take off each player: +10%, +25% or +50% for each extra player on the map. Traps and falls stay as they
+are. Who is down does not count, as with Enemy Health.
+
+## Discord
+
+Built 2027-01-02 (`port/include/port/discord_presence.h`). It waits for the owner's application ID (`PORT_DISCORD_APPLICATION`); until then
+`KF4_DISCORD_APP` stands in for it.
+
+- The host's status shows the party and carries the room's code, while there is a place left. It is off unless Discord Presence is on.
+- Ask to Join: a notice, and Let In in the Co-op menu for a minute.
+- Join: as with a typed code. If the game is not running, Discord starts the launcher by `discord-<ID>://`, which each release's launcher
+  registers. Not on macOS, where Discord wants a file of its own.
+
 ## Words
 
 Labels are in Title Case as in the rest of the menu. Every new one goes into the five translations. A help text is there only where
@@ -187,11 +214,16 @@ the label leaves a real question.
 | Party switch | Party Display |
 | Party, a fallen player | Down |
 | Party, not heard from | Reconnecting |
+| Connection lost | Connection lost. Reconnecting... / Reconnected |
+| Asked on Discord | Guyra asked to join on Discord. See the Co-op menu. |
+| its row | Let In |
+| Join chosen on Discord, in a room | Leave this room to join another |
 | Fallen | Watching Guyra |
 | Fallen, with others to watch | Next Player (the button before it) |
 | All down | Returning to the last save |
-| Rules | Enemy Health, Longest Wait, Go to Friend |
+| Rules | Enemy Health, Enemy Damage, Longest Wait, Go to Friend |
 | Enemy Health, choices | Normal, +25%, +50%, +100% |
+| Enemy Damage, choices | Normal, +10%, +25%, +50% |
 | its help | Added for each extra player on the map. |
 | Longest Wait, choices | 10 seconds, 30 seconds, 60 seconds |
 | its help | Fallen players return sooner if the friend they're watching is out of combat. |

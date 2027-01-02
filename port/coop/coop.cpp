@@ -1,6 +1,7 @@
 // (port/include/port/coop.h) One mutex keeps it all: the menu's calls are short and none waits on the network.
 #include "port/coop.h"
 
+#include "coop_rejoin.hpp"
 #include "coop_room.hpp"
 #include "coop_wire.hpp"
 #include "port/file_replace.h"
@@ -24,6 +25,8 @@ extern "C" {
 #include <filesystem>
 #include <mutex>
 #include <random>
+#include <thread>
+#include <vector>
 
 #if __has_include("build_rev.h")
 #include "build_rev.h" // KF4_BUILD_REV (tools/build_rev.cmake)
@@ -40,11 +43,31 @@ constexpr const char *kService = "https://verdite-online.voicedrew11.workers.dev
 constexpr std::uint32_t kListKeptMs = 30000; // (a menu closed and opened again asks the service for no new list)
 constexpr unsigned kNoticeMs = 5000;
 constexpr unsigned kCodeNoticeMs = 15000;
-constexpr unsigned kStartingNoticeMs = 120000; // (until the next one)
+constexpr unsigned kStartingNoticeMs = 180000; // (until the next one)
+constexpr std::uint32_t kClosingMs = 1000;     // a room left stays this long, so that what was said last goes out
+constexpr auto kLastWords = std::chrono::milliseconds(300); // the same, as the program ends
+
+// A room that was being played in, and whose connection is being made again
+struct Lost {
+    Rejoin rejoin;
+    HostMemory memory; // a host's
+    Rules rules;
+    Welcome arrival;   // a guest's last
+    std::string why;
+    bool given_up = false;
+};
+
+struct Closing {
+    std::unique_ptr<Room> room;
+    std::uint32_t at_ms = 0;
+};
 
 struct State {
     std::mutex mutex;
     std::unique_ptr<Room> room;
+    bool played = false;         // `room` has been played in
+    std::optional<Lost> lost;    // `room` is then the try under way, if one is
+    std::vector<Closing> closing;
     PortCoopRequest request = PORT_COOP_NO_REQUEST;
     bool hosting = false;
     std::string code;
@@ -159,7 +182,13 @@ void close(State &s, const char *why) {
     s.starting_notice.clear();
     if (why != nullptr)
         tell_player(port_own_text(why));
+    if (s.room && s.hosting && s.room->stage() == Stage::playing) {
+        s.room->tell_ended();
+        s.closing.push_back({std::move(s.room), now_ms()});
+    }
     s.room.reset();
+    s.played = false;
+    s.lost.reset();
     s.players.clear();
     s.view = {};
     s.visit = 0;
@@ -167,7 +196,8 @@ void close(State &s, const char *why) {
     s.request = PORT_COOP_NO_REQUEST;
 }
 
-bool hosts(const State &s) { return s.hosting && (s.room || s.request == PORT_COOP_OPEN_ROOM); }
+bool in_or_asked(const State &s) { return s.room || s.lost || s.request == PORT_COOP_OPEN_ROOM; }
+bool hosts(const State &s) { return s.hosting && (s.room || s.lost || s.request == PORT_COOP_OPEN_ROOM); }
 
 std::string service() {
     const char *test = environment("KF4_COOP_SERVICE");
@@ -208,7 +238,7 @@ void place_rooms(State &s) {
 }
 
 PortCoopRules told(const Rules &rules) {
-    return {rules.enemy_health, rules.longest_wait, static_cast<std::uint8_t>(rules.go_to_friend)};
+    return {rules.enemy_health, rules.longest_wait, static_cast<std::uint8_t>(rules.go_to_friend), rules.enemy_damage};
 }
 
 // Those this player hosts with
@@ -217,12 +247,15 @@ Rules own_rules() {
     rules.enemy_health = static_cast<std::uint8_t>(port_settings.coop_enemy_health);
     rules.longest_wait = static_cast<std::uint8_t>(port_settings.coop_longest_wait);
     rules.go_to_friend = port_settings.coop_go_to_friend != 0;
+    rules.enemy_damage = static_cast<std::uint8_t>(port_settings.coop_enemy_damage);
     return rules;
 }
-static_assert(enemy_healths == PORT_COOP_ENEMY_HEALTH_COUNT && longest_waits == PORT_COOP_LONGEST_WAIT_COUNT);
+static_assert(enemy_healths == PORT_COOP_ENEMY_HEALTH_COUNT && longest_waits == PORT_COOP_LONGEST_WAIT_COUNT && enemy_damages == PORT_COOP_ENEMY_DAMAGE_COUNT);
 
 // How far a room that is asked for or opening has come; empty: it is open
 std::string starting_words(const State &s) {
+    if (s.lost && !(s.room && s.room->stage() == Stage::arriving))
+        return s.lost->given_up ? "" : port_own_text(OWN_WORD("Connection lost. Reconnecting..."));
     if (!s.room) {
         if (s.request != PORT_COOP_OPEN_ROOM)
             return "";
@@ -284,6 +317,93 @@ void note_players(State &s, std::vector<Player> now) {
     s.players = std::move(now);
 }
 
+// ---- A connection that was lost ---------------------------------------------------------------------------------------
+
+bool open_room(State &s, std::string &why, HostMemory memory) {
+    const bool listed = s.hosting && room_code_public(s.code);
+    auto wire = open_wire({service(), build(), s.code, listed ? listed_name(player_name()) : ""}, why);
+    if (!wire)
+        return false;
+    s.refused = 0;
+    s.room = std::make_unique<Room>(std::move(wire), Hello{player_name(), own_install()}, s.hosting, std::move(memory));
+    return true;
+}
+
+// The room, or a try at being in it again, is over, and there will be another try
+void lose_room(State &s, std::uint32_t now) {
+    if (s.lost) {
+        s.lost->rejoin.failed(now);
+    } else {
+        std::random_device random;
+        const std::uint32_t spread = s.hosting ? 0 : random() % Rejoin::spread_most_ms;
+        s.lost.emplace(Lost{Rejoin(now, spread), s.room->memory(), s.room->rules(), s.room->arrival(), s.room->why()});
+    }
+    port_event("co-op: out of the room: %s", s.room->why().empty() ? "no answer" : s.room->why().c_str());
+    if (s.hosting) // (its game goes on, and is not to wait for the connections to close)
+        s.closing.push_back({std::move(s.room), now});
+    s.room.reset(); // (a guest's at once: while it is there, it may be the room's first and keep the host out)
+    s.players.clear();
+    s.view = {};
+    s.visit = 0;
+}
+
+void back_in(State &s) {
+    s.lost.reset();
+    s.played = true;
+    s.starting_notice.clear();
+    tell_player(port_own_text(OWN_WORD("Reconnected")));
+}
+
+void go_back_in(State &s, Lost &lost, std::uint32_t now) {
+    if (lost.given_up)
+        return;
+    if (s.room) {
+        const Stage stage = s.room->stage();
+        if (stage == Stage::playing) {
+            back_in(s); // (a host; a guest by port_coop_arrived)
+            return;
+        }
+        const bool arriving = stage == Stage::arriving;
+        const bool another = arriving && !s.hosting && s.room->arrival().world != lost.arrival.world; // (someone else's, of the same code)
+        if (another || (!arriving && lost.rejoin.too_long(now)))
+            lose_room(s, now);
+        return;
+    }
+    if (lost.rejoin.over(now)) {
+        lost.given_up = true;
+        return;
+    }
+    std::string why;
+    if (lost.rejoin.due(now)) {
+        lost.rejoin.tries(now);
+        if (!open_room(s, why, lost.memory))
+            lost.rejoin.failed(now);
+    }
+}
+
+void look_after_room(State &s, std::uint32_t now) {
+    std::erase_if(s.closing, [&](const Closing &each) { return now - each.at_ms >= kClosingMs; });
+    if (s.room && s.room->stage() == Stage::playing)
+        s.played = s.played || !s.lost;
+    if (s.room && s.room->stage() == Stage::over) {
+        if (s.room->ending() == Ending::lost && (s.played || s.lost))
+            lose_room(s, now);
+        else
+            s.lost.reset(); // (for good: port_coop_stage says so)
+    }
+    if (s.lost)
+        go_back_in(s, *s.lost, now);
+}
+
+// The program ends with a room open: the others are not to wait for it to come back
+void say_ended_at_exit() {
+    State &s = state();
+    const std::unique_lock lock(s.mutex, std::try_to_lock);
+    if (!lock || !s.room || !s.hosting || s.players.empty())
+        return;
+    s.room->tell_ended();
+    std::this_thread::sleep_for(kLastWords);
+}
 
 // KF4_COOP_HOST=CODE or KF4_COOP_JOIN=CODE, from the vblank KF4_COOP_AT on: a room without the menu
 void ask_for_test() {
@@ -322,6 +442,8 @@ int port_coop_available(void) { return 1; }
 PortCoopState port_coop_state(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
+    if (s.lost)
+        return PORT_COOP_STARTING;
     if (!s.room)
         return s.request == PORT_COOP_OPEN_ROOM ? PORT_COOP_STARTING : PORT_COOP_OFF;
     return s.room->stage() == Stage::playing ? PORT_COOP_IN_ROOM : PORT_COOP_STARTING;
@@ -336,14 +458,14 @@ int port_coop_hosting(void) {
 int port_coop_public(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    return s.room || s.request == PORT_COOP_OPEN_ROOM ? room_code_public(s.code) : port_settings.coop_public != 0;
+    return in_or_asked(s) ? room_code_public(s.code) : port_settings.coop_public != 0;
 }
 
 PortCoopRooms port_coop_want_rooms(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
     s.list_wanted_ms = now_ms();
-    if (s.room)
+    if (s.room || s.lost)
         return PORT_COOP_ROOMS_LOADING;
     if (!s.list)
         s.list = open_room_list(service(), build());
@@ -386,7 +508,7 @@ int port_coop_public_room(int n, PortCoopPublicRoom *out) {
 void port_coop_ask_host(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    if (s.room)
+    if (s.room || s.lost)
         return;
     const char *test = environment("KF4_COOP_HOST");
     s.hosting = true;
@@ -400,7 +522,7 @@ void port_coop_ask_join(const char *code) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
     const std::string tidy = tidy_code(code);
-    if (s.room || !room_code_valid(tidy))
+    if (s.room || s.lost || !room_code_valid(tidy))
         return;
     s.hosting = false;
     s.code = tidy;
@@ -412,7 +534,7 @@ void port_coop_ask_join(const char *code) {
 void port_coop_ask_leave(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    if (s.room)
+    if (s.room || s.lost)
         s.request = PORT_COOP_LEAVE_ROOM;
     else
         close(s, nullptr);
@@ -430,6 +552,16 @@ const char *port_coop_code(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
     return kept_text(s.code);
+}
+
+int port_coop_party(PortCoopParty *out) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (!s.room || s.room->stage() != Stage::playing)
+        return 0;
+    const int players = 1 + static_cast<int>(s.players.size()), most = static_cast<int>(players_most);
+    *out = {s.room->host(), players, most, s.hosting && players < most};
+    return 1;
 }
 
 const char *port_coop_status(void) {
@@ -472,7 +604,7 @@ void port_coop_ask_visit(int n) {
 void port_coop_rules(PortCoopRules *rules) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    *rules = told(s.room && !s.hosting ? s.room->rules() : own_rules());
+    *rules = told(s.hosting || !(s.room || s.lost) ? own_rules() : s.lost ? s.lost->rules : s.room->rules());
 }
 
 // ---- Over the game ------------------------------------------------------------------------------------------------
@@ -521,16 +653,16 @@ void port_coop_open(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
     std::string why;
-    const bool listed = s.hosting && room_code_public(s.code);
     forget_list(s);
-    auto wire = open_wire({service(), build(), s.code, listed ? listed_name(player_name()) : ""}, why);
     s.request = PORT_COOP_NO_REQUEST;
-    if (!wire) {
+    s.played = false;
+    if (!open_room(s, why, {})) {
         close(s, why.c_str());
         return;
     }
-    s.refused = 0;
-    s.room = std::make_unique<Room>(std::move(wire), Hello{player_name(), own_install()}, s.hosting);
+    static bool at_exit = false;
+    if (!at_exit)
+        at_exit = std::atexit(say_ended_at_exit) == 0;
 }
 
 void port_coop_cannot_open_yet(PortCoopWait why) {
@@ -547,13 +679,23 @@ void port_coop_close(const char *why) {
     const std::lock_guard lock(s.mutex);
     if (s.room && why == nullptr && s.room->stage() == Stage::over)
         why = s.room->why().c_str();
+    if (s.lost && why == nullptr && s.lost->given_up)
+        why = s.lost->why.c_str();
     const std::string kept = why != nullptr ? why : "";
     close(s, kept.empty() ? nullptr : kept.c_str());
+}
+
+int port_coop_holds_game(void) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    return s.lost && !s.hosting && !s.lost->given_up && s.request == PORT_COOP_NO_REQUEST && !(s.room && s.room->stage() == Stage::arriving);
 }
 
 PortCoopStage port_coop_stage(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
+    if (s.lost && !(s.room && s.room->stage() == Stage::arriving))
+        return s.lost->given_up ? PORT_COOP_STAGE_OVER : PORT_COOP_STAGE_REJOINING;
     if (!s.room)
         return PORT_COOP_STAGE_NONE;
     switch (s.room->stage()) {
@@ -572,10 +714,15 @@ int port_coop_poll(int may_change_world) {
     const std::uint32_t now = now_ms();
     if (s.list && now - s.list_wanted_ms > kListKeptMs)
         forget_list(s);
+    if (s.room) {
+        s.room->set_rules(own_rules());
+        s.room->poll(now, may_change_world != 0);
+    }
+    look_after_room(s, now);
+    if (s.lost)
+        show_start(s);
     if (!s.room)
         return 0;
-    s.room->set_rules(own_rules());
-    s.room->poll(now, may_change_world != 0);
     if (s.room->stage() != Stage::over) {
         show_start(s);
         note_players(s, s.room->players(now));
@@ -632,11 +779,20 @@ uint32_t port_coop_arrival(PortCoopPlace *place) {
     return at.world;
 }
 
+int port_coop_arrival_stays(void) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    return s.room && s.lost && s.room->arrival().world == s.lost->arrival.world && s.room->arrival().wipes == s.lost->arrival.wipes;
+}
+
 void port_coop_arrived(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    if (s.room)
-        s.room->arrived();
+    if (!s.room)
+        return;
+    s.room->arrived();
+    if (s.lost && s.room->stage() == Stage::playing)
+        back_in(s);
 }
 
 void port_coop_tell_pose(const PortCoopPose *pose) {
