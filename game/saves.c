@@ -17,6 +17,7 @@
    port_hands_save_file), and the mods' plugins are told (port_mod_save_file).
 
    Runs on the game's thread. Its state is the program's .bss, so a save state holds it. */
+#include <stdlib.h>
 #include <string.h>
 
 #include "common.h"
@@ -24,6 +25,9 @@
 #include "player/player.h"
 #include "save/save_card.h"
 #include "port/achievements.h"
+#include "quicksave.h"
+#include "randomizer.h"
+#include "saves.h"
 #include "port/automap.h"
 #include "port/hands.h"
 #include "port/mod_api.h"
@@ -46,9 +50,12 @@
 #define MESSAGE_LIST_FAILED 10
 
 extern int save_loaded;
+extern u8 save_image[QUICK_IMAGE_SIZE];
 extern GameStatus game_status;
 extern PlayerState player_state;
 extern PlayTime current_play_time;
+void PlayTime_Update(void);
+void Game_WriteSaveImage(void);
 
 typedef struct {
     s16 kind;         /* CARD_TASK_ */
@@ -217,25 +224,48 @@ static void fill_record(SaveInfo *info) {
     info->numbers[8] = words[11];
     info->numbers[9] = words[19];
     info->play_time = current_play_time;
+    Randomizer_MarkSave(info);
+}
+
+/* Save `save` from the save image `data`, whose first word is its size, and what the port keeps beside it */
+static int write_save(s32 save, const s32 *data) {
+    SaveInfo record;
+
+    fill_record(&record);
+    if (!port_save_write(save, (const uint8_t *)&record, (const uint8_t *)data, (size_t)(u32)data[0])) {
+        return 0;
+    }
+    infos[save] = record;
+    port_automap_save_file(save + 1, 1);
+    port_hands_save_file(save + 1, 1);
+    port_mod_save_file(save + 1, 1); /* the mods' plugins: HL_EVENT_SAVE_WRITTEN (port/include/port/mod_api.h) */
+    return 1;
+}
+
+int Saves_WriteGame(int save) {
+    u8 *kept;
+    int written;
+
+    if (save < 0 || save >= PORT_SAVE_COUNT || !port_saves_available() || (kept = malloc(QUICK_IMAGE_SIZE)) == NULL) {
+        return 0;
+    }
+    memcpy(kept, save_image, QUICK_IMAGE_SIZE); /* (a menu may be using it: as a quick save does) */
+    PlayTime_Update();
+    Game_WriteSaveImage();
+    written = write_save(save, (const s32 *)save_image);
+    memcpy(save_image, kept, QUICK_IMAGE_SIZE);
+    free(kept);
+    return written;
 }
 
 static s32 do_save(void) {
     CardRecord *card = &cards[task.card & 1];
-    SaveInfo record;
 
-    if (!card_usable(task.card) || task.data == NULL) {
+    if (!card_usable(task.card) || task.data == NULL || !write_save(task.save, task.data)) {
         return fail();
     }
-    fill_record(&record);
-    if (!port_save_write(task.save, (const uint8_t *)&record, (const uint8_t *)task.data, (size_t)(u32)task.data[0])) {
-        return fail();
-    }
-    infos[task.save] = record;
     card->has_save_list = 1;
     card->free_clusters = free_clusters();
-    port_automap_save_file(task.save + 1, 1);
-    port_hands_save_file(task.save + 1, 1);
-    port_mod_save_file(task.save + 1, 1); /* the mods' plugins: HL_EVENT_SAVE_WRITTEN (port/include/port/mod_api.h) */
     return 1;
 }
 

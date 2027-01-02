@@ -40,6 +40,8 @@
 #include "model/model.h"
 #include "player/player.h"
 #include "port/automap.h"
+#include "port/randomizer.h"
+#include "randomizer.h"
 #include "port/own_text.h"
 #include "script/script.h"
 #include "port/platform.h"
@@ -225,7 +227,7 @@ static int item_put_out(const MapTables *t, int item) {
     /* MapItem_FindModelSource: the map's item model kinds, up to the first below 0 */
     for (k = 0; k < 0x20 && t->item_kinds[k] >= 0 && t->item_kinds[k] != item_name_defs[item].model_file_number; k++) {
     }
-    if (k == 0x20 || t->item_kinds[k] < 0) {
+    if ((k == 0x20 || t->item_kinds[k] < 0) && Randomizer_FindModelSource(item_name_defs[item].model_file_number) == NULL) {
         return 0;
     }
     if (!MapItem_UniqueNotCarried(item)) {
@@ -410,6 +412,7 @@ static int map_file_read(int map, MapFile *f) {
     }
     f->script = (const u32 *)(f->data + h->script_offset);
     f->end = (const u32 *)(f->data + (f->size & ~3u));
+    port_randomizer_map_read(map, f->data, f->size); /* (a randomized save's items) */
     return 1;
 }
 
