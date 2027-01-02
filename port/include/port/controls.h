@@ -169,6 +169,8 @@ void port_controls_mod_action_used(int action, int used);
 /* a mod's key: presses since the last call, and whether held now */
 int port_controls_mod_presses(int action);
 int port_controls_mod_held(int action);
+/* The action that is a PS2 button, by libpad's bit; -1: none */
+int port_controls_action_of_button(unsigned int bit);
 int port_controls_binding(int action, int slot);
 void port_controls_bind(int action, int slot, int binding);
 int port_controls_is_default(int action);

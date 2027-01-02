@@ -30,10 +30,10 @@ static void mashing(void) {
     int i;
 
     for (i = 0; i < 10; i++) {
-        entries[i] = (PortQuickHistoryEntry){10 * SPAN + 99 - (uint32_t)i, 1};
+        entries[i] = (PortQuickHistoryEntry){10 * SPAN + 99 - (uint32_t)i, 1, 0};
     }
-    entries[10] = (PortQuickHistoryEntry){9 * SPAN + 300, 1};
-    entries[11] = (PortQuickHistoryEntry){8 * SPAN + 300, 1};
+    entries[10] = (PortQuickHistoryEntry){9 * SPAN + 300, 1, 0};
+    entries[11] = (PortQuickHistoryEntry){8 * SPAN + 300, 1, 0};
     CHECK(port_quick_history_choose(entries, 12, keep) == 5);
     for (i = 0; i < 3; i++) {
         CHECK(keep[i]);
@@ -51,7 +51,7 @@ static void spans_capped(void) {
     int i;
 
     for (i = 0; i < 20; i++) {
-        entries[i] = (PortQuickHistoryEntry){(uint32_t)(20 - i) * SPAN, 1};
+        entries[i] = (PortQuickHistoryEntry){(uint32_t)(20 - i) * SPAN, 1, 0};
     }
     CHECK(port_quick_history_choose(entries, 20, keep) == PORT_QUICK_HISTORY_SPANS);
     for (i = 0; i < 20; i++) {
@@ -68,7 +68,7 @@ static void map_leaves(void) {
     int i;
 
     for (i = 0; i < 8; i++) {
-        entries[i] = (PortQuickHistoryEntry){5 * SPAN + 500 - (uint32_t)i, maps[i]};
+        entries[i] = (PortQuickHistoryEntry){5 * SPAN + 500 - (uint32_t)i, maps[i], 0};
     }
     CHECK(port_quick_history_choose(entries, 8, keep) == 5);
     for (i = 0; i < 8; i++) {
@@ -83,7 +83,7 @@ static void leaves_capped(void) {
     int i, leaves = 0;
 
     for (i = 0; i < 20; i++) {
-        entries[i] = (PortQuickHistoryEntry){SPAN + 500 - (uint32_t)i, i % 2};
+        entries[i] = (PortQuickHistoryEntry){SPAN + 500 - (uint32_t)i, i % 2, 0};
     }
     CHECK(port_quick_history_choose(entries, 20, keep) == PORT_QUICK_HISTORY_NEWEST + PORT_QUICK_HISTORY_MAP_LEAVES);
     for (i = PORT_QUICK_HISTORY_NEWEST; i < 20; i++) {
@@ -118,7 +118,7 @@ static void long_session(void) {
     uint32_t t;
 
     for (t = 30; t <= 3 * 3600; t += 30) {
-        PortQuickHistoryEntry save = {t, (int32_t)(t / 300)};
+        PortQuickHistoryEntry save = {t, (int32_t)(t / 300), 0};
 
         count = add_and_thin(list, count, save);
         CHECK(count <= PORT_QUICK_HISTORY_MAX);
@@ -129,7 +129,7 @@ static void long_session(void) {
     }
     t -= 30;
     for (i = 0; i < 30; i++) {
-        count = add_and_thin(list, count, (PortQuickHistoryEntry){t, (int32_t)(t / 300)});
+        count = add_and_thin(list, count, (PortQuickHistoryEntry){t, (int32_t)(t / 300), 0});
     }
     CHECK(count <= PORT_QUICK_HISTORY_MAX);
     {
@@ -142,8 +142,26 @@ static void long_session(void) {
     }
 }
 
+/* The last three rooms' saves stay however much is saved in them */
+static void before_coop(void) {
+    PortQuickHistoryEntry list[MOST];
+    int count = 0, left = 0, i, room;
+
+    for (room = 0; room < 5; room++) {
+        count = add_and_thin(list, count, (PortQuickHistoryEntry){SPAN, 1, 1});
+        for (i = 0; i < 20; i++) {
+            count = add_and_thin(list, count, (PortQuickHistoryEntry){SPAN, 1, 0});
+        }
+    }
+    for (i = 0; i < count; i++) {
+        left += list[i].before_coop;
+    }
+    CHECK(left == PORT_QUICK_HISTORY_BEFORE_COOP && count <= PORT_QUICK_HISTORY_MAX);
+}
+
 int main(void) {
     none();
+    before_coop();
     mashing();
     spans_capped();
     map_leaves();

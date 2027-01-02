@@ -23,3 +23,5 @@ retry() {
 retry git submodule update --init --depth 1
 retry git -C third_party/parallel-gs submodule update --init Granite
 retry git -C third_party/parallel-gs/Granite submodule update --init third_party/volk third_party/khronos/vulkan-headers
+# co-op's libraries (cmake/verdite_online.cmake); Mbed TLS's framework is for its own tests
+retry git -C third_party/libdatachannel submodule update --init --depth 1 deps/plog deps/usrsctp deps/libjuice

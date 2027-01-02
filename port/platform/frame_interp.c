@@ -1211,6 +1211,8 @@ typedef struct {
     int world_seen;   /* a world mark has been seen */
     int sky;          /* the runs from here are the sky's (PORT_FRAME_INTERP_SKY) */
     int frame_only;   /* the vertices from here are the frame's only (PORT_FRAME_INTERP_FRAME_ONLY) */
+    int pinned;       /* the 2D from here goes with a place in the world (PORT_FRAME_INTERP_PIN) ... */
+    float pin[6];     /* ... at pin[0..2] in this frame, pin[3..5] in the one before */
     Camera camera;    /* SCAN: the first world mark's camera */
     MouseTurn mouse_spent; /* SCAN: and the mouse turn the game had spent then (instant mouse look) */
     Screen screen;
@@ -1326,6 +1328,14 @@ static void mark(Walk *w, uint64_t value) {
     }
     if (index == PORT_FRAME_INTERP_SKY) {
         w->sky = bits != 0;
+        return;
+    }
+    if (index >= PORT_FRAME_INTERP_PIN_NOW && index < PORT_FRAME_INTERP_PIN) {
+        memcpy(&w->pin[index - PORT_FRAME_INTERP_PIN_NOW], &bits, 4);
+        return;
+    }
+    if (index == PORT_FRAME_INTERP_PIN) {
+        w->pinned = bits != 0 && w->world_seen;
         return;
     }
     if (index == PORT_FRAME_INTERP_FRAME_ONLY) {
@@ -2481,6 +2491,55 @@ static void gpu_mesh_vertex(Walk *w, GifWalk *p, const uint8_t *q, int xyzf, con
     p->win[0] = w->kick;
 }
 
+/* ---- 2D pinned to a place in the world (PORT_FRAME_INTERP_PIN: the names over the co-op players' heads) ----
+   It moves on the screen as its place does, seen from the picture's camera (the mouse's late turn too), t of the way
+   from where the place was in the frame before; its size and shape stay. Its vertices are game/hud_packet.h's, by A+D. */
+static int interp_still(void);
+
+static void pin_places(const Walk *w, double now[3], double was[3]) {
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        now[i] = w->pin[i];
+        was[i] = w->pin[3 + i];
+    }
+}
+
+static void gpu_pinned_vertex(Walk *w) {
+    GsnInterpMove *e = gpu_move(w);
+    double now[3], was[3], v[3];
+    int i;
+
+    pin_places(w, now, was);
+    interp_place_in_view(&w->camera, now, v);
+    if (!(v[2] > 0)) {
+        return; /* (as it is) */
+    }
+    e->w[0] = GSN_IM_3D | GSN_IM_VIEW | GSN_IM_WORLD | GSN_IM_OBJ | GSN_IM_PINNED;
+    e->w[1] = e->w[2] = e->w[3] = GSN_IM_NONE;
+    e->w[7] = float_bits(v[2]);
+    for (i = 0; i < 3; i++) {
+        e->w[4 + i] = float_bits(v[i]);
+        e->w[8 + i] = float_bits(was[i] - now[i]);
+        e->w[11 + i] = float_bits(now[i] - was[i]);
+    }
+}
+
+/* (XYZ2's or XYZF2's value, by A+D) */
+static void move_pinned_vertex(const Walk *w, uint64_t *value) {
+    double now[3], was[3], shift[2], x, y;
+
+    pin_places(w, now, was);
+    if (!interp_place_shift(&w->camera, &w->mid, w->screen.sx, w->screen.sy, was, now, w->t, shift)) {
+        return;
+    }
+    x = floor((double)(*value & 0xFFFF) + shift[0] * 16.0 + 0.5);
+    y = floor((double)((*value >> 16) & 0xFFFF) + shift[1] * 16.0 + 0.5);
+    x = x < 0 ? 0 : x > 65535 ? 65535 : x; /* (past the guard band: off the screen all the same) */
+    y = y < 0 ? 0 : y > 65535 ? 65535 : y;
+    *value = (*value & ~(uint64_t)0xFFFFFFFF) | (uint64_t)x | (uint64_t)y << 16;
+}
+
 /* One record: in REPLAY, data is the copy to send, and is changed (uploads left out are taken out of
    it). Returns the bytes left. */
 static size_t walk_record(Walk *w, const KeptPacket *r, uint8_t *data) {
@@ -2695,10 +2754,16 @@ static size_t walk_record(Walk *w, const KeptPacket *r, uint8_t *data) {
                     reg += 8; /* (XYZF3, XYZ3: exact_kick) */
                 }
                 if (reg == 0x4 || reg == 0x5 || reg == 0xC || reg == 0xD) {
-                    if (w->gpu) {
+                    int pinned = w->pinned && w->mode == REPLAY && !w->exact && !interp_still() && draws_frame(w, p->prim);
+
+                    if (w->gpu && pinned) {
+                        gpu_pinned_vertex(w);
+                    } else if (w->gpu) {
                         gpu_move(w);
+                    } else if (pinned) {
+                        move_pinned_vertex(w, &v[0]);
                     }
-                    w->kick++; /* (a vertex kick by A+D: never moved) */
+                    w->kick++; /* (a vertex kick by A+D: moved only where it is pinned) */
                 }
                 ad_write(w, p, &reg, &v[0]);
                 v[1] = (v[1] & ~(uint64_t)0xFF) | reg;

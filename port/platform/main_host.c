@@ -21,6 +21,7 @@
        --clock DATE      the disc drive's clock, YYYY-MM-DDTHH:MM:SS (Japan's time), not the host's
        --headless        no SDL at all: no window, and the GS draws only for --dump-frames and
                          GS captures (--gs-capture-at, KF4_DEBUG_AT)
+       --discord-join    Discord started the game for an invite to a co-op room: it is joined (the launcher passes this on)
        --no-gs           draw nothing (VIF1 and VU1 still run)
        --renderer NAME   who draws: scene (the default: the scene renderer, port/gs/scene/), pc (the
                          PC renderer it replaces, port/gs/pc/) or gs (paraLLEl-GS, the accurate GS,
@@ -252,6 +253,7 @@
 #include "port/host.h"
 #include "port/host_load.h"
 #include "port/disc_fixes.h"
+#include "port/discord_presence.h"
 #include "port/disc_release.h"
 #include "port/platform.h"
 #include "port/play_priority.h"
@@ -361,7 +363,7 @@ static void usage(const char *program) {
             "          [--glyphs auto|original|playstation|xbox|gamecube|wii|keyboard] [--scene-depth high|low|unsettled]\n"
             "          [--native-layer-z tolerant|ps2]\n"
             "          [--native-wave-uvs ps2|gpu|cpu|late] [--sky modern|ps2] [--reflection-clip on|off]\n"
-            "          [--arachnophobia on|off]\n"
+            "          [--arachnophobia on|off] [--discord-join]\n"
             "          [--test-dma-wait]\n"
             "          [--vu1 hle|interp|check] [--frame-rate 30|40|45|60|120|144|240|monitor|unlocked]\n"
             "          [--draw-distance 1|1.5|2|4|max] [--draw-distance-sky ps2|push]\n",
@@ -468,6 +470,10 @@ static void parse_options(int argc, char **argv) {
         }
         if (strcmp(option, "--headless") == 0) {
             port_options.headless = 1;
+            continue;
+        }
+        if (strcmp(option, "--discord-join") == 0) {
+            port_discord_expect_join();
             continue;
         }
         if (strcmp(option, "--no-gs") == 0) {

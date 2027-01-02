@@ -408,6 +408,15 @@ int port_controls_menu_keys_of(int action) {
     return menu_buttons_shown(bindings, action, 0);
 }
 
+int port_controls_action_of_button(unsigned int bit) {
+    for (int action = 0; bit != 0 && action < ACTION_COUNT; action++) {
+        if (actions[action].bit == bit) {
+            return action;
+        }
+    }
+    return -1;
+}
+
 int port_controls_binding(int action, int slot) {
     if (action < 0 || action >= ACTION_COUNT || slot < 0 || slot >= BINDING_SLOTS) {
         return BINDING_NONE;

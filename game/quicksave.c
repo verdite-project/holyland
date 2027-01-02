@@ -45,8 +45,10 @@
 #include "port/quicksave.h"
 #include "port/teleport.h"
 #include "port/update_offer.h"
+#include "coop.h"
+#include "quicksave.h"
 
-#define SAVE_IMAGE_SIZE 0x20000
+#define SAVE_IMAGE_SIZE QUICK_IMAGE_SIZE
 #define SAVE_IMAGE_MAGIC 0x15400
 #define MAP_ORIGIN_COUNT 32 /* MapSlot.origins: 0x200 bytes of the map file (Map_ParseFile) */
 
@@ -523,11 +525,16 @@ static const char *why_not_now(void) {
     return NULL;
 }
 
+const char *Quick_WhyNotNow(void) {
+    return why_not_now();
+}
+
 static void quick_save(void) {
     PortQuickInfo info;
     u8 *kept = malloc(SAVE_IMAGE_SIZE);
     u32 size;
-    const char *why = why_not_now();
+    int written, to_slot = port_quick_to_slot();
+    const char *why = Coop_WhyNot(0) != NULL ? Coop_WhyNot(0) : why_not_now();
 
     if (why != NULL || kept == NULL) {
         free(kept);
@@ -541,9 +548,12 @@ static void quick_save(void) {
     fill_info(&info); /* the play time just read */
     size = *(u32 *)(save_image + 4);
     /* the blocks, then their byte sums (one per 128 bytes) */
-    port_quick_write(save_image, size + size / 128, &info);
+    written = port_quick_write(save_image, size + size / 128, &info);
     memcpy(save_image, kept, SAVE_IMAGE_SIZE);
     free(kept);
+    if (written && to_slot) {
+        Coop_GameSaved();
+    }
 }
 
 /* Puts a quick save's image where loading a save puts it: 1 when the game's check passes */
@@ -586,6 +596,7 @@ static int quick_load_image(void) {
    and the first vblank after is the top of the main loop's first frame: the player stands where the
    game put him, before the frame moves him */
 void kf4_quick_vblank(void) {
+    Coop_Vblank();
     if (placed_check && !save_loaded) {
         PortQuickInfo now;
 
@@ -672,6 +683,85 @@ static void teleport(void) {
     leave_for_image();
 }
 
+/* ---- The game's image in memory, for co-op (quicksave.h) ---- */
+
+static u8 live_maps_kept[2];
+static int no_live_maps;
+
+void Quick_NoLiveMaps(int none) {
+    int slot;
+
+    for (slot = 0; slot < 2 && none != no_live_maps; slot++) {
+        if (none) {
+            live_maps_kept[slot] = map_slots[slot].loaded;
+            map_slots[slot].loaded = 0;
+        } else {
+            map_slots[slot].loaded = live_maps_kept[slot];
+        }
+    }
+    no_live_maps = none;
+}
+
+void Quick_TakeImage(u8 *image) {
+    u8 *kept = malloc(SAVE_IMAGE_SIZE);
+
+    if (kept != NULL) {
+        memcpy(kept, save_image, SAVE_IMAGE_SIZE);
+    }
+    PlayTime_Update();
+    Game_WriteSaveImage();
+    memcpy(image, save_image, SAVE_IMAGE_SIZE);
+    if (kept != NULL) {
+        memcpy(save_image, kept, SAVE_IMAGE_SIZE);
+    }
+    free(kept);
+}
+
+/* save_image holds a whole image: the session starts from it, the player put on the floor */
+static void restart_from_save_image(PortQuickInfo *info) {
+    info->made_up = 1;
+    info->map_count = 0;
+    info->neighbour_known = 0;
+    info->neighbour_origin = -1;
+    info->neighbour_map = -1;
+    save_loaded = 1;
+    placed_check = 0; /* (that check's words are for a quick load the player asked for) */
+    neighbour_due = 1;
+    loaded_info = *info;
+    leave_for_image();
+}
+
+void Quick_RestartFrom(const u8 *image) {
+    PortQuickInfo info;
+
+    fill_info(&info);
+    memcpy(save_image, image, SAVE_IMAGE_SIZE);
+    restart_from_save_image(&info);
+}
+
+void Quick_RestartOnMap(int map) {
+    PortQuickInfo info;
+    MapSlot *slot = &map_slots[current_map_slot];
+    u8 kept_tag = slot->tag;
+
+    if (!no_live_maps) {
+        MapObject_SaveAllFlags();
+    }
+    slot->tag = (u8)map;
+    PlayTime_Update();
+    {
+        u8 loaded[2] = {map_slots[0].loaded, map_slots[1].loaded};
+
+        map_slots[0].loaded = map_slots[1].loaded = 0;
+        Game_WriteSaveImage();
+        fill_info(&info);
+        map_slots[0].loaded = loaded[0];
+        map_slots[1].loaded = loaded[1];
+    }
+    slot->tag = kept_tag;
+    restart_from_save_image(&info);
+}
+
 void Cheat_Poll(void);
 void Automap_Poll(void);
 void Hands_Poll(void);
@@ -682,6 +772,15 @@ void Quick_PollGame(void) {
     Cheat_Poll(); /* the debug cheats (game/cheats.c) */
     Automap_Poll(); /* the automap mod (game/automap.c) */
     Hands_Poll(); /* the hands mod (game/hands.c) */
+    Coop_PollGame(); /* co-op (game/coop.c) */
+    if (wanted == PORT_QUICK_TELEPORT || wanted == PORT_QUICK_LOAD) {
+        const char *why = Coop_WhyNot(1);
+
+        if (why != NULL) {
+            port_quick_refuse(why);
+            return;
+        }
+    }
 
     if (wanted == PORT_QUICK_SAVE) {
         quick_save();
@@ -709,6 +808,9 @@ int Quick_PollTitle(void) {
     port_hands_title(); /* the hands mod: the same (game/hands.c) */
     port_mod_title(); /* the mods' plugins: HL_EVENT_TITLE (port/include/port/mod_api.h) */
     port_update_title(); /* a new release: the offer to update, once (port/overlay/update_badge.cpp) */
+    if (Coop_PollTitle()) { /* co-op (game/coop.c) */
+        return 1;
+    }
     if (wanted == PORT_QUICK_SAVE || wanted == PORT_QUICK_TELEPORT) {
         port_quick_refuse(OWN_WORD("no game is being played"));
     } else if (wanted == PORT_QUICK_LOAD) {

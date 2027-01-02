@@ -50,6 +50,9 @@
 #endif
 
 #include "port/achievements.h"
+#include "port/coop.h"
+#include "port/own_text.h"
+#include "port/player_ui.h"
 #include "port/disc_release.h"
 #include "port/audio.h"
 #include "port/file_replace.h"
@@ -992,6 +995,12 @@ void port_state_host(void) {
         load(load_slot, load_path);
     }
     kind = __atomic_load_n(&request, __ATOMIC_ACQUIRE);
+    if (kind != REQUEST_NONE && port_coop_stage() != PORT_COOP_STAGE_NONE) {
+        /* a state holds one machine's game, not the room's */
+        __atomic_store_n(&request, REQUEST_NONE, __ATOMIC_RELEASE);
+        port_player_ui_notice(port_own_text(OWN_WORD("leave the co-op room first")), 5000);
+        return;
+    }
     if (kind == REQUEST_LOAD) {
         int slot = __atomic_load_n(&request_slot, __ATOMIC_RELAXED);
 

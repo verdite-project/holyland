@@ -184,6 +184,10 @@ static void item_name(int item, char *out, size_t size) {
     }
 }
 
+void Automap_ItemName(int item, char *out, size_t size) {
+    item_name(item, out, size);
+}
+
 /* What a map's markers are made from besides its objects and spawns, for the map in a slot (map_tables) or in a
    file (the browser) */
 typedef struct {

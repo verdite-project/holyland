@@ -55,7 +55,9 @@ the first start), for checking the pages without a screenshot of the desktop. `-
 
 A mods site link, `holyland holyland://install/<id>`, is handed to the game's Mods tab: put in `mod-link.txt`, then
 the launcher exits if a game is running, or starts it as usual (docs/port/MODS.md, "Installing from the mods site").
-A release registers the link for the player at each start (`Platform::register_mod_links`).
+A release registers the link for the player at each start (`Platform::register_link`), and Discord's
+`discord-<application>://` when there is an application (`port/include/port/discord_presence.h`): Discord starts Holyland with it
+for an invite to a co-op room, and the launcher passes `--discord-join` on to the game.
 
 The game runs with `KF4_LAUNCHER=1`. Its Restart Holyland? (mod changes) exits with `PORT_EXIT_RESTART` (71,
 `port/include/port/exit_codes.h`), and the launcher starts it again with the same disc and options, with no crash page.

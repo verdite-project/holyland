@@ -62,6 +62,7 @@
 #define QUICK_HEADER_SIZE 40u
 #define QUICK_INFO_SIZE PORT_QUICK_INFO_SIZE
 #define QUICK_INFO_SIZE_MIN PORT_QUICK_INFO_SIZE_MIN
+#define LISTED_INFO_SIZE PORT_QUICK_INFO_SIZE_FLAGS /* of it, what a list of saves needs */
 #define QUICK_IMAGE_MAGIC 0x15400u
 #define QUICK_IMAGE_MAX 0x20000u
 #define REQUEST_VBLANKS 60 /* a key's request that the game has not taken by then is dropped */
@@ -72,6 +73,7 @@ typedef struct {
     int kind;          /* PORT_QUICK_ */
     int slot;          /* or a file: */
     const char *path;
+    int before_coop;   /* (a save) port_quick_request_save_before_coop's */
     int patient;       /* the command line's: waits until the game can, and is never dropped */
     uint64_t asked_at; /* the vblank it was asked at */
     /* a teleport's (port/include/port/teleport.h): where to */
@@ -273,7 +275,7 @@ int port_quick_info(int slot, PortQuickInfo *info) {
 }
 
 int port_quick_file_info(const char *path, PortQuickInfo *info) {
-    uint8_t head[QUICK_HEADER_SIZE + QUICK_INFO_SIZE_MIN]; /* what the menu lists */
+    uint8_t head[QUICK_HEADER_SIZE + LISTED_INFO_SIZE]; /* what the menu lists */
     uint32_t image_size, info_size;
     FILE *file;
     int ok;
@@ -285,7 +287,7 @@ int port_quick_file_info(const char *path, PortQuickInfo *info) {
     ok = fread(head, sizeof(head), 1, file) == 1 && check_header(head, &image_size, &info_size) == NULL;
     fclose(file);
     if (ok) {
-        port_quick_info_unpack(head + QUICK_HEADER_SIZE, QUICK_INFO_SIZE_MIN, info);
+        port_quick_info_unpack(head + QUICK_HEADER_SIZE, info_size < LISTED_INFO_SIZE ? info_size : LISTED_INFO_SIZE, info);
     }
     return ok;
 }
@@ -298,6 +300,7 @@ static void ask(int kind, int slot, const char *path, int patient) {
     request.slot = slot;
     request.path = path;
     request.patient = patient;
+    request.before_coop = 0;
     request.asked_at = port_vblank_count();
     request_name(name, sizeof(name), &request);
     set_message(kind == PORT_QUICK_SAVE   ? OWN_WORD("saving %s asked for")
@@ -319,6 +322,14 @@ void port_quick_request_save_file(const char *path) {
 
     snprintf(kept, sizeof(kept), "%s", path);
     ask(PORT_QUICK_SAVE, -1, kept, 0);
+}
+
+void port_quick_request_save_before_coop(void) {
+    static char kept[1100];
+
+    port_quick_history_next_path(kept, sizeof(kept));
+    ask(PORT_QUICK_SAVE, -1, kept, 0);
+    request.before_coop = 1;
 }
 
 void port_quick_request_load_file(const char *path) {
@@ -433,12 +444,16 @@ static void keep_in_history(const uint8_t *header, const uint8_t *info, const ui
     port_quick_history_added();
 }
 
+int port_quick_to_slot(void) {
+    return request.path == NULL;
+}
+
 int port_quick_write(const uint8_t *image, size_t size, const PortQuickInfo *game_info) {
     char path[1024], name[1100], state[1100], history_state[1100];
     uint8_t header[QUICK_HEADER_SIZE];
     uint8_t info[QUICK_INFO_SIZE];
     PortQuickInfo stamped = *game_info;
-    int slot = request.path == NULL ? request.slot : -1;
+    int slot = request.path == NULL ? request.slot : -1, before_coop = request.before_coop;
 
     request_name(name, sizeof(name), &request);
     request.kind = PORT_QUICK_NONE;
@@ -447,6 +462,7 @@ int port_quick_write(const uint8_t *image, size_t size, const PortQuickInfo *gam
         return 0;
     }
     stamped.time = (int64_t)time(NULL);
+    stamped.before_coop = before_coop;
     port_quick_info_pack(info, &stamped);
     memset(header, 0, sizeof(header));
     memcpy(header, QUICK_MAGIC, 8);
@@ -470,6 +486,9 @@ int port_quick_write(const uint8_t *image, size_t size, const PortQuickInfo *gam
         keep_in_history(header, info, image, size, history_state, sizeof(history_state));
         /* at the next vblank: the exact state, and its copy in the history */
         port_state_request_save_file_and_copy(state, history_state);
+    }
+    if (before_coop) {
+        port_quick_history_added();
     }
     port_mod_quick_saved(path); /* the mods' plugins: HL_EVENT_SAVE_WRITTEN (port/include/port/mod_api.h) */
     port_event("quick saved to %s: map %02X pos %.2f,%.2f,%.2f heading %.3f look %.3f hp %d mp %d neighbour %02X "

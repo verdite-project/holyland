@@ -15,6 +15,7 @@ struct LaunchOptions {
                                          // on stdout (RecompLauncher's setup step, recomplauncher.json)
     std::string disc;                    // --disc PATH, or a path given alone
     std::string mod_link;                // holyland://install/<id>: handed to the game (port/include/port/mod_link_request.hpp)
+    bool discord_join = false;           // discord-<application>://: Discord wants the game for an invite (--discord-join)
     std::vector<std::string> game_args;  // after "--": passed to the game
     std::vector<std::string> args;       // every argument as given: the new launcher's, after an update
 };

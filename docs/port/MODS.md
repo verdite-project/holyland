@@ -80,7 +80,7 @@ launcher, which hands it to the game; the game's Mods tab does the rest:
    Install puts it in the mods folder; it is used from the next start. If anything fails the page says why, with
    Try Again, Open the Mod's Page and Back. The download is removed once the page is left.
 
-The link is registered for the player at each start of a release (`launcher/platform.h`, `register_mod_links`):
+The link is registered for the player at each start of a release (`launcher/platform.h`, `register_link`):
 on Windows `HKEY_CURRENT_USER\Software\Classes\holyland` (the installer writes the same keys and removes them on
 uninstall: `packaging/windows/installer.iss`); on Linux `~/.local/share/applications/holyland-link.desktop`, pointing
 at the AppImage, made the handler with `xdg-mime`. The AppImage's own desktop entry names the link too, for tools that

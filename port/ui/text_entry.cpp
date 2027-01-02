@@ -13,12 +13,13 @@ bool continues(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; 
 
 } // namespace
 
-void TextEntry::begin(const char *field, std::string text, Look look, std::size_t most_bytes, Done done) {
+void TextEntry::begin(const char *field, std::string text, Look look, std::size_t most_bytes, Done done, std::string_view letters) {
     field_ = field;
     text_ = std::move(text);
     look_ = look;
     most_bytes_ = most_bytes;
     done_ = std::move(done);
+    letters_ = letters;
 }
 
 void TextEntry::type(std::string_view utf8) {
@@ -38,6 +39,29 @@ void TextEntry::erase() {
         text_.pop_back();
 }
 
+void TextEntry::step_letter(int by) {
+    if (!active() || !has_letters())
+        return;
+    if (text_.empty()) {
+        add_letter();
+        return;
+    }
+    const std::size_t at = letters_.find(text_.back());
+    if (at == std::string_view::npos) {
+        add_letter(); // (typed, and none of these: it stays)
+        return;
+    }
+    const int count = int(letters_.size());
+    text_.back() = letters_[std::size_t(((int(at) + by) % count + count) % count)];
+}
+
+void TextEntry::add_letter() {
+    if (!active() || !has_letters() || text_.size() >= most_bytes_)
+        return;
+    const bool again = !text_.empty() && letters_.find(text_.back()) != std::string_view::npos;
+    text_ += again ? text_.back() : letters_.front();
+}
+
 void TextEntry::accept() {
     if (!active())
         return;
@@ -53,6 +77,7 @@ void TextEntry::end() {
     field_ = nullptr;
     text_.clear();
     done_ = nullptr;
+    letters_ = {};
 }
 
 std::string TextEntry::shown() const {

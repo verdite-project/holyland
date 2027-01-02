@@ -24,6 +24,7 @@
 #include "ui/menu.h"
 #include "port/hands.h"
 #include "port/platform.h"
+#include "coop_gear.h"
 #include "hands_cross.h"
 #include "hands_put.h"
 
@@ -84,6 +85,15 @@ static int shield_owned(int shield) {
     }
     return shield > 0 && shield < SHIELDS && item_counts[ITEM_WORN_FIRST + shield] != 0 &&
            (item_name_defs[ITEM_WORN_FIRST + shield].state & 1) && worn_item_level_records[shield].in_smith_rings == 0;
+}
+
+/* Owned and not on another player of a co-op room (game/coop_gear.h); it stays in its slot until they take it off */
+static int weapon_free(int weapon) {
+    return weapon_owned(weapon) && !CoopGear_AnothersNow(ITEM_WEAPON_FIRST + weapon);
+}
+
+static int shield_free(int shield) {
+    return shield_owned(shield) && !CoopGear_AnothersNow(ITEM_WORN_FIRST + shield);
 }
 
 /* ui/menu_screens.c's SPELL_IS_SET: three spells to a slot of spell_levels, numbered from 1 */
@@ -174,7 +184,7 @@ static void weapon_put_in_hand(int weapon) {
         *away = player_state.equipment[EQUIP_SHIELD];
         player_state.equipment[EQUIP_SHIELD] = ITEM_WORN_INDEX(ITEM_SHIELD_NONE);
     } else if (one_handed(weapon) && player_state.equipment[EQUIP_SHIELD] == ITEM_WORN_INDEX(ITEM_SHIELD_NONE) &&
-               *away != 0 && shield_owned(*away)) {
+               *away != 0 && shield_free(*away)) {
         player_state.equipment[EQUIP_SHIELD] = *away;
         *away = 0;
     }
@@ -273,7 +283,7 @@ static void hotkey_put_in_hand(int value) {
 }
 
 static const HandRules rules[HAND_COUNT] = {
-    [HAND_WEAPON] = {"weapon", &equip_weapon_list, weapon_held, weapon_owned, weapon_owned, weapon_entry, weapon_value,
+    [HAND_WEAPON] = {"weapon", &equip_weapon_list, weapon_held, weapon_owned, weapon_free, weapon_entry, weapon_value,
                      weapon_put_in_hand},
     [HAND_SPELL] = {"spell", &equip_spell_list, spell_held, spell_kept, spell_kept, spell_entry, spell_value,
                     spell_put_in_hand},

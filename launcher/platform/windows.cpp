@@ -609,23 +609,23 @@ public:
         return port::https_download(url, to, max_bytes, user_agent, progress);
     }
 
-    // HKEY_CURRENT_USER\Software\Classes\holyland, as the installer writes it (packaging/windows/installer.iss),
+    // HKEY_CURRENT_USER\Software\Classes\<scheme>, as the installer writes it (packaging/windows/installer.iss),
     // so a zip's copy has the links too, and a copy moved elsewhere takes them over
-    void register_mod_links() const override {
+    void register_link(const SystemLink &link) const override {
         fs::path exe = program_path();
         if (exe.empty())
             return;
-        const std::wstring key = L"Software\\Classes\\holyland";
+        const std::wstring key = L"Software\\Classes\\" + widen(link.scheme);
         const std::wstring command = L"\"" + exe.wstring() + L"\" \"%1\"";
         if (registry_text(HKEY_CURRENT_USER, key + L"\\shell\\open\\command", L"") == command &&
             registry_text(HKEY_CURRENT_USER, key, L"URL Protocol"))
             return;
-        bool written = set_registry_text(HKEY_CURRENT_USER, key, L"", L"URL:Holyland mod install link") &&
+        bool written = set_registry_text(HKEY_CURRENT_USER, key, L"", L"URL:" + widen(link.title)) &&
                        set_registry_text(HKEY_CURRENT_USER, key, L"URL Protocol", L"") &&
                        set_registry_text(HKEY_CURRENT_USER, key + L"\\DefaultIcon", L"", L"\"" + exe.wstring() + L"\",0") &&
                        set_registry_text(HKEY_CURRENT_USER, key + L"\\shell\\open\\command", L"", command);
         if (written)
-            std::fprintf(stderr, "[%s] install links registered for %ls\n", kProductId, exe.c_str());
+            std::fprintf(stderr, "[%s] %s links registered for %ls\n", kProductId, link.scheme.c_str(), exe.c_str());
     }
 
     std::unique_ptr<Installation> installation(std::string &why) const override {

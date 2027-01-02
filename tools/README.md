@@ -36,6 +36,7 @@
 | `record_input.py`, `record_input.bat` | a session recorded as it is played (`--record-input`, the player's settings and PC controls on) and replayed headless, byte for byte: to see what a player saw, and to bisect it (below) |
 | `own_text.py` | Holyland's own words: `check` (the `own_text_complete` test) finds the English the code shows and names any a language in `port/text/` lacks, a format whose conversions differ, and text translated in pieces; `list`, `missing LANG` (JSON to translate), `merge LANG FILE.json`, `tidy` (unused ones dropped); docs/port/DISCS.md, "Holyland's own words" |
 | `text_glossary.py` | the three discs' menu words, item names and spell names side by side (US, the European disc's five languages, Japanese) as a table, for translating Holyland's own words in the disc's terms: `python3 tools/text_glossary.py --us US.iso --europe PAL.iso --japan JP.iso > glossary.tsv` |
+| `coop_motions/` | co-op: what the other players' figures do with each weapon. `motions.py` says it in plain terms (where the hand and the blade are at each moment, how the trunk and feet go); `solve.py [names] [--afresh] [--report]` finds the arms' joints for that, within what joints can do and clear of the body, keeps them in `solved.json` and writes `game/coop_motions.c` (committed; made again only to change a motion). Needs numpy, clang and a folder of files from the disc (`KF4_COOP_FILES`: `kit.py`) |
 | `build_rev.cmake` | (the build runs it) writes `build_rev.h`, the commit a GS capture names |
 
 ## record_input.py: record a session, replay it, bisect

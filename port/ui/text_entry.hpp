@@ -10,15 +10,24 @@
 
 namespace ui {
 
+// What a controller steps through for a name, and for a co-op room's code (port/coop/coop_wire.cpp's letters)
+inline constexpr std::string_view name_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ";
+inline constexpr std::string_view code_letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 class TextEntry {
 public:
     enum class Look { plain, hidden }; // hidden: a star for each letter
     using Done = std::function<void(const std::string &text)>;
 
     // `field`: whose line it is (field()), a name that outlives the entry
-    void begin(const char *field, std::string text, Look look, std::size_t most_bytes, Done done);
+    // `letters`: the ASCII ones a controller steps through; empty: typed only
+    void begin(const char *field, std::string text, Look look, std::size_t most_bytes, Done done, std::string_view letters = {});
     void type(std::string_view utf8); // (control characters, a pasted line's end among them, are left out)
     void erase();                     // the last letter
+    // With a controller (has_letters()): the last letter changed for the one `by` places on, and one more like it added
+    void step_letter(int by);
+    void add_letter();
+    bool has_letters() const { return !letters_.empty(); }
     void accept();                    // ends it: Done has the text
     void cancel();                    // ends it: nothing is done
 
@@ -36,6 +45,7 @@ private:
     Look look_ = Look::plain;
     std::size_t most_bytes_ = 0;
     Done done_;
+    std::string_view letters_; // (outlives the entry)
 };
 
 // The menu's own

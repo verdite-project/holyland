@@ -10,7 +10,8 @@
        that have one;
      - the last save on a map before a save on another, for the last PORT_QUICK_HISTORY_MAP_LEAVES of those older
        than the newest.
-   At most PORT_QUICK_HISTORY_MAX files (the three overlap, so fewer in practice).
+     - the newest PORT_QUICK_HISTORY_BEFORE_COOP taken as a co-op room was opened (PortQuickInfo.before_coop).
+   At most PORT_QUICK_HISTORY_MAX files (the four overlap, so fewer in practice).
 
    A file is named history-<n>.kf4quick, n counting up from 1 with each save (the newest has the highest n), a quick
    save file like a slot's (port/platform/quicksave.c), with a copy of the slot's exact save state beside it
@@ -36,12 +37,15 @@ extern "C" {
 #define PORT_QUICK_HISTORY_SPAN_S 600 /* ten minutes of play */
 #define PORT_QUICK_HISTORY_SPANS 6
 #define PORT_QUICK_HISTORY_MAP_LEAVES 4
-#define PORT_QUICK_HISTORY_MAX (PORT_QUICK_HISTORY_NEWEST + PORT_QUICK_HISTORY_SPANS + PORT_QUICK_HISTORY_MAP_LEAVES)
+#define PORT_QUICK_HISTORY_BEFORE_COOP 3
+#define PORT_QUICK_HISTORY_MAX \
+    (PORT_QUICK_HISTORY_NEWEST + PORT_QUICK_HISTORY_SPANS + PORT_QUICK_HISTORY_MAP_LEAVES + PORT_QUICK_HISTORY_BEFORE_COOP)
 
 /* ---- The rule (quick_history_rules.c: no files, for its test) -------------------------------------------------- */
 typedef struct {
     uint32_t play_seconds; /* the game's play time when it was saved */
     int32_t map_tag;       /* the map it was saved on */
+    int32_t before_coop;   /* 1: as a co-op room was opened */
 } PortQuickHistoryEntry;
 
 /* Which of `count` entries, newest first, the history keeps: keep[i] is set to 1 or 0. Returns how many are kept

@@ -34,7 +34,8 @@
                     "smith_jobs": false, "slash_defence": false,
                     "attack_tracking": 0, "sidestep_room": 100, "hud_fade": "off",
                     "bow_reticle": false},
-       "game":     {"language": "fr", "opening_voice": "ja", "skip_logos": false, "discord_presence": false},
+       "game":     {"language": "fr", "opening_voice": "ja", "skip_logos": false, "discord_presence": false, "coop_name": ""},
+       "coop":     {"party_display": true, "enemy_health": 0, "longest_wait": 1, "go_to_friend": true, "enemy_damage": 0, "public": false},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
                     "cheats_shown": false, "setup_version": 1}
      }
@@ -90,6 +91,7 @@
 #include "port/hands.h"
 #include "port/hud_fade.h"
 #include "port/controls.h"
+#include "port/coop.h"
 #include "port/controller_layouts.h"
 #include "port/scene_depth.h"
 #include "port/data_dir.h"
@@ -153,6 +155,9 @@ PortSettings port_settings = {
     .slash_defence = 0,
     .attack_tracking = PORT_ATTACK_TRACKING_AUTO, /* (1x with a controller at the game's turn speed) */
     .sidestep_room = 100,   /* (the PS2's) */
+    .coop_party = 1,
+    .coop_longest_wait = PORT_COOP_WAIT_30,
+    .coop_go_to_friend = 1,
     .fov = 64,
     .game_speed = 1.f,
     .volume = 100,
@@ -808,6 +813,23 @@ void port_settings_load(void) {
     }
     s->bow_reticle = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "bow_reticle", s->bow_reticle);
     s->discord_presence = read_bool(cJSON_GetObjectItemCaseSensitive(document, "game"), "discord_presence", s->discord_presence);
+    {
+        const char *name = read_string(cJSON_GetObjectItemCaseSensitive(document, "game"), "coop_name");
+
+        if (name != NULL && strlen(name) < sizeof(s->coop_name)) {
+            snprintf(s->coop_name, sizeof(s->coop_name), "%s", name);
+        }
+    }
+    {
+        const cJSON *coop = cJSON_GetObjectItemCaseSensitive(document, "coop");
+
+        s->coop_party = read_bool(coop, "party_display", s->coop_party);
+        s->coop_enemy_health = (int)read_number(coop, "enemy_health", s->coop_enemy_health, 0, PORT_COOP_ENEMY_HEALTH_COUNT - 1);
+        s->coop_longest_wait = (int)read_number(coop, "longest_wait", s->coop_longest_wait, 0, PORT_COOP_LONGEST_WAIT_COUNT - 1);
+        s->coop_go_to_friend = read_bool(coop, "go_to_friend", s->coop_go_to_friend);
+        s->coop_enemy_damage = (int)read_number(coop, "enemy_damage", s->coop_enemy_damage, 0, PORT_COOP_ENEMY_DAMAGE_COUNT - 1);
+        s->coop_public = read_bool(coop, "public", s->coop_public);
+    }
     s->skip_logos = read_bool(cJSON_GetObjectItemCaseSensitive(document, "game"), "skip_logos", s->skip_logos);
     overlay = cJSON_GetObjectItemCaseSensitive(document, "overlay");
     s->pause_when_open = read_bool(overlay, "pause_when_open", s->pause_when_open);
@@ -1182,7 +1204,14 @@ void port_settings_save(void) {
     }
     put(section("game"), "opening_voice", cJSON_CreateString(s->opening_voice));
     put(section("mods"), "bow_reticle", cJSON_CreateBool(s->bow_reticle));
+    put(section("game"), "coop_name", cJSON_CreateString(s->coop_name));
     put(section("game"), "discord_presence", cJSON_CreateBool(s->discord_presence));
+    put(section("coop"), "party_display", cJSON_CreateBool(s->coop_party));
+    put(section("coop"), "enemy_health", cJSON_CreateNumber(s->coop_enemy_health));
+    put(section("coop"), "longest_wait", cJSON_CreateNumber(s->coop_longest_wait));
+    put(section("coop"), "go_to_friend", cJSON_CreateBool(s->coop_go_to_friend));
+    put(section("coop"), "enemy_damage", cJSON_CreateNumber(s->coop_enemy_damage));
+    put(section("coop"), "public", cJSON_CreateBool(s->coop_public));
     put(section("game"), "skip_logos", cJSON_CreateBool(s->skip_logos));
     overlay = section("overlay");
     put(overlay, "pause_when_open", cJSON_CreateBool(s->pause_when_open));

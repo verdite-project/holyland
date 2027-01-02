@@ -24,7 +24,7 @@
 #define SUFFIX ".kf4quick"
 #define STATE_SUFFIX ".kf4state" /* its exact state, beside it (port/platform/quicksave.c) */
 #define PATH_SIZE 1024
-/* files read from the folder at most (more is never there unless put there by hand: the rule keeps 13) */
+/* files read from the folder at most (more is never there unless put there by hand: the rule keeps 16) */
 #define LISTED_MAX 256
 
 typedef struct {
@@ -184,6 +184,7 @@ void port_quick_history_added(void) {
     for (int i = 0; i < listed_count; i++) {
         entries[i].play_seconds = listed[i].info.play_seconds;
         entries[i].map_tag = listed[i].info.map_tag;
+        entries[i].before_coop = listed[i].info.before_coop;
     }
     port_quick_history_choose(entries, listed_count, keep);
     for (int i = 0; i < listed_count; i++) {

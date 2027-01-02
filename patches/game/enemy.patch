@@ -776,7 +776,7 @@ index 32206d4385fc4cd5e30280eaa75cb36c1bc10596..a78d68a268fe1683a05e40ef213bc73d
      if (entity->busy_flags == 0) {
          EntityAi_CheckFarFromSpawn(entity);
 diff --git a/src/game/enemy/dark_one.c b/src/game/enemy/dark_one.c
-index 839deba13a2b39b9036820af3500a22f1383b686..ed972688fef0338245015165192d271c8f02a53b 100644
+index 839deba13a2b39b9036820af3500a22f1383b686..620c56e73e352784c0d8228bb0eda24750849d1c 100644
 --- a/src/game/enemy/dark_one.c
 +++ b/src/game/enemy/dark_one.c
 @@ -5,9 +5,9 @@
@@ -791,7 +791,7 @@ index 839deba13a2b39b9036820af3500a22f1383b686..ed972688fef0338245015165192d271c
  int EntityAi_StartAction(Entity *, void (*)(Entity *), int);
  void Motion_ClearPartSlots(EntityModel *);
  int Motion_StepModel(EntityModel *, s32, s32); // match: an int result keeps $2 busy after the call
-@@ -17,17 +17,18 @@ void EntityAi_Animate(void);
+@@ -17,19 +17,21 @@ void EntityAi_Animate(void);
  void EntityAi_OnHit(char *);
  void EntityAi_Move(Entity *);
  void EntityAi_Dormant(Entity *);
@@ -813,8 +813,11 @@ index 839deba13a2b39b9036820af3500a22f1383b686..ed972688fef0338245015165192d271c
 +#define player_weapon (&player_state.weapon)
  int Motion_Start(void *, int, int, u32, int);
  void EntityEvent_OnDeath(Entity *);
++int Coop_FellToMoonlight(int in_hand); /* PC: co-op (game/coop_last_boss.h) */
  
-@@ -65,7 +66,7 @@ void DarkOne_Init(Entity *entity) {
+ static void DarkOne_Think(Entity *entity, s32 unknown);
+ static void DarkOne_Death(Entity *entity);
+@@ -65,7 +67,7 @@ void DarkOne_Init(Entity *entity) {
      }
      ENTITY_UNK5C(entity)->as_s32 = 0;
      ENTITY_FLAG_BITS(entity)->bit28 = FALSE;
@@ -823,7 +826,7 @@ index 839deba13a2b39b9036820af3500a22f1383b686..ed972688fef0338245015165192d271c
          EntityAi_StartAction(entity, (void (*)(Entity *))ai_state->dormant, 1);
      } else {
          EntityAi_StartAction(entity, (void (*)(Entity *))ai_state->move, 0);
-@@ -96,18 +97,18 @@ static void DarkOne_Think(Entity *entity, s32 unknown) {
+@@ -96,18 +98,18 @@ static void DarkOne_Think(Entity *entity, s32 unknown) {
      if (frame_counter % 3U == 0) {
          switch (dark_one_hits_left) {
          case 3:
@@ -846,6 +849,15 @@ index 839deba13a2b39b9036820af3500a22f1383b686..ed972688fef0338245015165192d271c
          ENTITY_FLAG_BITS(entity)->bit43 = FALSE;
          if (dark_one_hits_left <= 0) {
              entity->hit_flash_frames = 6;
+@@ -145,7 +147,7 @@ static void DarkOne_Think(Entity *entity, s32 unknown) {
+    (item 196), else DarkOne_DeathByOtherWeapon with flag bit 29 clear.
+    DarkOne_Think starts it too. */
+ static void DarkOne_Death(Entity *entity) {
+-    if (player_weapon[0] == 0x2E) {
++    if (Coop_FellToMoonlight(player_weapon[0] == 0x2E)) { /* PC: co-op: the sword of who dealt the last hit */
+         ENTITY_FLAG_BITS(entity)->bit29 = TRUE;
+         EntityAi_StartAction(entity, DarkOne_DeathByMoonlightSword, 1);
+     } else {
 diff --git a/src/game/enemy/dark_puppet.c b/src/game/enemy/dark_puppet.c
 index 3880ac88609db37d92ac59f5dcf56e7300d13bd6..7dc19b4758e64b4a4f19d5b746919ce7220075a4 100644
 --- a/src/game/enemy/dark_puppet.c

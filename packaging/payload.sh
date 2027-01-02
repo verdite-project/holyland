@@ -71,6 +71,19 @@ copy_tracked "$GRANITE/third_party/volk" "$SRC/third_party/parallel-gs/Granite/t
 copy_tracked "$GRANITE/third_party/khronos/vulkan-headers" \
     "$SRC/third_party/parallel-gs/Granite/third_party/khronos/vulkan-headers" . ':!registry' # (its XML: not built)
 
+echo "==> co-op's libraries"
+RTC="$ROOT/third_party/libdatachannel"
+TLS="$ROOT/third_party/mbedtls"
+[ -f "$RTC/deps/libjuice/CMakeLists.txt" ] && [ -f "$TLS/CMakeLists.txt" ] || {
+    echo "payload.sh: co-op's libraries are not checked out (.github/submodules.sh names them)" >&2
+    exit 1
+}
+copy_tracked "$RTC" "$SRC/third_party/libdatachannel" CMakeLists.txt LICENSE cmake include src
+for dep in plog usrsctp libjuice; do
+    copy_tracked "$RTC/deps/$dep" "$SRC/third_party/libdatachannel/deps/$dep" .
+done
+copy_tracked "$TLS" "$SRC/third_party/mbedtls" LICENSE include library 3rdparty
+
 echo "==> the renderers' shaders"
 # made here (CMakeLists.txt: shaders_made/), so that a player's computer needs neither glslang nor Python.
 # SHADER_DEFINE: macOS's PCR_MOLTENVK (packaging/macos/build-macos.sh)

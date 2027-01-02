@@ -71,7 +71,8 @@ echo "zip: $ZIP ($(du -h "$ZIP" | cut -f1))"
 
 if command -v iscc >/dev/null; then
     echo "==> the installer"
-    HOLYLAND_VERSION="$VERSION" HOLYLAND_NAME="$NAME" HOLYLAND_DISPLAY_NAME="$DISPLAY_NAME" \
+    DISCORD_APP="$(sed -n 's/^#define PORT_DISCORD_APPLICATION "\(.*\)"$/\1/p' "$ROOT/port/include/port/discord_presence.h")"
+    HOLYLAND_DISCORD_APP="$DISCORD_APP" HOLYLAND_VERSION="$VERSION" HOLYLAND_NAME="$NAME" HOLYLAND_DISPLAY_NAME="$DISPLAY_NAME" \
         HOLYLAND_APP_ID="$APP_ID" HOLYLAND_INNO_APP_ID="$INNO_APP_ID" \
         HOLYLAND_INNO_PRIVILEGES="$INNO_PRIVILEGES" HOLYLAND_STAGE="$(cygpath -w "$STAGE" 2>/dev/null || echo "$STAGE")" \
         HOLYLAND_OUT="$(cygpath -w "$OUT" 2>/dev/null || echo "$OUT")" iscc "$(cygpath -w "$ROOT/packaging/windows/installer.iss" 2>/dev/null || echo "$ROOT/packaging/windows/installer.iss")"

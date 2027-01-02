@@ -128,3 +128,29 @@ InterpCamera interp_camera_between(const InterpCamera *a, const InterpCamera *b,
     }
     return between;
 }
+
+void interp_place_in_view(const InterpCamera *camera, const double place[3], double view[3]) {
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        view[i] = camera->r[i][0] * place[0] + camera->r[i][1] * place[1] + camera->r[i][2] * place[2] + camera->t[i];
+    }
+}
+
+int interp_place_shift(const InterpCamera *frame, const InterpCamera *between, double sx, double sy, const double was[3],
+                       const double now[3], double t, double shift[2]) {
+    double at[3], from[3], to[3];
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        at[i] = was[i] + (now[i] - was[i]) * t;
+    }
+    interp_place_in_view(frame, now, from);
+    interp_place_in_view(between, at, to);
+    if (!(from[2] > 0) || !(to[2] > 0)) {
+        return 0;
+    }
+    shift[0] = sx * (to[0] / to[2] - from[0] / from[2]);
+    shift[1] = sy * (to[1] / to[2] - from[1] / from[2]);
+    return 1;
+}

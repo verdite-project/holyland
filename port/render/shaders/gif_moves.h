@@ -16,6 +16,7 @@
 #define IM_XYZF 0x100u
 #define IM_SCREEN_ST 0x200u
 #define IM_FRAME_ONLY 0x400u
+#define IM_PINNED 0x800u
 #define IM_XY 0x4u
 #define IM_RGBA 0x8u
 #define IM_ST 0x10u
@@ -82,7 +83,8 @@ Moved moved(uint k) {
     if ((w & 3u) != IM_3D || (w & IM_VIEW) == 0u) {
         return r;
     }
-    bool obj = (w & IM_OBJ) != 0u && run_bit(M(k, 1u));
+    // (pinned 2D: v and e are its place's in the world, in no run; X and Y below move by how far that moves)
+    bool obj = (w & IM_OBJ) != 0u && ((w & IM_PINNED) != 0u || run_bit(M(k, 1u)));
     if (!obj && (w & IM_WORLD) == 0u) {
         return r; // (before the eye or the arm, its model not moving: as it is)
     }

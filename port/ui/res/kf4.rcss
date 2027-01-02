@@ -80,6 +80,84 @@ body.closed #notice.shown {
 	display: block;
 }
 
+/* a co-op room's friends, straight on the picture as the HUD's gauges are, and under them (player_ui.cpp places it) */
+#party {
+	display: none;
+	position: absolute;
+	width: 300dp;
+	font-size: 15dp;
+	color: #dde3ec;
+	font-effect: shadow(1dp 1dp #000000d0);
+}
+
+friend {
+	display: block;
+	margin-bottom: 9dp;
+}
+
+friend name {
+	display: inline-block;
+}
+
+friend word {
+	display: inline-block;
+	margin-left: 9dp;
+	font-size: 13dp;
+	color: #a8b4c6;
+}
+
+friend.down word, friend.silent word {
+	color: #d8865e;
+}
+
+friend health {
+	display: block;
+	width: 130dp;
+	height: 5dp;
+	margin-top: 2dp;
+	background-color: #08070690;
+	border: 1dp #5a6474b0;
+}
+
+friend fill {
+	display: block;
+	height: 5dp;
+	background-color: #9c2a1c;
+}
+
+friend.silent name, friend.silent health {
+	opacity: 0.5;
+}
+
+/* whom a fallen player watches, above the notices */
+#fallen {
+	display: none;
+	position: absolute;
+	bottom: 108dp;
+	left: 15%;
+	width: 70%;
+	text-align: center;
+	font-size: 20dp;
+	color: #dde3ec;
+	font-effect: shadow(1dp 1dp #000000d0);
+}
+
+#fallen next {
+	display: block;
+	margin-top: 6dp;
+	font-size: 15dp;
+	color: #b4bccb;
+}
+
+#fallen keycap, #fallen pad {
+	position: relative;
+	top: -4dp;
+}
+
+body.closed #party.shown, body.closed #fallen.shown {
+	display: block;
+}
+
 /* the opening movie's subtitles: straight on the picture, whose foot darkens under them */
 #narration-shade {
 	display: none;

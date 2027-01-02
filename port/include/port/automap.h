@@ -185,6 +185,7 @@ void port_automap_quick_loading(const char *path);     /* quicksave.c: a quick s
 /* the game's side keeps the explored state; these move it to and from bytes */
 size_t Automap_Serialize(uint8_t **out);   /* malloc'd */
 void Automap_Deserialize(const uint8_t *data, size_t size); /* NULL: forget everything */
+void Automap_ItemName(int item, char *out, size_t size); /* in the language played */
 void Automap_Flush(void);                  /* the current map's state into the stored ones */
 /* (port/platform/savestate.c) the fog of war into a save state, or back: the file is linked outside the state's
    image (its globals hold the host's memory), so a state carries this instead; PortStateIo: port/savestate.h */

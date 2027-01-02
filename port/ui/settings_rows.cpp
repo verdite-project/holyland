@@ -18,6 +18,7 @@
 
 extern "C" {
 #include "port/achievements.h"
+#include "port/coop.h"
 #include "port/antialias.h"
 #include "port/fog.h"
 #include "port/hdr.h"
@@ -1945,6 +1946,10 @@ const char *history_choice_note() {
         std::string named = std::string(name) + ". " + text; // (the map's name: the disc's, in its language)
         std::snprintf(text, sizeof(text), "%s", named.c_str());
     }
+    if (info.before_coop) {
+        const std::string marked = std::string(port_own_text("Before Co-op")) + ". " + text;
+        std::snprintf(text, sizeof(text), "%s", marked.c_str());
+    }
     return text;
 }
 void history_load() {
@@ -2358,7 +2363,7 @@ const SettingRow general_rows[] = {
      get_skip_logos, set_skip_logos},
     {"Discord", "", RowKind::heading, {}, {}, nullptr, nullptr, nullptr, nullptr, discord_available},
     {"Discord Presence",
-     "While Discord is running, your profile shows the map you are on, your level, HP, MP and the time played.",
+     "While Discord is running, your profile shows the map you are on, your level, HP, MP and the time played. Friends can ask to join a room you host.",
      RowKind::toggle, on_off, {}, get_discord, set_discord, nullptr, nullptr, discord_available},
     {"RetroAchievements", "", RowKind::heading, {}, {}, nullptr, nullptr, nullptr, nullptr,
      achievements_available},
@@ -2487,11 +2492,226 @@ bool cheats_shown() {
     return port_settings.cheats_shown != 0; // (the logo's five clicks: port/ui/player_ui.cpp)
 }
 
+// ---- Co-op (port/include/port/coop.h) ---------------------------------------------------------------------------------
+constexpr const char *kCoopName = "coop_name";
+constexpr const char *kCoopCode = "coop_code";
+constexpr const char *kCoopJoinHelp = "You share the host's items and level. Your current game is saved first.";
+constexpr std::size_t kCoopNameMost = 16;
+
+bool coop_outside() { return port_coop_state() == PORT_COOP_OFF; }
+bool coop_inside() { return !coop_outside(); }
+bool coop_shown() { return port_coop_available() != 0; }
+
+void type_coop_name() {
+    text_entry().begin(kCoopName, port_settings.coop_name, TextEntry::Look::plain, kCoopNameMost, [](const std::string &name) {
+        std::snprintf(port_settings.coop_name, sizeof(port_settings.coop_name), "%s", name.c_str());
+        port_settings_changed();
+    }, name_letters);
+}
+void describe_coop_name(int, char *out, size_t size) {
+    const std::string text = text_entry().typing(kCoopName) ? text_entry().shown()
+                             : port_settings.coop_name[0] != 0 ? port_settings.coop_name : port_own_text(OWN_WORD("Player"));
+    std::snprintf(out, size, "%s", text.c_str());
+}
+// The code a friend sent, if it is what was copied last
+std::string copied_code() {
+    char *copied = SDL_GetClipboardText();
+    const std::string code = copied != nullptr ? copied : "";
+    SDL_free(copied);
+    return port_coop_code_valid(code.c_str()) && !port_coop_code_own(code.c_str()) ? code : "";
+}
+void host_coop_room() {
+    port_coop_ask_host();
+    port_player_ui_close(); // (the game opens the room, and is held still under the menu)
+}
+void type_coop_code() {
+    text_entry().begin(kCoopCode, copied_code(), TextEntry::Look::plain, 16, [](const std::string &code) {
+        if (port_coop_code_valid(code.c_str())) {
+            port_coop_ask_join(code.c_str());
+            port_player_ui_close();
+        } else if (!code.empty()) {
+            port_player_ui_notice(port_own_text(OWN_WORD("That is not a room's code: they are 8 letters and digits.")), 5000);
+        }
+    }, code_letters);
+}
+void describe_coop_code(int, char *out, size_t size) {
+    std::snprintf(out, size, "%s", text_entry().typing(kCoopCode) ? text_entry().shown().c_str() : "");
+}
+void describe_coop_room(int, char *out, size_t size) {
+    const std::string code = port_coop_code();
+    if (code.size() == 8)
+        std::snprintf(out, size, "%s-%s", code.substr(0, 4).c_str(), code.substr(4).c_str());
+    else
+        std::snprintf(out, size, "%s", code.c_str());
+}
+void copy_coop_code() {
+    if (SDL_SetClipboardText(port_coop_code())) {
+        port_player_ui_notice(port_own_text(OWN_WORD("The code is copied.")), 3000);
+    }
+}
+// Who asks to join on Discord, one at a time (port/include/port/discord_presence.h)
+bool coop_asker_there() {
+    char name[64];
+    return port_discord_asker(name, sizeof(name)) != 0;
+}
+void describe_coop_asker(int, char *out, size_t size) {
+    if (!port_discord_asker(out, size))
+        out[0] = 0;
+}
+template <int n> bool coop_player_there() {
+    char name[64];
+    return port_coop_hosting() && port_coop_player_name(n, name, sizeof(name));
+}
+template <int n> void describe_coop_player(int, char *out, size_t size) {
+    if (!port_coop_player_name(n, out, size))
+        out[0] = 0;
+}
+template <int n> void send_coop_player_away() { port_coop_ask_send_away(n); }
+template <int n> constexpr SettingRow coop_player_row() {
+    return {"Remove Player", "Removes this player. They can't rejoin this room.", RowKind::action, {}, {}, nullptr, nullptr,
+            send_coop_player_away<n>, describe_coop_player<n>, coop_player_there<n>};
+}
+
+
+// The rules: a guest sees the room's, and only the host changes them
+bool coop_rules_own() { return !coop_inside() || port_coop_hosting() != 0; }
+const char *coop_rules_note() { return coop_rules_own() ? "" : port_own_text(OWN_WORD("Set by the host")); }
+PortCoopRules coop_rules_now() {
+    PortCoopRules rules;
+    port_coop_rules(&rules);
+    return rules;
+}
+template <int PortSettings::*field> void set_coop_setting(int value) {
+    port_settings.*field = value;
+    port_settings_changed();
+}
+int get_coop_party() { return port_settings.coop_party != 0; }
+int get_enemy_health() { return coop_rules_now().enemy_health; }
+int get_longest_wait() { return coop_rules_now().longest_wait; }
+int get_enemy_damage() { return coop_rules_now().enemy_damage; }
+int get_go_to_friend() { return coop_rules_now().go_to_friend; }
+const Choice enemy_healths[] = {{"Normal", PORT_COOP_HEALTH_NORMAL}, {"+25%", PORT_COOP_HEALTH_25}, {"+50%", PORT_COOP_HEALTH_50}, {"+100%", PORT_COOP_HEALTH_100}};
+const Choice enemy_damages[] = {{"Normal", PORT_COOP_DAMAGE_NORMAL}, {"+10%", PORT_COOP_DAMAGE_10}, {"+25%", PORT_COOP_DAMAGE_25}, {"+50%", PORT_COOP_DAMAGE_50}};
+const Choice longest_waits[] = {{"10 seconds", PORT_COOP_WAIT_10}, {"30 seconds", PORT_COOP_WAIT_30}, {"60 seconds", PORT_COOP_WAIT_60}};
+
+template <int n> bool coop_friend_there() {
+    char name[64];
+    return port_coop_state() == PORT_COOP_IN_ROOM && coop_rules_now().go_to_friend && port_coop_player_name(n, name, sizeof(name));
+}
+template <int n> void go_to_coop_friend() {
+    port_coop_ask_visit(n);
+    port_player_ui_close();
+}
+template <int n> constexpr SettingRow coop_visit_row() {
+    return {"Go to Friend", "", RowKind::action, {}, {}, nullptr, nullptr, go_to_coop_friend<n>, describe_coop_player<n>, coop_friend_there<n>};
+}
+
+// The room this player would host, or is in
+int get_coop_public() { return port_coop_public(); }
+const Choice coop_listings[] = {{"Private", 0}, {"Public", 1}};
+
+// The public rooms, a row for each (port_coop_public_room)
+template <PortCoopRooms state> bool coop_rooms_are() { return coop_outside() && port_coop_want_rooms() == state; }
+bool coop_rooms_none() {
+    PortCoopPublicRoom room;
+    for (int n = 0; n < PORT_COOP_ROOMS_MOST; n++)
+        if (port_coop_public_room(n, &room))
+            return false;
+    return coop_rooms_are<PORT_COOP_ROOMS_LISTED>();
+}
+bool coop_never() { return false; }
+template <int n> bool coop_room_there() {
+    PortCoopPublicRoom room;
+    return coop_outside() && port_coop_public_room(n, &room);
+}
+template <int n> bool coop_room_open() {
+    PortCoopPublicRoom room;
+    return port_coop_public_room(n, &room) && room.players < room.most;
+}
+template <int n> void describe_coop_public_room(int, char *out, size_t size) {
+    PortCoopPublicRoom room;
+    out[0] = 0;
+    if (!port_coop_public_room(n, &room))
+        return;
+    std::snprintf(out, size, "%s, %d/%d", room.host, room.players, room.most);
+}
+template <int n> void join_coop_public_room() {
+    PortCoopPublicRoom room;
+    if (port_coop_public_room(n, &room)) {
+        port_coop_ask_join(room.code);
+        port_player_ui_close();
+    }
+}
+const char *coop_choice_words(std::span<const Choice> choices, int value) {
+    for (const Choice &each : choices)
+        if (each.value == value)
+            return port_own_text(each.label);
+    return "";
+}
+template <int n> const char *coop_room_details() {
+    static thread_local char text[320];
+    PortCoopPublicRoom room;
+    if (!port_coop_public_room(n, &room) || !room.rules_known)
+        return "";
+    std::snprintf(text, sizeof(text), "%s. %s: %s, %s: %s, %s: %s, %s: %s", room.where, port_own_text("Enemy Health"), coop_choice_words(enemy_healths, room.rules.enemy_health),
+                  port_own_text("Enemy Damage"), coop_choice_words(enemy_damages, room.rules.enemy_damage),
+                  port_own_text("Longest Wait"), coop_choice_words(longest_waits, room.rules.longest_wait), port_own_text("Go to Friend"),
+                  coop_choice_words(on_off, room.rules.go_to_friend));
+    return text;
+}
+template <int n> constexpr SettingRow coop_public_row() {
+    return {"Join Room", kCoopJoinHelp, RowKind::action, {}, {}, nullptr, nullptr, join_coop_public_room<n>,
+            describe_coop_public_room<n>, coop_room_there<n>, coop_room_open<n>, nullptr, coop_room_details<n>};
+}
+
+const SettingRow coop_rows[] = {
+    {"Your Name", "What the others see over your head.", RowKind::action, {}, {}, nullptr, nullptr, type_coop_name,
+     describe_coop_name, nullptr, coop_outside},
+    {.label = "Room", .help = "Public rooms are listed for everyone.", .kind = RowKind::choice, .choices = coop_listings, .get = get_coop_public,
+     .set = set_coop_setting<&PortSettings::coop_public>, .enabled = coop_outside},
+    {"Host a Room", "Up to 3 others can join with the code. Your game is saved first.",
+     RowKind::action, {}, {}, nullptr, nullptr, host_coop_room, nullptr, coop_outside, nullptr, nullptr, port_coop_status},
+    {"Join with a Code",
+     kCoopJoinHelp,
+     RowKind::action, {}, {}, nullptr, nullptr, type_coop_code, describe_coop_code, coop_outside, nullptr, nullptr, port_coop_status},
+    {"Room Code", "Copies the code. Anyone who has it can join.", RowKind::action, {}, {}, nullptr, nullptr, copy_coop_code,
+     describe_coop_room, coop_inside, nullptr, nullptr, port_coop_status},
+    {"Let In", "Asked to join on Discord.", RowKind::action, {}, {}, nullptr, nullptr, port_discord_let_in, describe_coop_asker, coop_asker_there},
+    coop_visit_row<0>(),
+    coop_visit_row<1>(),
+    coop_visit_row<2>(),
+    coop_player_row<0>(),
+    coop_player_row<1>(),
+    coop_player_row<2>(),
+    {"Leave Room", "The room ends for everyone when its host leaves.", RowKind::action, {}, {}, nullptr, nullptr, port_coop_ask_leave,
+     nullptr, coop_inside, nullptr, nullptr, port_coop_status},
+    {"Party Display", "", RowKind::toggle, on_off, {}, get_coop_party, set_coop_setting<&PortSettings::coop_party>},
+    {"Room Rules", "", RowKind::heading},
+    {.label = "Enemy Health", .help = "Added for each extra player on the map.", .kind = RowKind::choice, .choices = enemy_healths,
+     .get = get_enemy_health, .set = set_coop_setting<&PortSettings::coop_enemy_health>, .enabled = coop_rules_own, .note = coop_rules_note},
+    {.label = "Enemy Damage", .help = "Added for each extra player on the map.", .kind = RowKind::choice, .choices = enemy_damages,
+     .get = get_enemy_damage, .set = set_coop_setting<&PortSettings::coop_enemy_damage>, .enabled = coop_rules_own, .note = coop_rules_note},
+    {.label = "Longest Wait", .help = "Fallen players return sooner if the friend they're watching is out of combat.", .kind = RowKind::choice,
+     .choices = longest_waits, .get = get_longest_wait, .set = set_coop_setting<&PortSettings::coop_longest_wait>, .enabled = coop_rules_own,
+     .note = coop_rules_note},
+    {.label = "Go to Friend", .help = "Out of combat, once every 30 seconds.", .kind = RowKind::toggle,
+     .choices = on_off, .get = get_go_to_friend, .set = set_coop_setting<&PortSettings::coop_go_to_friend>, .enabled = coop_rules_own,
+     .note = coop_rules_note},
+    {.label = "Public Rooms", .help = "", .kind = RowKind::heading, .shown = coop_outside},
+    {.label = "Loading...", .help = "", .kind = RowKind::action, .shown = coop_rooms_are<PORT_COOP_ROOMS_LOADING>, .enabled = coop_never},
+    {.label = "No public rooms", .help = "", .kind = RowKind::action, .shown = coop_rooms_none, .enabled = coop_never},
+    {.label = "Couldn't load rooms", .help = "", .kind = RowKind::action, .shown = coop_rooms_are<PORT_COOP_ROOMS_FAILED>, .enabled = coop_never},
+    {.label = "Retry", .help = "", .kind = RowKind::action, .act = port_coop_retry_rooms, .shown = coop_rooms_are<PORT_COOP_ROOMS_FAILED>},
+    coop_public_row<0>(), coop_public_row<1>(), coop_public_row<2>(), coop_public_row<3>(), coop_public_row<4>(), coop_public_row<5>(),
+    coop_public_row<6>(), coop_public_row<7>(), coop_public_row<8>(), coop_public_row<9>(), coop_public_row<10>(), coop_public_row<11>(),
+};
+
 const SettingTab tabs[] = {
     {"display", "Display", display_rows},       {"graphics", "Graphics", graphics_rows},
     {"controls", "Controls", controls_rows},    {"keys", "Key Bindings", binding_rows, nullptr, nullptr, binding_help},
     {"gameplay", "Gameplay", gameplay_rows},    {"interface", "Interface", interface_rows},
     {"general", "General", general_rows},       {"mods", "Mods", mod_rows_table, nullptr, mods_tab_title},
+    {"coop", "Co-op", coop_rows, coop_shown},
     {"cheats", "Cheats", cheats_rows, cheats_shown},
     {"report", "Report an Issue", report_rows},
     {"quit", "Quit", quit_rows},

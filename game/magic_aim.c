@@ -7,6 +7,7 @@
 #include "port/host.h"
 #include "port/pad_aim.h"
 #include "aim_angles.h"
+#include "coop_friend_shots.h"
 #include "hud_packet.h"
 #include "magic_aim.h"
 
@@ -53,11 +54,23 @@ Vector4 *MagicAim_CastRotation(void) {
     return &rotation;
 }
 
+Vector4 *MagicAim_EffectPlace(const EffectActor *effect) {
+    Vector4 *friends = CoopFriendShots_Place(effect);
+
+    return friends != NULL ? friends : (Vector4 *)&player_state.position;
+}
+
+Vector4 *MagicAim_CasterRotation(const EffectActor *effect) {
+    Vector4 *friends = CoopFriendShots_Rotation(effect);
+
+    return friends != NULL ? friends : &player_state.rotation;
+}
+
 Vector4 *MagicAim_EffectRotation(const EffectActor *effect) {
     const PlayerShot *shot = effect->owner;
 
     if (effect->owner_entity != (Entity *)&player_state || shot == NULL || shot->is_magic_shot != 1) {
-        return &player_state.rotation;
+        return MagicAim_CasterRotation(effect);
     }
     return MagicAim_CastRotation();
 }

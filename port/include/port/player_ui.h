@@ -41,6 +41,8 @@ int port_player_ui_show(const char *tab_id);
 void port_player_ui_run_setup(void);
 /* (a row that hands the screen back: Report an Issue) the menu closes once the press that chose the row is done */
 void port_player_ui_close(void);
+/* (the game's thread) the text put on the clipboard: 1 when it was */
+int port_player_ui_copy(const char *text);
 /* (any thread: a problem report's progress) a line shown over the game while the menu is closed, for ms; a newer one
    takes its place */
 void port_player_ui_notice(const char *text, unsigned ms);
@@ -84,6 +86,10 @@ static inline void port_player_ui_run_setup(void) {
 static inline void port_player_ui_vblank(void) {
 }
 static inline void port_player_ui_close(void) {
+}
+static inline int port_player_ui_copy(const char *text) {
+    (void)text;
+    return 0;
 }
 static inline void port_player_ui_notice(const char *text, unsigned ms) {
     (void)text, (void)ms;
