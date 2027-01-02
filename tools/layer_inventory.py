@@ -196,7 +196,7 @@ def write_pad(path, sc, made_up):
     if sc["start"] == "newgame":
         lines.append(open(NEWGAME).read())
     else:
-        lines.append("100 CROSS 4     # the notice that there is nowhere to save; the made-up save loads on the title\n")
+        lines.append("# nothing pressed before it: the made-up save loads on the title\n")
     pad = sc["pad"] or ""
     if pad.startswith("@"):
         lines.append(open(os.path.join(MOTION, pad[1:] + ".pad")).read())
@@ -346,7 +346,7 @@ def live_scenario(a, name, rate, tag="", env_more=None, settings_more=None, args
         shift = 1800 - 300
         pad = os.path.join(folder, "live_title.pad")
         with open(pad, "w") as f:
-            f.write("100 CROSS 4     # the notice that there is nowhere to save; the base save loads on the title\n")
+            f.write("# nothing pressed: the base save loads on the title\n")
         args = [re.sub(r"^1800:", "300:", x) for x in args] + ["--quick-load", a.base_path]
         start = max(400, start - shift)
     end = start + a.live_seconds * 60 + 120

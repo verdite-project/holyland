@@ -406,7 +406,7 @@ def play(args, spot, folder, name, save, presses=(), shots=None):
     os.makedirs(pictures)
     pad = os.path.join(folder, name + ".pad")
     with open(pad, "w") as f:
-        f.write("100 CROSS 4     # the notice that there is nowhere to save; the load is on the title screen\n")
+        f.write("# nothing pressed before it: the load is on the title screen\n")
         t = start + settle
         for button, held, rest in presses:
             f.write("%d %s %d\n" % (t, button, held))
