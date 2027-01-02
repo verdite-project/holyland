@@ -357,10 +357,8 @@ void Drawer::make_programs() {
     Shader *fuse_vs = placed_on_ ? SCN_REC_SHADER(pcr_nd280_vert_fuse_placed, &placed_vert)
                                  : SCN_REC_SHADER(pcr_nd280_vert_fuse, &batch_vert);
     fused_280_ = device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_early_frag_fuse, &frag));
-    if (device_.get_device_features().enabled_features.dualSrcBlend) {
-        fused_over_280_ = {device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_frag_fuse_over, &frag)),
-                           device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_early_frag_fuse_over, &frag))};
-    }
+    fused_over_280_ = {device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_frag_fuse_over, &frag)),
+                       device_.request_program(fuse_vs, SCN_REC_SHADER(pcr_prim_early_frag_fuse_over, &frag))};
     Shader *layerfs = device_.request_shader(scn_spv_scn_picture_layer_frag, sizeof(scn_spv_scn_picture_layer_frag),
                                              &frag);
     picture_layer_ = device_.request_program(vs[size_t(Program::gif)], layerfs);
@@ -1818,11 +1816,17 @@ bool Drawer::leaves_holes(const Vulkan::Program *program) const {
 }
 
 // The blend of a skin drawn with its sphere pass over what is behind it (Material::fuse_over): what the shader made of
-// both, and what is behind them by its second colour (pcr_prim.h's o_covered)
+// both, and what is behind them by the alpha it gives (pcr_prim.h's SCN_FUSE_OVER). That alpha is not the GS's, so none
+// is written. What reads the frame's alpha does not need a creature's: the game clears it (GsDraw_SetScreenAlpha(0))
+// before its shadows, and under the HUD's MP ring before the ring; a shine blended by it reads its own skin's, which is
+// then not drawn by this blend (scn_build.cpp's follow_fused). (In 0.4.8 the factor was a second colour, dual-source
+// blending, and the GS's alpha was written: with AMD's Windows driver a player's creatures were not drawn at all, issue
+// 450)
 void Drawer::blend_over(RunKey &key) {
+    key.mask &= 0x7;
     key.blend = true;
     key.src = key.src_alpha = VK_BLEND_FACTOR_ONE;
-    key.dst = VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
+    key.dst = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     key.dst_alpha = VK_BLEND_FACTOR_ZERO;
     key.op = key.op_alpha = VK_BLEND_OP_ADD;
 }

@@ -59,11 +59,6 @@ layout(location = 0) out vec4 o_color;
 // written)
 layout(location = 0, index = 1) out vec4 o_factor;
 #endif
-#ifdef SCN_FUSE_OVER
-// (the scene renderer's, with SCN_FUSE_280: a skin that shows what is behind it) one minus how much of what is behind
-// both passes leave (the blend's ONE_MINUS_SRC1_ALPHA)
-layout(location = 0, index = 1) out vec4 o_covered;
-#endif
 
 layout(set = 1, binding = 0) uniform usampler2D u_texels;  // RGBA8 raw (R8G8B8A8_UINT) or indices (R8_UINT)
 layout(set = 1, binding = 1) uniform sampler2D u_surface;  // a texture that is a drawn surface (its copy)
@@ -943,9 +938,10 @@ void main() {
         float shine_c = min(((pc.alpha >> 4) & 3u) == 2u ? float(pc.clamp_hi >> 24) : float(c.a), 128.0) / 128.0;
         shine = shine_parts(pc.alpha, shine_c);
     }
+    // (its alpha is for the blend, ONE_MINUS_SRC_ALPHA: one minus how much of what is behind both passes leave. The GS's
+    // own alpha is not written: scn_draw.cpp's blend_over)
     o_color = vec4((vec3(c.rgb) * shine.x + skin_rgb * shine.y) * (PCR_TARGET_OUT / 255.0),
-                   float((pc.flags & PCR_F_FBA) != 0u ? c.a | 0x80u : c.a) / 255.0);
-    o_covered = vec4(1.0 - shine.y * (1.0 - skin_a));
+                   1.0 - shine.y * (1.0 - skin_a));
 #else
 #ifdef SCN_FUSE_280
     // The sphere pass over the first (scn_build.cpp's fuse_280): the first's colour as it writes it (unblended or its

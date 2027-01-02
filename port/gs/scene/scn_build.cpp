@@ -516,8 +516,13 @@ public:
 
     // A skin b just drawn, the scene's last draw, right after one of a body drawn over what is behind it
     // (Material::fuse_over): drawn by the same shader, without a sphere pass, so that the body stays one run where some
-    // of its parts have no shine. (Its material its own: others may share it, or be compared with it)
+    // of its parts have no shine. (Its material its own: others may share it, or be compared with it) Not one whose shine
+    // comes next: fuse_280 draws the two as one where it can, and where it cannot the shine may be blended by the alpha
+    // its skin writes (map 018's), which that shader does not write (Drawer::blend_over)
     void follow_fused(const Batch &b, size_t materials_before) {
+        if (b.nb.sphere_follows) {
+            return;
+        }
         const size_t n = scene_.draws.size();
         if (!over_on_ || !drawer_.fuses_over() || scene_.passes[pass_.index].draw_count < 2 ||
             scene_.materials.size() != materials_before + 1 || !scene_.materials[scene_.draws[n - 2].material].fuse_over) {
