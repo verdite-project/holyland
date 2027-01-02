@@ -2495,7 +2495,7 @@ bool cheats_shown() {
 // ---- Co-op (port/include/port/coop.h) ---------------------------------------------------------------------------------
 constexpr const char *kCoopName = "coop_name";
 constexpr const char *kCoopCode = "coop_code";
-constexpr const char *kCoopJoinHelp = "You get a separate character in the host's game. Your current game is saved first.";
+constexpr const char *kCoopJoinHelp = "You share the host's items and level. Your current game is saved first.";
 constexpr std::size_t kCoopNameMost = 16;
 
 bool coop_outside() { return port_coop_state() == PORT_COOP_OFF; }

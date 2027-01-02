@@ -48,10 +48,14 @@ int port_coop_take_saved(void) { return 0; }
 int port_coop_take_wipe(void) { return 0; }
 int port_coop_next_hit(uint8_t *, uint8_t *, uint8_t *, int *) { return 0; }
 int port_coop_next_shot(PortCoopShot *) { return 0; }
-void port_coop_tell_find(int, int) {}
-int port_coop_next_find(PortCoopFind *) { return 0; }
+void port_coop_tell_news(const PortCoopNews *) {}
+int port_coop_next_news(PortCoopNews *) { return 0; }
+void port_coop_wear(const uint16_t[PORT_COOP_GEAR_SLOTS]) {}
+int port_coop_worn_by_another(int, char *, size_t) { return 0; }
+int port_coop_wearer_colour(int, PortCoopColour *) { return 0; }
+PortCoopColour port_coop_player_colour(int) { return {255, 255, 255}; }
 int port_coop_player(int, PortCoopPose *, uint64_t *) { return 0; }
 int port_coop_player_count(void) { return 0; }
 int port_coop_creature(uint8_t, uint8_t, uint16_t, PortCoopCreature *) { return 0; }
-int port_coop_kept_read(PortCoopKept, uint32_t, void *, size_t) { return 0; }
-void port_coop_kept_write(PortCoopKept, uint32_t, const void *, size_t) {}
+int port_coop_kept_read(uint32_t, void *, size_t) { return 0; }
+void port_coop_kept_write(uint32_t, const void *, size_t) {}

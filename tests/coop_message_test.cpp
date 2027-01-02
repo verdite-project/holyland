@@ -32,7 +32,8 @@ std::vector<Message> samples() {
     creatures.map = 9;
     for (std::size_t i = 0; i < creatures_most; ++i)
         creatures.creatures.push_back({static_cast<std::uint8_t>(i * 4), 72, {1, 2, 3}, 0.5f, 3, 1, 500, 300});
-    return {Hello{"Andr\xC3\xA9", 0xFEDCBA9876543210}, Welcome{5, 9, {1, 2, 3}, 1}, World{{1, 2, 3}}, pose, creatures, Hit{9, 127, 72, 9999}, Wipe{}, Save{}, SentAway{}, Taken{}, Saved{}, Rules{3, 2, false}, Shot{9, 127, 72, 255, {1, 2, 3}, 1, -1}, Find{379, 0}, Find{0, gold_most}};
+    return {Hello{"Andr\xC3\xA9", 0xFEDCBA9876543210}, Welcome{5, 9, {1, 2, 3}, 1}, World{{1, 2, 3}}, pose, creatures, Hit{9, 127, 72, 9999}, Wipe{}, Save{}, SentAway{}, Taken{}, Saved{}, Rules{3, 2, false}, Shot{9, 127, 72, 255, {1, 2, 3}, 1, -1}, News{2, 379, 99, 0}, News{0, 0, 0, gold_most}, Wear{{219, 249, 274, 299, 324, 349, 359, 369, 379}},
+            Wearers{{{0xFEDCBA9876543210, {151, 0, 251}}, {2, {152, 0, 252}}}}, Seats{{0xFEDCBA9876543210, 0, 2, 3}}};
 }
 
 // What a decoded message must be, whoever sent it
@@ -72,7 +73,12 @@ void there_and_back() {
 
 void out_of_range() {
     const auto refused = [](const Message &message) { return !decode(encode(message)); };
-    CHECK(refused(Find{}) && refused(Find{380, 0}) && refused(Find{5, 1}) && refused(Find{0, gold_most + 1}) && refused(Find{0, -1}));
+    CHECK(refused(News{}) && refused(News{0, 380, 1, 0}) && refused(News{0, 5, 1, 1}) && refused(News{0, 5, 0, 0}) && refused(News{0, 5, 100, 0}));
+    CHECK(refused(News{0, 0, 0, gold_most + 1}) && refused(News{0, 0, 0, -1}) && refused(News{1, 0, 0, 5}) && refused(News{3, 5, 1, 0}));
+    CHECK(refused(Wear{{150}}) && refused(Wear{{220}}) && refused(Wear{{0, 151}}) && refused(Wear{{0, 0, 250}}) && refused(Wear{{0, 0, 0, 0, 0, 0, 0, 0, 380}}));
+    CHECK(refused(Wearers{{{1, {151}}, {2, {151}}}}) && refused(Wearers{{{1, {}}, {1, {}}}}) && refused(Wearers{{{0, {}}}}));
+    CHECK(refused(Seats{{0, 1}}) && refused(Seats{{1, 2, 2}})); // (a host there is, and no one sits twice)
+    CHECK(refused(Wearers{{{1, {}}, {2, {}}, {3, {}}, {4, {}}, {5, {}}}}));
     CHECK(refused(Shot{128}) && refused(Shot{0, 128}) && refused(Shot{0, 0, 0, 0, {}, 0, NAN}) && refused(Shot{0, 0, 0, 0, {NAN, 0, 0}}));
     CHECK(refused(Rules{enemy_healths, 0, true}) && refused(Rules{0, longest_waits, true}));
     Pose pose;

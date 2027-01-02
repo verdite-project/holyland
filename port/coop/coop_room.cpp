@@ -13,7 +13,7 @@ constexpr std::uint32_t gone_after_ms = 3000;  // no pose for this long: not sho
 constexpr std::uint32_t creature_ms = CreatureOwners::silence_ms;
 constexpr std::size_t poses_kept = 32;
 constexpr std::size_t hits_kept = 256;
-constexpr std::size_t shots_kept = 32, finds_kept = 256;         // (the game takes them each frame; effects have few slots)
+constexpr std::size_t shots_kept = 32, news_kept = 256;          // (the game takes them each frame; effects have few slots)
 constexpr std::size_t waiting_world_most = 2 * 1024 * 1024;
 constexpr std::size_t waiting_messages_most = 20000;
 constexpr std::size_t untaken_most = 4000; // (8 minutes of them: the host is in a menu, or gone)
@@ -110,6 +110,8 @@ void Room::take(const Wire::Event &event, std::uint32_t now_ms) {
             end(hosting_ ? "That room code is taken. Try again." : "No room has that code now.");
         else
             stage_ = hosting_ ? Stage::playing : Stage::waiting;
+        if (hosting_)
+            seat(self_);
         break;
     case Wire::Kind::peer_open:
         if (others_.size() >= others_most || event.peer == 0 || event.peer == self_) {
@@ -123,6 +125,9 @@ void Room::take(const Wire::Event &event, std::uint32_t now_ms) {
         others_.erase(event.peer);
         std::erase_if(removals_, [&](const Removal &each) { return each.peer == event.peer; });
         owners_.left(event.peer);
+        wardrobe_.left(event.peer); // (what it had on is the party's, and free again)
+        tell_wearers();
+        leave_seat(event.peer);
         std::erase_if(seen_, [&](const auto &each) { return each.second.from == event.peer; });
         if (event.peer == host_)
             end("The host has left.");
@@ -182,10 +187,17 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
             shots_.push_back(*shot);
         return true;
     }
-    if (const auto *find = std::get_if<Find>(&message)) {
-        if (other.name.empty() || (hosting_ ? !other.welcomed : stage_ != Stage::playing && stage_ != Stage::arriving) || finds_.size() >= finds_kept)
+    if (const auto *news = std::get_if<News>(&message)) {
+        if (other.name.empty() || (hosting_ ? !other.welcomed : stage_ != Stage::playing && stage_ != Stage::arriving) || news_.size() >= news_kept)
             return false;
-        finds_.push_back({*find, other.name});
+        news_.push_back({*news, other.name});
+        return true;
+    }
+    if (const auto *wear = std::get_if<Wear>(&message)) {
+        if (!hosting_ || !other.welcomed)
+            return false;
+        wardrobe_.wants(from, wear->gear);
+        tell_wearers();
         return true;
     }
     if (std::holds_alternative<Save>(message)) {
@@ -207,11 +219,20 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
         rules_ = *rules;
         return true;
     }
+    if (const auto *wearers = std::get_if<Wearers>(&message)) {
+        heard_wearers_ = wearers->wearers;
+        return true;
+    }
+    if (const auto *seats = std::get_if<Seats>(&message)) {
+        seats_ = *seats;
+        return true;
+    }
     if (std::holds_alternative<Wipe>(message)) {
         if (stage_ != Stage::playing && stage_ != Stage::arriving)
             return false;
         wiped_ = true;
-        finds_.clear(); // (the last save is from before them)
+        news_.clear(); // (the last save is from before it)
+        told_gear_.reset();
         untaken_.clear();
         stage_ = Stage::waiting;
         world_.reset();
@@ -233,8 +254,10 @@ bool Room::take_hello(PeerId from, Other &other, const Hello &hello) {
     }
     other.name = hello.name;
     other.install = hello.install;
-    if (hosting_)
+    if (hosting_) {
+        seat(from);
         welcome(from, other);
+    }
     return true;
 }
 
@@ -300,8 +323,10 @@ void Room::put_world() {
             continue;
         }
         world_changed_ = true;
-        if (hosting_)
-            send_all(true, told.world, told.from);
+        if (!hosting_)
+            continue;
+        if (auto others = world_->passed_on(told.world.runs); !others.empty())
+            send_all(true, World{std::move(others)}, told.from);
     }
 }
 
@@ -312,12 +337,14 @@ void Room::welcome(PeerId peer, Other &other) {
     for (auto &runs : world_->everything(world_bytes_most))
         send(peer, true, World{std::move(runs)});
     send(peer, true, rules_);
+    send(peer, true, Wearers{wardrobe_.wearers()});
+    send(peer, true, seats_);
     send(peer, true, stand_);
     other.welcomed = true;
 }
 
 void Room::share(std::vector<Region> regions) {
-    world_ = std::make_unique<SharedWorld>(std::move(regions));
+    world_ = std::make_unique<SharedWorld>(hosting_ ? Side::host : Side::guest, std::move(regions));
     const std::uint32_t refused_before = refused_;
     if (!hosting_)
         put_world();
@@ -364,6 +391,9 @@ bool Room::send_away(PeerId peer) {
     removals_.push_back({peer, polled_ms_ + removal_after_ms});
     others_.erase(other);
     owners_.left(peer);
+    wardrobe_.left(peer);
+    tell_wearers();
+    leave_seat(peer);
     return true; // (what it still sends is of no one here; its own game leaves when it hears)
 }
 
@@ -383,7 +413,51 @@ void Room::tell(const Creatures &creatures) {
 
 void Room::tell(const Hit &hit) { send_all(true, hit); }
 void Room::tell(const Shot &shot) { send_all(true, shot); }
-void Room::tell(const Find &find) { send_all(true, find); }
+void Room::tell(const News &news) { send_all(true, news); }
+
+void Room::wear(const Gear &gear) {
+    if (stage_ != Stage::playing || told_gear_ == gear)
+        return;
+    told_gear_ = gear;
+    if (!hosting_) {
+        send(host_, true, Wear{gear});
+        return;
+    }
+    wardrobe_.wants(self_, gear);
+    tell_wearers();
+}
+
+void Room::tell_wearers() {
+    if (hosting_)
+        send_all(true, Wearers{wardrobe_.wearers()});
+}
+
+void Room::seat(PeerId peer) {
+    const auto free = std::ranges::find(seats_.peers, PeerId{0});
+    if (free == seats_.peers.end())
+        return; // (never: a room has no more players than seats)
+    *free = peer;
+    send_all(true, seats_);
+}
+
+void Room::leave_seat(PeerId peer) {
+    if (!hosting_)
+        return; // (the host says so)
+    std::ranges::replace(seats_.peers, peer, PeerId{0});
+    send_all(true, seats_);
+}
+
+std::optional<int> Room::seat_of(PeerId peer) const {
+    const auto at = std::ranges::find(seats_.peers, peer);
+    if (peer == 0 || at == seats_.peers.end())
+        return std::nullopt;
+    return static_cast<int>(at - seats_.peers.begin());
+}
+
+std::string Room::name_of(PeerId peer) const {
+    const auto other = others_.find(peer);
+    return other != others_.end() ? other->second.name : "";
+}
 
 void Room::tell_world() {
     if (stage_ != Stage::playing || !world_)
@@ -428,7 +502,9 @@ void Room::wipe() {
     waiting_bytes_ = 0;
     hits_.clear();
     shots_.clear();
-    finds_.clear();
+    news_.clear();
+    wardrobe_.clear(); // (the host has what it wore at the last save; the guests put on what is free then)
+    told_gear_.reset();
     for (auto &[peer, other] : others_)
         other.welcomed = false;
 }
@@ -461,12 +537,12 @@ std::optional<Shot> Room::next_shot() {
     return shot;
 }
 
-std::optional<Found> Room::next_find() {
-    if (finds_.empty())
+std::optional<ToldNews> Room::next_news() {
+    if (news_.empty())
         return std::nullopt;
-    Found found = std::move(finds_.front());
-    finds_.pop_front();
-    return found;
+    ToldNews told = std::move(news_.front());
+    news_.pop_front();
+    return told;
 }
 
 bool Room::take_save() { return std::exchange(save_asked_, false); }

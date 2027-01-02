@@ -113,16 +113,43 @@ struct Rules {
 };
 inline constexpr int enemy_healths = 4, longest_waits = 3;
 
-// A player to everyone: it took this, and each of them gets one too
-struct Find {
-    std::uint16_t item = 0;          // below item_numbers, or 0 and
-    std::int32_t gold = 0;           // 1 to gold_most
+// A player to everyone: what it did to the pack they share, to be read on the screen. The pack itself comes with the world
+struct News {
+    std::uint8_t what = 0;           // PortCoopNewsKind, below news_kinds
+    std::uint16_t item = 0;          // below item_numbers, and
+    std::uint8_t count = 0;          // 1 to 99 of it; or none, and
+    std::int32_t gold = 0;           // 1 to gold_most, found
 };
+inline constexpr int news_kinds = 3;
 inline constexpr int item_numbers = 380, gold_most = 999999; // ITEM_COUNT, GOLD_MAX
+
+// What a player has on of the gear there is one of, by item number: weapon, shield, helm, armor, gauntlets, boots, ring,
+// bracelet, amulet; 0: nothing there
+using Gear = std::array<std::uint16_t, 9>;
+bool gear_valid(const Gear &gear); // each in its own slot
+// A guest to the host, on a change: it would wear this
+struct Wear {
+    Gear gear{};
+};
+// The host to a guest before its Welcome, and to everyone on a change: who wears what (coop_wardrobe.hpp)
+struct Wearer {
+    std::uint64_t peer = 0;
+    Gear gear{};
+    bool operator==(const Wearer &) const = default;
+};
+struct Wearers {
+    std::vector<Wearer> wearers; // to players_most, no piece twice
+};
+inline constexpr std::size_t players_most = 4;
+// The host to everyone, as players come and go: who sits where; 0: free. The host's is the first, and one kept until its
+// player leaves. A player's colour is its seat's, so that it is the same on every screen
+struct Seats {
+    std::array<std::uint64_t, players_most> peers{};
+};
 
 // The host has put this guest's next World in the game, or refused it
 struct Taken {};
-using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken, Saved, Rules, Shot, Find>;
+using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken, Saved, Rules, Shot, News, Wear, Wearers, Seats>;
 
 std::vector<std::uint8_t> encode(const Message &message);
 std::optional<Message> decode(std::span<const std::uint8_t> bytes);

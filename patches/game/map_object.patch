@@ -655,7 +655,7 @@ index a893434f21df17435f4f6a42f7dc3b527a373b4b..8e01b4f8a6de8e48b946716264d06058
  /* Step 0 of the things that are only examined (kind 0xB): takes the message (the definition's name when the
     source gives none) and, from the source, whether a sign picture goes with it; step 1. */
 diff --git a/src/game/map_object/socket.c b/src/game/map_object/socket.c
-index 332361ed7773a7f18078a870c81217554314c530..078292f5ac5e24702ea85aed676ab98c6befdd71 100644
+index 332361ed7773a7f18078a870c81217554314c530..adea2993f2d58175b7090ae9bf5392c6d21417c9 100644
 --- a/src/game/map_object/socket.c
 +++ b/src/game/map_object/socket.c
 @@ -4,6 +4,8 @@
@@ -681,7 +681,7 @@ index 332361ed7773a7f18078a870c81217554314c530..078292f5ac5e24702ea85aed676ab98c
              MAP_OBJECT_BYTES(object)->step = 5;
              object->state_flags &= ~MAP_OBJECT_ON;
              Player_AddItem(source->kind_param_0);
-+            Coop_Found(source->kind_param_0); /* PC: co-op: one for everyone (game/coop.h) */
++            Coop_Found(source->kind_param_0); /* PC: co-op: the others are told (game/coop.h) */
              game_status.update_hold_flags |= 1;
          }
      }

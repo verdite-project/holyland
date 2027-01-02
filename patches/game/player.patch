@@ -1594,7 +1594,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..a338aa986f8c55383bbefb2d098748e2
      }
  }
 diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
-index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31ae562f6da 100644
+index 0bb4b0efa70e9591ff4b71939f79236f831481a0..a3419e18ed5918cb92d3235f0fd20fd8c5d679f5 100644
 --- a/src/game/player/player_update.c
 +++ b/src/game/player/player_update.c
 @@ -8,9 +8,21 @@
@@ -1741,7 +1741,18 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
  static u8 D_0057A348[8] __attribute__((section(".bss")));  /* 0x57A348 the eight bytes before the requests */
  static Unk1B1470Request bow_shot_requests[32];                     /* 0x57A350 the bow's requests, one per shot */
  
-@@ -1019,11 +1063,12 @@ void Player_HolsterWeapon(void) {
+@@ -984,7 +1028,9 @@ void Player_DrawBow(u16 held, u16 pressed) {
+             ModelMotion_BlendInto(WEAPON_MODEL, 1, speed);
+             MODEL_CHANNEL(WEAPON_MODEL)->blend_speed = 0;
+             player_state.item_action_step++;
+-            item_counts[def->ammo_item_index]--;
++            if (item_counts[def->ammo_item_index] != 0) { /* PC: co-op: a friend may have shot the last one (game/coop_pack.h) */
++                item_counts[def->ammo_item_index]--;
++            }
+             return;
+         }
+     }
+@@ -1019,11 +1065,12 @@ void Player_HolsterWeapon(void) {
      ModelMotion_Step(WEAPON_MODEL);
      if (MODEL_CHANNEL(WEAPON_MODEL)->blend_left == 0) {
          Effect_FreePlayerWeaponKinds();
@@ -1756,7 +1767,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
  
  int Player_CanFireAtAim(void) {
      float vec[4];
-@@ -1039,8 +1084,6 @@ int Player_CanFireAtAim(void) {
+@@ -1039,8 +1086,6 @@ int Player_CanFireAtAim(void) {
      return result;
  }
  
@@ -1765,7 +1776,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
  
  void Player_UpdateWeaponAim(void) {
      float vec[4];
-@@ -1060,11 +1103,6 @@ extern f32 identity_matrix[16];
+@@ -1060,11 +1105,6 @@ extern f32 identity_matrix[16];
  
  /* the pad bits of each control */
  
@@ -1777,7 +1788,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
  float Angle_Wrap(float);
  int Angle_Approach(float *, float, float);
  int Sound_PlayMap(int);
-@@ -1074,8 +1112,8 @@ void Player_FindFloorMaterial(void);
+@@ -1074,8 +1114,8 @@ void Player_FindFloorMaterial(void);
  void Player_CollideWithEntities(int);
  void Player_CollideWithMapObjects(int);
  
@@ -1788,7 +1799,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
  
  #define STEP_LENGTH 25.0f
  
-@@ -1165,7 +1203,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1165,7 +1205,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          level_step *= 0.5f;
      }
      if ((s32)(player_state.status_bits >> 35) & 1) {
@@ -1797,7 +1808,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
      }
      if ((s32)(player_state.status_bits >> 36) & 1) {
          buttons &= look_down_button | look_up_button;
-@@ -1348,6 +1386,30 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1348,6 +1388,30 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -1828,7 +1839,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
      /* falling */
      if (game_status.player_control != 0 && !(game_status.update_hold_flags & 1) && !((s32)(player_state.status_bits >> 36) & 1)) {
          if ((s32)(player_state.status_bits >> 33) & 1) {
-@@ -1365,6 +1427,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1365,6 +1429,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          delta.x *= 0.5f;
          delta.y *= 0.5f;
      }
@@ -1850,7 +1861,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
      player_state.rotation.y = Angle_Wrap(player_state.rotation.y + delta.y);
      player_state.rotation.x += delta.x;
      if (player_state.rotation.x > 1.012291f) {
-@@ -1447,7 +1524,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1447,7 +1526,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      }
  
      if ((s32)(player_state.status_bits >> 37) & 1) {
@@ -1859,7 +1870,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
          if (player_state.landing_dip_frame++ >= player_state.landing_dip_frames) {
              player_state.status_bits &= ~PLAYER_FLAG_37;
              player_state.landing_dip_offset = 0.0f;
-@@ -1500,7 +1577,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1500,7 +1579,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -1868,7 +1879,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          Player_UpdateDying();
-@@ -1509,7 +1586,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1509,7 +1588,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
  
  /* What the ground under the player does to him: death, poison (by chance or at once), damage, or experience. */
  void Player_ApplyGroundEffects(void) {
@@ -1877,7 +1888,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          if (player_state.death_timer == 0) {
-@@ -1575,7 +1652,7 @@ void Player_TakeFallDamage(float speed) {
+@@ -1575,7 +1654,7 @@ void Player_TakeFallDamage(float speed) {
      if (player_state.stepped_on_entity != 0) {
          amount = amount * 60 / 100;
      } else if ((player_state.status_bits >> 38 & 1) == 1) {
@@ -1886,7 +1897,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
              amount = amount * 80 / 100;
          }
      }
-@@ -1608,7 +1685,7 @@ void Player_StopWalking(void) {
+@@ -1608,7 +1687,7 @@ void Player_StopWalking(void) {
      player_state.look_speed = 0.0f;
      player_state.turn_speed = 0.0f;
      player_state.stride_phase = 0;
@@ -1895,7 +1906,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
  }
  
  /* The breath bar under water (status bit 39, which Player_CollideWithMap sets while the water surface, strip
-@@ -1623,7 +1700,7 @@ void Player_UpdateBreath(void) {
+@@ -1623,7 +1702,7 @@ void Player_UpdateBreath(void) {
      int filled;
  
      player = &player_state;
@@ -1904,7 +1915,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
      is_set = (player->status_bits >> 39) & 1;
      if (is_set != was_set) {
          if (is_set != 0) {
-@@ -1699,7 +1776,7 @@ void Player_UpdateDying(void)
+@@ -1699,7 +1778,7 @@ void Player_UpdateDying(void)
      if (player->death_timer < 0x3C) {
          player->rotation.x += (1.012291f - player->rotation.x) / (0x3D - player->death_timer);
          player->death_timer++;
@@ -1913,7 +1924,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
          game_status.bit9 = 1;
      }
  }
-@@ -1830,7 +1907,7 @@ void Player_UpdateStatus(void) {
+@@ -1830,7 +1909,7 @@ void Player_UpdateStatus(void) {
  
      if (player_state.death_timer == 0 && player_state.item_action_step == 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
@@ -1922,7 +1933,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
              if (player_state.power_gauge < 0) {
                  player_state.power_gauge = 0;
              }
-@@ -1857,7 +1934,7 @@ void Player_UpdateStatus(void) {
+@@ -1857,7 +1936,7 @@ void Player_UpdateStatus(void) {
      }
      if (player_state.death_timer == 0 && player_state.charging_magic != 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
@@ -1931,7 +1942,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..658a1929a1d77e43f036913e10f1f31a
              if (player_state.magic_gauge < 0) {
                  player_state.magic_gauge = 0;
              }
-@@ -1962,7 +2039,7 @@ void Player_RecomputeStats(void) {
+@@ -1962,7 +2041,7 @@ void Player_RecomputeStats(void) {
      player_state.magic = player_state.magic_base;
      Player_SumWornBonuses();
      player_state.max_weight = player_state.power * 3 + 80;

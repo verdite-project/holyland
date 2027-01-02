@@ -1,9 +1,8 @@
 /* coop.h: PC-only. Co-op's side of the game (port/include/port/coop.h has the room). A guest plays in the host's world:
-   its own game is quick saved and set aside, its character there is its own and starts new, and leaving puts its game
-   back as it was. Everyone shares the world. Each has its own pack and purse, and gets one of whatever
-   another finds (coop_pack.h). Who falls sees through a friend's eyes until it can stand
-   up beside them (coop_fallen.h). When all are down, the world and everyone's
-   character go back to the host's last save.
+   its own game is quick saved and set aside, and leaving puts it back as it was. The players are one adventurer in several
+   bodies: one pack and purse (coop_pack.h), one level, strength and skill (coop_growth.h), and each weapon and worn item on one
+   of them at a time (coop_gear.h). What is left of HP and MP is each one's own. Who falls sees through a friend's eyes until it
+   can stand up beside them (coop_fallen.h). When all are down, everything goes back to the host's last save.
 
    Each creature is run by the machine of the player it is nearest to, by the game's own code, and shown on the others
    where that machine says it is; so what a player is hit by is always judged on that player's own machine.
@@ -50,10 +49,10 @@ int Coop_LeavesDrops(const Entity *entity);
 /* EntityEvent_OnDeath: 1 when this machine starts the script of its death */
 int Coop_RunsItsEnd(const Entity *entity);
 
-/* Player_AddItem for a thing taken from the world, and gold picked up: the others each get as much. Not for what was bought. */
+/* A thing taken from the world, and gold picked up, which are in the pack already: the others are told */
 void Coop_Found(int item);
 void Coop_FoundGold(int amount);
-/* Around Trade_Run and Smith_Run: a shop's stock is each player's own */
+/* Around Trade_Run: the others are told what was bought and sold */
 void Coop_TradeStarts(void);
 void Coop_TradeEnds(void);
 

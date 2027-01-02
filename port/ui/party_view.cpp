@@ -34,7 +34,11 @@ std::string party_rml(std::span<const PortCoopFriend> party) {
         const int health = each.state == PORT_COOP_FRIEND_DOWN ? 0 : std::min<int>(each.health, 100);
         out += "<friend class=\"";
         out += words.mood;
-        out += "\"><name>";
+        char colour[32];
+        std::snprintf(colour, sizeof(colour), "#%02x%02x%02x", each.colour.red, each.colour.green, each.colour.blue);
+        out += "\"><name style=\"color: ";
+        out += colour;
+        out += ";\">";
         rml_escaped(out, each.name);
         out += "</name>";
         if (!words.text.empty()) {

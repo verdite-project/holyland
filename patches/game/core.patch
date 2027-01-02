@@ -894,7 +894,7 @@ index a865b608d3deba4297c0ebe4440d53c66f45be2f..45d537fddca1082bf211ca65d5a1e550
  /* the 0x20 bytes in front of a strip's points as the four words PoolPartFile_Expand copies them as */
  typedef union {
 diff --git a/src/game/core/game_loop.c b/src/game/core/game_loop.c
-index 4e157dccb6c9fafec8f4f098024e3983189adf2e..c89a0604e6085094d6debc86eaf439e775a0365f 100644
+index 4e157dccb6c9fafec8f4f098024e3983189adf2e..d0fdab44bcb863a52511709bfe6b55cce743467b 100644
 --- a/src/game/core/game_loop.c
 +++ b/src/game/core/game_loop.c
 @@ -9,6 +9,9 @@
@@ -1314,23 +1314,13 @@ index 4e157dccb6c9fafec8f4f098024e3983189adf2e..c89a0604e6085094d6debc86eaf439e7
          }
          game_status.bit3 = FALSE;
          menu_ran = TRUE;
-+        Coop_TradeStarts(); /* PC: co-op: what is bought is this player's (game/coop.h) */
++        Coop_TradeStarts(); /* PC: co-op: the others are told what was traded (game/coop.h) */
          Trade_Run(game_status.trade_screen_id);
 +        Coop_TradeEnds(); /* PC */
          Packet_SwapBuffers();
          Packet_SwapBuffers();
      } else if (game_status.bit4) {
-@@ -823,7 +930,9 @@ void GameLoop_OpenRequestedMenu(void) {
-         }
-         game_status.bit4 = FALSE;
-         menu_ran = TRUE;
-+        Coop_TradeStarts(); /* PC */
-         Smith_Run();
-+        Coop_TradeEnds(); /* PC */
-         Packet_SwapBuffers();
-         Packet_SwapBuffers();
-     } else if (game_status.save_requested && game_status.player_control != 0) {
-@@ -1043,6 +1152,7 @@ void GameLoop_UpdatePause(void) {
+@@ -1043,6 +1150,7 @@ void GameLoop_UpdatePause(void) {
              while (sceGsSyncV(0) != 1) {
              }
              Input_Update();

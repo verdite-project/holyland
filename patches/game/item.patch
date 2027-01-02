@@ -1,5 +1,5 @@
 diff --git a/src/game/item/gold.c b/src/game/item/gold.c
-index 48ad07ab61cb8357851bf30452e13c32cf61cb8b..aea7046e3f904dc48013a72f1ae9a29f90536e05 100644
+index 48ad07ab61cb8357851bf30452e13c32cf61cb8b..6b8f878601aa7b304e94d35fa5493fd0b50b827e 100644
 --- a/src/game/item/gold.c
 +++ b/src/game/item/gold.c
 @@ -7,12 +7,14 @@
@@ -104,7 +104,7 @@ index 48ad07ab61cb8357851bf30452e13c32cf61cb8b..aea7046e3f904dc48013a72f1ae9a29f
              player_state.gold = GOLD_MAX;
          }
          Message_ShowNotice(0, 0, 0, 0, 0x2D, MSG_GOLD, amount);
-+        Coop_FoundGold(amount); /* PC: co-op: one for everyone (game/coop.h) */
++        Coop_FoundGold(amount); /* PC: co-op: the others are told (game/coop.h) */
      }
  }
  
@@ -151,7 +151,7 @@ index 48ad07ab61cb8357851bf30452e13c32cf61cb8b..aea7046e3f904dc48013a72f1ae9a29f
 +            player_state.gold = GOLD_MAX;
 +        }
 +        Message_ShowNotice(0, 0, 0, 0, 0x2D, MSG_GOLD, amount);
-+        Coop_FoundGold(amount); /* PC: co-op: one for everyone (game/coop.h) */
++        Coop_FoundGold(amount); /* PC: co-op: the others are told (game/coop.h) */
 +        return TRUE;
 +    }
      return Gold_Drop(&position, &rotation, entity->group_id, amount, 0, TRUE, TRUE);
@@ -191,7 +191,7 @@ index 0594b38176e84720f45364fd6332ff2ec1cbb15c..269c10ab4d7dbd97a10bd25fe11ee901
 +GameDefinition *const weapon_name_defs = item_name_defs + 150;
 +GameDefinition *const worn_name_defs = item_name_defs + 220;
 diff --git a/src/game/item/map_item.c b/src/game/item/map_item.c
-index 2ee95737a736c28f019ae010355d1f3e29f4f7df..8d6ad26104ac7ac7b5a97e088ac38fb01636bddd 100644
+index 2ee95737a736c28f019ae010355d1f3e29f4f7df..ebd665e2fe512cf5068614a3dd57eef5e9bb972c 100644
 --- a/src/game/item/map_item.c
 +++ b/src/game/item/map_item.c
 @@ -8,6 +8,9 @@
@@ -428,7 +428,7 @@ index 2ee95737a736c28f019ae010355d1f3e29f4f7df..8d6ad26104ac7ac7b5a97e088ac38fb0
          return;
      }
      Player_AddItem((s16)node->item);
-+    Coop_Found((s16)node->item); /* PC: co-op: one for everyone (game/coop.h) */
++    Coop_Found((s16)node->item); /* PC: co-op: the others are told (game/coop.h) */
      if (node->def != NULL && node->def->required_flag != 0) {
          map_item_pickup_counts[map_slots[node->flags & 1].tag][node->index]++;
      } else if (node->map_object != 0) {

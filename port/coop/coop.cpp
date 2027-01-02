@@ -130,9 +130,9 @@ std::uint32_t own_world() { return kept_number<std::uint32_t>("world.id"); }
 // Which a host knows this player by, if it sent them away
 std::uint64_t own_install() { return kept_number<std::uint64_t>("player.id"); }
 
-std::filesystem::path kept_path(PortCoopKept what, std::uint32_t world) {
+std::filesystem::path kept_path(std::uint32_t world) {
     char name[40];
-    std::snprintf(name, sizeof(name), "%s-%08x.bin", what == PORT_COOP_KEPT_PACK ? "pack" : "character", static_cast<unsigned>(world));
+    std::snprintf(name, sizeof(name), "character-%08x.bin", static_cast<unsigned>(world));
     return folder() / name;
 }
 
@@ -304,6 +304,15 @@ const char *kept_text(std::string text) {
     return kept.c_str();
 }
 
+// By seat (Room::seat_of): sky blue, orange, green, pink
+constexpr PortCoopColour kColours[players_most] = {{80, 165, 255}, {255, 150, 40}, {60, 205, 120}, {250, 125, 200}};
+constexpr PortCoopColour kNoColour = {255, 255, 255};
+
+PortCoopColour colour_of(const State &s, PeerId peer) {
+    const std::optional<int> seat = s.room ? s.room->seat_of(peer) : std::nullopt;
+    return seat ? kColours[*seat] : kNoColour;
+}
+
 } // namespace
 
 // ---- The player menu ------------------------------------------------------------------------------------------------
@@ -440,6 +449,12 @@ int port_coop_player_name(int n, char *name, size_t size) {
     return 1;
 }
 
+PortCoopColour port_coop_player_colour(int n) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    return n >= 0 && static_cast<std::size_t>(n) < s.players.size() ? colour_of(s, s.players[n].peer) : kNoColour;
+}
+
 void port_coop_ask_send_away(int n) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
@@ -472,6 +487,7 @@ int port_coop_friend(int n, PortCoopFriend *out) {
     std::snprintf(out->name, sizeof(out->name), "%s", from.name.c_str());
     if (from.pose.map != s.view.map)
         std::snprintf(out->where, sizeof(out->where), "%s", map_name(from.pose.map).c_str());
+    out->colour = colour_of(s, from.peer);
     out->health = from.pose.health;
     out->state = !from.here ? PORT_COOP_FRIEND_SILENT : from.pose.act == PORT_COOP_ACT_DOWN ? PORT_COOP_FRIEND_DOWN : PORT_COOP_FRIEND_UP;
     return 1;
@@ -587,7 +603,8 @@ void port_coop_share(const PortCoopRegion *regions, int count) {
 }
 static_assert(static_cast<int>(RegionKind::state) == PORT_COOP_STATE && static_cast<int>(RegionKind::counts) == PORT_COOP_COUNTS &&
               static_cast<int>(RegionKind::dropped_items) == PORT_COOP_DROPPED_ITEMS &&
-              static_cast<int>(RegionKind::trigger_items) == PORT_COOP_TRIGGER_ITEMS);
+              static_cast<int>(RegionKind::trigger_items) == PORT_COOP_TRIGGER_ITEMS && static_cast<int>(RegionKind::totals) == PORT_COOP_TOTALS &&
+              static_cast<int>(RegionKind::spell_levels) == PORT_COOP_SPELL_LEVELS && static_cast<int>(RegionKind::gear) == PORT_COOP_GEAR);
 
 int port_coop_shared(void) {
     State &s = state();
@@ -763,22 +780,59 @@ int port_coop_next_shot(PortCoopShot *shot) {
     return 1;
 }
 
-void port_coop_tell_find(int item, int gold) {
+void port_coop_tell_news(const PortCoopNews *news) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    if (s.room && item >= 0 && item < item_numbers && gold >= 0 && gold <= gold_most && (item == 0) != (gold == 0))
-        s.room->tell(Find{static_cast<std::uint16_t>(item), gold});
+    if (!s.room)
+        return;
+    const News told{static_cast<std::uint8_t>(news->what), static_cast<std::uint16_t>(news->item), static_cast<std::uint8_t>(news->count), news->gold};
+    if (decode(encode(told))) // (what the others would refuse is not worth telling)
+        s.room->tell(told);
 }
 
-int port_coop_next_find(PortCoopFind *find) {
+int port_coop_next_news(PortCoopNews *news) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
-    const auto next = s.room ? s.room->next_find() : std::nullopt;
+    const auto next = s.room ? s.room->next_news() : std::nullopt;
     if (!next)
         return 0;
-    find->item = next->find.item;
-    find->gold = next->find.gold;
-    std::snprintf(find->name, sizeof(find->name), "%s", next->by.c_str());
+    *news = {static_cast<PortCoopNewsKind>(next->news.what), next->news.item, next->news.count, next->news.gold, {}};
+    std::snprintf(news->name, sizeof(news->name), "%s", next->by.c_str());
+    return 1;
+}
+
+void port_coop_wear(const uint16_t gear[PORT_COOP_GEAR_SLOTS]) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (!s.room)
+        return;
+    Gear worn;
+    std::copy_n(gear, worn.size(), worn.begin());
+    if (gear_valid(worn))
+        s.room->wear(worn);
+}
+static_assert(std::tuple_size_v<Gear> == PORT_COOP_GEAR_SLOTS && news_kinds == PORT_COOP_NEWS_COUNT);
+
+int port_coop_worn_by_another(int item, char *name, size_t size) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    const PeerId wearer = s.room ? wearer_of(s.room->wearers(), item) : 0;
+    if (wearer == 0 || wearer == s.room->self())
+        return 0;
+    if (name != nullptr) {
+        const std::string known = s.room->name_of(wearer);
+        std::snprintf(name, size, "%s", known.empty() ? "?" : known.c_str());
+    }
+    return 1;
+}
+
+int port_coop_wearer_colour(int item, PortCoopColour *colour) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (!s.room || s.room->stage() != Stage::playing)
+        return 0;
+    const PeerId wearer = wearer_of(s.room->wearers(), item);
+    *colour = colour_of(s, wearer != 0 ? wearer : s.room->self());
     return 1;
 }
 
@@ -819,8 +873,8 @@ int port_coop_creature(uint8_t map, uint8_t spawn, uint16_t distance, PortCoopCr
     return 1;
 }
 
-int port_coop_kept_read(PortCoopKept what, uint32_t world, void *bytes, size_t size) {
-    std::FILE *file = std::fopen(kept_path(what, world).string().c_str(), "rb");
+int port_coop_kept_read(uint32_t world, void *bytes, size_t size) {
+    std::FILE *file = std::fopen(kept_path(world).string().c_str(), "rb");
     if (file == nullptr)
         return 0;
     const bool whole = std::fread(bytes, 1, size, file) == size && std::fgetc(file) == EOF;
@@ -829,10 +883,10 @@ int port_coop_kept_read(PortCoopKept what, uint32_t world, void *bytes, size_t s
 }
 
 // Whole or not at all: written beside it, then put in its place
-void port_coop_kept_write(PortCoopKept what, uint32_t world, const void *bytes, size_t size) {
+void port_coop_kept_write(uint32_t world, const void *bytes, size_t size) {
     std::error_code error;
     std::filesystem::create_directories(folder(), error);
-    const std::string path = kept_path(what, world).string(), made = path + ".tmp";
+    const std::string path = kept_path(world).string(), made = path + ".tmp";
     std::FILE *file = std::fopen(made.c_str(), "wb");
     bool ok = file != nullptr && std::fwrite(bytes, 1, size, file) == size;
     if (file != nullptr)

@@ -106,24 +106,18 @@ shots and poison from creatures another machine runs, if they turn out to go the
 - With the service as it is now, public rooms are listed and can be joined, without the map and the rules, and a removal holds by
   the install's number alone. The service's change is made and tested but not deployed.
 
-**Separate Gold and Items was replaced on 2027-01-01, with the shared pack**: a guest who quit took the host's one-off things along.
-In every room, with no setting:
+**Separate Gold and Items was replaced on 2027-01-01** by one hero and one bag for the whole party, in every room, with no setting
+(the next section). Hosting first keeps the game as it was: General, Earlier Save, marked Before Co-op. The last three rooms' stay.
 
-- Each player has their own pack and gold. What one picks up (chests, drops, gifts, gold), all get one of, wherever they are, and
-  are told who found it. Keys and story items are one count for all, as before.
-- Each has their own stock in the shops. What a script restocks comes to everyone's.
-- Who comes late gets one of each one-of-a-kind thing the host carries and they have never had.
-- Hosting first keeps the game as it was: General, Earlier Save, marked Before Co-op. The last three rooms' stay.
-
-Left: herbs and other things of many are not caught up on by who comes late; what a guest bought is theirs alone; four players can
-all wear the best sword, and Enemy Health is what answers that; a removed player's address keeps out everyone who shares it.
+Left: a stranger in a public room can spend or sell what is the party's; Before Co-op and Remove Player are what answers that. A
+removed player's address keeps out everyone who shares it.
 
 Not before the two protections, since the players are strangers.
 
 1. **A removal that holds.** Today's goes by a number the removed game sends, which a changed game can lie about. The service
    gets a `refuse` frame from the host: that peer's address may not join again while the room lasts. The host never sees
    the address.
-2. **Separate gold and items** (replaced, see above), a rule, on for public rooms. Gold is not shared any more. Items are in three kinds: keys and
+2. **Separate gold and items** (replaced, see below), a rule, on for public rooms. Gold is not shared any more. Items are in three kinds: keys and
    story items stay shared; what lies in the world can be taken once by each player; what a creature drops is each
    player's own. The list of keys and story items comes from the game's item table and is checked by hand. A guest's pack is
    then kept with their character.
@@ -136,6 +130,24 @@ Not before the two protections, since the players are strangers.
 4. **Names from strangers** are drawn as they are now: checked, no control characters, 16 bytes. No chat.
 
 The service's two changes are additions: Verdite1's games keep working as they are. It is deployed only when the owner says so.
+
+## One hero, one bag
+
+**Built 2027-01-01**, the owner's design (`game/coop_growth.h`, `game/coop_pack.h`, `game/coop_gear.h`, `port/coop/coop_wardrobe.hpp`).
+
+- **The party is one character.** Experience, level, the limits of HP and MP, strength, magic, spells and weapon skill are
+  everyone's, whoever earns them; the bare hands' skill too. Each player's own: HP and MP left, what they have on, the spell and the
+  shortcut chosen. Who joins late has the same strengths at once, and starts with bare hands and full health.
+- **One bag**: items, gold and the shops' stock. A fruit counts once, for all. Who found, bought or sold what is told to the others.
+  Wear and sharpening belong to the piece. What the smith has, no one has.
+- **One wearer for each piece of gear.** In the others' lists it is grey with the wearer's name, and cannot be worn, sold or given to
+  the smith. Of two who put it on at once the host's machine says who has it; the other's comes off. Who leaves, leaves it in the
+  bag; who comes back puts on what is still free. Who is down keeps theirs on.
+- **A colour for each player**, the same on every screen: the equipment screen's E, the name over the head and in the party display.
+  The colour is the seat's (`Seats`), which the host gives out and a player keeps until they leave. The name stands beside it, for
+  who cannot tell the colours.
+- **Sums are the host's.** Guests tell what they added or took, the host tells what it came to. So two who spend at once are both
+  counted. Two who use the last one at once both get its effect, and the count stops at none.
 
 ## Words
 
@@ -151,8 +163,11 @@ the label leaves a real question.
 | Joining | Connecting... / Loading the host's world... |
 | Host a Room, help | Up to 3 others can join with the code. Your game is saved first. |
 | A find | Guyra found Knight Sword / Guyra found 30 gold |
+| Bought, sold | Guyra bought Herb / Guyra sold Knight Sword |
+| Gear another has on, chosen | Worn by Guyra |
+| Gear another was quicker to put on | Knight Sword is worn by Guyra |
 | Earlier Save, note | Before Co-op |
-| Join with a Code, help | You get a separate character in the host's game. Your current game is saved first. |
+| Join with a Code, help | You share the host's items and level. Your current game is saved first. |
 | Send Away, renamed | Remove Player |
 | its help | They can't rejoin this room. |
 | Guest, host saved | Host's game saved |

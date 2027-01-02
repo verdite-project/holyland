@@ -9,8 +9,11 @@
 #include "arrow_path.h"
 #include "coop_body.h"
 #include "coop_fallen.h"
+#include "coop_gear.h"
+#include "coop_growth.h"
 #include "coop_last_boss.h"
 #include "coop_lying.h"
+#include "coop_news.h"
 #include "coop_pack.h"
 #include "coop_places.h"
 #include "coop_pose.h"
@@ -53,7 +56,6 @@
 #define STILL_THERE_VBLANKS 30 /* in a menu or a load the last pose is told again this often */
 #define WIPE_VBLANKS (60 * 5)  /* all down for this long: back to the last save */
 #define LOST_MAP_VBLANKS 60    /* the friend watched is on a map not loaded here for this long: it is loaded */
-#define FIND_SHOWN_MS 4000
 #define VISITS_APART (60 * 30) /* Go to Friend */
 
 #define NOT_NEAR 65000         /* a distance told of a player no creature goes after */
@@ -85,16 +87,12 @@ extern ItemNode *lying_items;
 ItemNode *MapItem_Unlink(ItemNode *node);
 int Player_CannotCarryItem(int item);
 void Player_AddItem(int item);
+void Player_AddExperience(int amount);
 void MapObject_SpawnHeldItem(MapObject *object);
 extern u8 map_item_pickup_counts[0x80][0x40], dropped_item_records[0xA000], map_object_marks[0x5000];
 extern TriggerItemRecord trigger_items[TRIGGER_ITEM_RECORD_COUNT];
 extern u8 item_counts[ITEM_COUNT];
-extern u8 trade_stock_1[ITEM_COUNT], trade_stock_2[ITEM_COUNT], trade_stock_3[ITEM_COUNT], trade_stock_4[ITEM_COUNT],
-    trade_stock_5[ITEM_COUNT];
-extern u16 spell_experience[6][5];
-extern u8 spell_levels[6][5];
 extern LevelRecord weapon_level_records[70];
-extern LevelRecord worn_item_level_records[160];
 extern MapObject map_slot_objects[2][0x200];
 
 char *Model_GetSkinnedBonePoint(char *, s32);
@@ -163,9 +161,8 @@ static int in_room(void) {
 
 /* ---- The shared world and a guest's character ---- */
 
-/* `pack`: a guest's own, which it had here before; NULL: what the game now has. What any player finds is everyone's, so the
-   marks of what is taken are shared, and the packs are not (coop_pack.h). */
-static void share_world(const CoopPack *pack) {
+/* All of it is the host's; a guest's own is written over */
+static void share_world(void) {
     PortCoopRegion regions[32] = {
         {map_script_flags, sizeof(map_script_flags), PORT_COOP_STATE},
         {story_flags, sizeof(story_flags), PORT_COOP_STATE},
@@ -184,53 +181,40 @@ static void share_world(const CoopPack *pack) {
     while (regions[count].bytes != NULL) {
         count++;
     }
-    CoopPack_Begin();
-    if (pack != NULL) {
-        CoopPack_Put(pack);
-    }
-    count += CoopPack_Regions(&regions[count]);
+    CoopGrowth_Begin();
+    CoopGrowth_Regions(&regions[count]);
+    count += COOP_GROWTH_REGIONS;
+    CoopPack_Note();
+    CoopPack_Regions(&regions[count]);
+    count += COOP_PACK_REGIONS;
     port_coop_share(regions, count);
     if (coop.guest) {
-        CoopPack_CatchUp();
+        CoopPack_Arrive();
+        CoopGrowth_Arrive();
     }
 }
 
-/* A character: PlayerState's saved fields but for the place and the gold, and the levels of its magic and gear */
+/* All that is a guest's own in a host's world */
 typedef struct {
     s32 magic;
-    s32 hp_base, mp_base, power_base, magic_base;
-    u8 weapon, equipped_magic, equipment[8];
-    s32 experience, level, hp_now, mp_now, weapon_use_count, magic_use_count;
-    u16 spell_experience[6][5];
-    u8 spell_levels[6][5];
-    LevelRecord weapons[70];
-    LevelRecord worn[160];
+    s32 hp_now, mp_now;
+    CoopOutfit outfit;
+    u8 equipped_magic, shortcut_type;
+    u16 shortcut;
 } Character;
-#define CHARACTER_MAGIC 0x31434648
+#define CHARACTER_MAGIC 0x33434648
 
-static Character saved_character; /* a guest's, as of the host's last save; not valid: it is new */
-static CoopPack saved_pack;       /* its own pack then (coop_pack.h) */
+static Character saved_character; /* as of the host's last save; not valid: it is new */
 
 static void read_character(Character *to) {
     memset(to, 0, sizeof(*to));
     to->magic = CHARACTER_MAGIC;
-    to->hp_base = player_state.hp_base;
-    to->mp_base = player_state.mp_base;
-    to->power_base = player_state.power_base;
-    to->magic_base = player_state.magic_base;
-    to->weapon = player_state.weapon;
-    to->equipped_magic = player_state.equipped_magic;
-    memcpy(to->equipment, player_state.equipment, sizeof(to->equipment));
-    to->experience = player_state.experience;
-    to->level = player_state.level;
     to->hp_now = player_state.hp_now;
     to->mp_now = player_state.mp_now;
-    to->weapon_use_count = player_state.weapon_use_count;
-    to->magic_use_count = player_state.magic_use_count;
-    memcpy(to->spell_experience, spell_experience, sizeof(to->spell_experience));
-    memcpy(to->spell_levels, spell_levels, sizeof(to->spell_levels));
-    memcpy(to->weapons, weapon_level_records, sizeof(to->weapons));
-    memcpy(to->worn, worn_item_level_records, sizeof(to->worn));
+    CoopGear_Read(&to->outfit);
+    to->equipped_magic = player_state.equipped_magic;
+    to->shortcut_type = player_state.shortcut_type;
+    to->shortcut = player_state.shortcut;
 }
 
 static int within(s32 value, s32 least, s32 most) {
@@ -238,65 +222,44 @@ static int within(s32 value, s32 least, s32 most) {
 }
 
 static int character_valid(const Character *c) {
-    CoopWorn worn = {c->weapon, c->equipment[EQUIP_SHIELD], c->equipment[EQUIP_HELM], c->equipment[EQUIP_ARMOR],
-                     c->equipment[EQUIP_GAUNTLET], c->equipment[EQUIP_BOOT]};
-    int i;
-
-    for (i = 0; i < 8; i++) {
-        if (c->equipment[i] >= ITEM_COUNT - ITEM_WORN_FIRST) {
-            return 0;
-        }
-    }
-    return c->magic == CHARACTER_MAGIC && CoopWorn_Valid(&worn) && c->equipped_magic < 0x60 && within(c->level, 1, 99) &&
-           within(c->experience, 0, 999999) && within(c->hp_base, 1, 9999) && within(c->mp_base, 0, 9999) &&
-           within(c->power_base, 0, 9999) && within(c->magic_base, 0, 9999) && within(c->hp_now, 0, 9999) &&
-           within(c->mp_now, 0, 9999);
+    return c->magic == CHARACTER_MAGIC && within(c->hp_now, 0, 9999) && within(c->mp_now, 0, 9999) && CoopOutfit_Valid(&c->outfit) &&
+           c->shortcut_type <= 2 && c->shortcut < ITEM_WEAPON_FIRST;
 }
 
-/* The character put on the new one the game just made; what it wore that it no longer has stays off */
+/* In the host's world, whose pack and spells are there already */
 static void put_character(const Character *from) {
-    int i;
-
-    player_state.hp_base = from->hp_base;
-    player_state.mp_base = from->mp_base;
-    player_state.power_base = from->power_base;
-    player_state.magic_base = from->magic_base;
-    if (item_counts[ITEM_WEAPON_FIRST + from->weapon] != 0) {
-        player_state.weapon = from->weapon;
+    CoopGear_PutOn(&from->outfit);
+    player_state.equipped_magic = (u8)CoopGrowth_SpellNow(from->equipped_magic);
+    player_state.shortcut_type = from->shortcut_type;
+    player_state.shortcut = from->shortcut_type == 2 ? (u16)CoopGrowth_SpellNow(from->shortcut) : from->shortcut;
+    if (player_state.shortcut == 0) {
+        player_state.shortcut_type = 0;
     }
-    for (i = 0; i < 8; i++) {
-        if (item_counts[ITEM_WORN_FIRST + from->equipment[i]] != 0) {
-            player_state.equipment[i] = from->equipment[i];
-        }
-    }
-    player_state.equipped_magic = from->equipped_magic;
-    player_state.experience = from->experience;
-    player_state.level = from->level;
-    player_state.hp_now = from->hp_now > 0 ? from->hp_now : 1;
-    player_state.mp_now = from->mp_now;
-    player_state.weapon_use_count = from->weapon_use_count;
-    player_state.magic_use_count = from->magic_use_count;
-    memcpy(spell_experience, from->spell_experience, sizeof(from->spell_experience));
-    memcpy(spell_levels, from->spell_levels, sizeof(from->spell_levels));
-    memcpy(weapon_level_records, from->weapons, sizeof(from->weapons));
-    memcpy(worn_item_level_records, from->worn, sizeof(from->worn));
 }
 
-/* A guest's, as of the host's save */
-static void note_saved(void) {
-    read_character(&saved_character);
-    CoopPack_Read(&saved_pack);
+/* New here: the bare hands and nothing on, in whole health. `from`: NULL, or what it was when it was last here */
+static void make_character(const Character *from) {
+    CoopGear_TakeAllOff();
+    player_state.equipped_magic = player_state.shortcut_type = 0;
+    player_state.shortcut = 0;
+    if (from != NULL) {
+        put_character(from);
+    }
+    Player_RecomputeStats();
+    player_state.hp_now = player_state.hp_max;
+    player_state.mp_now = player_state.mp_max;
+    if (from != NULL && !coop.returning_from_wipe) {
+        player_state.hp_now = within(from->hp_now, 1, player_state.hp_max) ? from->hp_now : player_state.hp_now;
+        player_state.mp_now = within(from->mp_now, 0, player_state.mp_max) ? from->mp_now : player_state.mp_now;
+    }
 }
 
 static void keep_character(void) {
     static Character character;
-    static CoopPack pack;
 
     if (coop.guest && in_room()) {
         read_character(&character);
-        port_coop_kept_write(PORT_COOP_KEPT_CHARACTER, coop.world, &character, sizeof(character));
-        CoopPack_Read(&pack);
-        port_coop_kept_write(PORT_COOP_KEPT_PACK, coop.world, &pack, sizeof(pack));
+        port_coop_kept_write(coop.world, &character, sizeof(character));
     }
 }
 
@@ -316,6 +279,7 @@ static void forget_room(void) {
     coop.visited_at = coop.fought_at = 0;
     memset(coop.puppets, 0, sizeof(coop.puppets));
     CoopBodies_HideAll();
+    CoopNews_Forget();
 }
 
 /* Out of play with no game to start again from: main runs the title screen */
@@ -367,7 +331,7 @@ static void open_room(void) {
         port_coop_open();
         if (port_coop_stage() != PORT_COOP_STAGE_NONE && keep_image(&coop.last_save)) {
             MapObject_SaveAllFlags();
-            share_world(NULL);
+            share_world();
             coop.playing = 1;
         }
         return;
@@ -376,12 +340,11 @@ static void open_room(void) {
     port_coop_open();
 }
 
-/* The host's world put in this game's place: a new character or the one it had here, in the host's world */
+/* The host's world put in this game's place: a body of its own in the host's world */
 static void arrive(void) {
     static Character character;
-    static CoopPack pack;
     PortCoopPlace at;
-    int known, pack_known;
+    int known;
 
     coop.world = port_coop_arrival(&at);
     if (!CoopPlace_MapOnDisc(at.map)) {
@@ -395,20 +358,12 @@ static void arrive(void) {
     coop.guest = 1;
     if (coop.returning_from_wipe) {
         character = saved_character;
-        character.hp_now = character.hp_base;
         known = character_valid(&character);
-        pack = saved_pack;
-        pack_known = CoopPack_Valid(&pack);
     } else {
-        known = port_coop_kept_read(PORT_COOP_KEPT_CHARACTER, coop.world, &character, sizeof(character)) && character_valid(&character);
-        pack_known = port_coop_kept_read(PORT_COOP_KEPT_PACK, coop.world, &pack, sizeof(pack)) && CoopPack_Valid(&pack);
+        known = port_coop_kept_read(coop.world, &character, sizeof(character)) && character_valid(&character);
         memset(&saved_character, 0, sizeof(saved_character));
-        memset(&saved_pack, 0, sizeof(saved_pack));
         if (known) { /* (all may fall before it is there) */
             saved_character = character;
-        }
-        if (pack_known) {
-            saved_pack = pack;
         }
     }
     Quick_NoLiveMaps(1); /* (the maps loaded now are the other world's: what is live in them is not to be filed) */
@@ -416,15 +371,13 @@ static void arrive(void) {
     Player_ResetForNewGame();
     Ini_Load(0x263);
     Game_NormalizeStartState();
-    share_world(pack_known ? &pack : NULL); /* (new to this world: the game's starting kit) */
+    share_world();
     if (port_coop_stage() == PORT_COOP_STAGE_OVER) {
         Quick_NoLiveMaps(0);
         go_home(NULL);
         return;
     }
-    if (known) {
-        put_character(&character);
-    }
+    make_character(known ? &character : NULL);
     player_state.position.x = at.place[0];
     player_state.position.y = at.place[1];
     player_state.position.z = at.place[2];
@@ -447,12 +400,12 @@ static void go_back(void) {
 
 static void settle_after_restart(void) {
     if (coop.returning_from_wipe && !coop.guest) {
-        share_world(NULL);
+        share_world();
         port_coop_welcome_all();
     } else if (coop.arriving) {
         port_coop_arrived();
         coop.playing = 1;
-        note_saved();
+        read_character(&saved_character);
     }
     coop.arriving = coop.returning_from_wipe = 0;
     memset(&coop.fallen, 0, sizeof(coop.fallen));
@@ -494,7 +447,7 @@ void Coop_PollGame(void) {
         return;
     }
     if (port_coop_take_saved()) { /* (before a wipe that came with it) */
-        note_saved();
+        read_character(&saved_character);
         port_player_ui_notice(port_own_text(OWN_WORD("Host's game saved")), 5000);
     }
     if (port_coop_take_wipe()) {
@@ -523,6 +476,9 @@ void Coop_Vblank(void) {
         coop.pose_at = coop.vblanks; /* (in a menu, a talk or a load: else the others would take it for gone) */
         coop.told.told_ms = told_ms();
         port_coop_tell_pose(&coop.told);
+    }
+    if (coop.playing && !coop.arriving) {
+        CoopGear_Tell();
     }
     port_coop_poll(0);
 }
@@ -841,7 +797,7 @@ int Coop_RunsElsewhere(Entity *entity) {
             return 0;
         }
         entity->hit_points = 0;
-        ENTITY_FLAG_HIT_BITS(entity)->hit_source = coop.fallen.down ? 0 : 1; /* (its experience; the fallen get none) */
+        ENTITY_FLAG_HIT_BITS(entity)->hit_source = 0; /* (its experience is the party's: the machine that ran it counts it, coop_growth.h) */
         return 0;
     }
     if (!puppet->shown) {
@@ -1108,66 +1064,56 @@ static void refresh_maps(void) {
     }
 }
 
-/* ---- What a player finds, which every other gets one of ---- */
+/* ---- What this player does to the pack, for the others to read ---- */
+
+static void tell_found(int item, int gold) {
+    const PortCoopNews news = {.what = PORT_COOP_FOUND, .item = item, .count = item != 0, .gold = gold};
+
+    if (in_room()) {
+        port_coop_tell_news(&news);
+    }
+}
 
 void Coop_Found(int item) {
-    if (in_room() && item > 0) {
-        port_coop_tell_find(item, 0);
+    if (item > 0) {
+        tell_found(item, 0);
     }
 }
 
 void Coop_FoundGold(int amount) {
-    if (in_room() && amount > 0) {
-        port_coop_tell_find(0, amount);
+    if (amount > 0) {
+        tell_found(0, amount);
     }
 }
 
 void Coop_TradeStarts(void) {
-    if (in_room()) {
-        CoopPack_TradeStarts();
-    }
+    CoopPack_TradeStarts();
 }
 
 void Coop_TradeEnds(void) {
-    if (in_room()) {
-        CoopPack_TradeEnds();
-    }
-}
+    PortCoopNews news[8];
+    int count = CoopPack_TradeEnds(news, 8), i;
 
-static void take_finds(void) {
-    PortCoopFind find;
-
-    while (port_coop_next_find(&find)) {
-        char name[96], text[200];
-
-        if (find.item != 0 && CoopPack_TakeItem(find.item)) {
-            Automap_ItemName(find.item, name, sizeof(name));
-            snprintf(text, sizeof(text), port_own_text(OWN_WORD("%s found %s")), find.name, name);
-        } else if (find.item == 0 && CoopPack_TakeGold(find.gold)) {
-            snprintf(text, sizeof(text), port_own_text(OWN_WORD("%s found %d gold")), find.name, find.gold);
-        } else {
-            continue;
-        }
-        port_player_ui_notice(text, FIND_SHOWN_MS);
-        if (tracing()) {
-            port_event("co-op find: %s", text);
-        }
+    for (i = 0; in_room() && i < count; i++) {
+        port_coop_tell_news(&news[i]);
     }
 }
 
 /* This machine's changes go out before the others' come in: then what differs from the live maps is theirs */
 static void exchange_world(void) {
-    int changed;
-
     MapObject_SaveAllFlags();
-    CoopPack_Tell(!coop.guest);
+    CoopGrowth_Tell();
+    if (coop.guest) {
+        CoopPack_Note();
+    } else {
+        CoopPack_HostTells();
+    }
     port_coop_tell_world();
-    changed = port_coop_poll(1);
-    CoopPack_Hear();
-    if (changed) {
+    if (port_coop_poll(1)) {
+        CoopPack_Hear();
+        CoopGrowth_Hear();
         refresh_maps();
     }
-    take_finds();
 }
 
 int Coop_PlayerNear(const f32 point[3], f32 reach) {
@@ -1465,9 +1411,10 @@ static void trace(void) {
             }
         }
     }
-    port_event("co-op trace: map %02d hp %d down %d watching %x fighting %d at %.0f %.0f xp %d gold %d pack %08x scripts %08x story %08x groups %08x objects %08x items %08x",
-               map_slots[current_map_slot].tag, player_state.hp_now, coop.fallen.down, (unsigned)coop.fallen.watched, fighting(), player_state.position.x, player_state.position.z, player_state.experience, player_state.gold,
-               sum_of(item_counts, ITEM_COUNT), sum_of(map_script_flags, sizeof(map_script_flags)),
+    port_event("co-op trace: map %02d hp %d down %d watching %x fighting %d at %.0f %.0f xp %d level %d strength %d %d %d %d hands %d on %d %d %d gold %d pack %08x gear %08x scripts %08x story %08x groups %08x objects %08x items %08x",
+               map_slots[current_map_slot].tag, player_state.hp_now, coop.fallen.down, (unsigned)coop.fallen.watched, fighting(), player_state.position.x, player_state.position.z, player_state.experience, player_state.level, player_state.hp_base, player_state.mp_base, player_state.power_base, player_state.magic_base, weapon_level_records[0].use_count,
+               player_state.weapon, player_state.equipment[EQUIP_SHIELD], player_state.equipment[EQUIP_RING], player_state.gold,
+               sum_of(item_counts, ITEM_COUNT), sum_of(&weapon_level_records[1], 69 * sizeof(LevelRecord)), sum_of(map_script_flags, sizeof(map_script_flags)),
                sum_of(story_flags, sizeof(story_flags)), sum_of(entity_group_state, sizeof(entity_group_state)),
                sum_of(map_entry_flags, sizeof(map_entry_flags)), sum_of(dropped_item_records, sizeof(dropped_item_records)));
     trace_scripts();
@@ -1488,7 +1435,7 @@ static void trace(void) {
 /* ---- KF4_COOP_SCRIPT="VBLANK WHAT A B;...": what a test does at a vblank, which a player would take minutes to ----
    hit SPAWN DAMAGE: as Attack_HitEntity; gold N; item ITEM N; count ITEM: to the log; wear WEAPON (and arrows for it); look N: hundredths of a radian up; kill 0: this player falls; object N ON: as its lever; kind K ON: every one of a kind;
    drop ITEM, pile GOLD: before the player; take ITEM: all of them that lie on this map, 0: of every kind; garble N: N bytes of the shared world;
-   map N PLACE: this player there (port_teleport_places); save: as at a save point; quick 0: a quick save; xp N; away N: the host sends that player away; goto N; leave */
+   map N PLACE: this player there (port_teleport_places); save: as at a save point; shop N, smith 0: its screen; quick 0: a quick save; xp N; away N: the host sends that player away; goto N; leave */
 
 static void do_scripted(const char *what, int a, int b) {
     if (strcmp(what, "hit") == 0) {
@@ -1621,8 +1568,13 @@ static void do_scripted(const char *what, int a, int b) {
         port_event("co-op save: the host's to write %d", hosts);
     } else if (strcmp(what, "quick") == 0) {
         port_quick_request_save(port_settings.quick_slot);
+    } else if (strcmp(what, "shop") == 0) {
+        game_status.trade_screen_id = a;
+        game_status.bit3 = TRUE;
+    } else if (strcmp(what, "smith") == 0) {
+        game_status.bit4 = TRUE;
     } else if (strcmp(what, "xp") == 0) {
-        player_state.experience += a;
+        Player_AddExperience(a);
     } else if (strcmp(what, "away") == 0) {
         port_coop_ask_send_away(a);
     } else if (strcmp(what, "goto") == 0) {
@@ -1681,6 +1633,8 @@ void Coop_AfterCreatures(void) {
     if (due(&coop.world_at, WORLD_VBLANKS)) {
         exchange_world();
     }
+    CoopGear_Keep();
+    CoopNews_Update();
     if (due(&coop.pose_at, POSE_VBLANKS)) {
         tell_pose();
     }
@@ -1718,6 +1672,7 @@ static void ascii_name(const char *name, char *out) {
 static void draw_name(int n) {
     char full[64], name[NAME_CHARS + 1];
     f32 point[4], x, y;
+    PortCoopColour colour;
     HudPacket p;
     int quadwords;
 
@@ -1731,6 +1686,7 @@ static void draw_name(int n) {
     ascii_name(full, name);
     x -= HUD_SCREEN_X;
     y -= HUD_SCREEN_Y;
+    colour = port_coop_player_colour(n);
     quadwords = HUD_QUADWORDS_USE + HUD_QUADWORDS_TEXT((int)strlen(name)) + HUD_QUADWORDS_FIXED;
     if (x < 0 || x > HUD_WIDTH || y < 0 || y > HUD_HEIGHT || !HudPacket_Fits(quadwords)) {
         return;
@@ -1738,7 +1694,8 @@ static void draw_name(int n) {
     HudPacket_QueueFont();
     HudPacket_Begin(&p, quadwords, (HudPlace){x, y, 1.0f});
     HudPacket_UseFont(&p);
-    HudPacket_Text(&p, name, -hud_text_width(name, NAME_SIZE) / 2.0f, -20.0f, NAME_SIZE, hud_rgba(0x80, 0x7C, 0x70, 0x70));
+    /* (half way to white, to be read against dark rock; 0x80 is full) */
+    HudPacket_Text(&p, name, -hud_text_width(name, NAME_SIZE) / 2.0f, -20.0f, NAME_SIZE, hud_rgba((colour.red + 255) / 4, (colour.green + 255) / 4, (colour.blue + 255) / 4, 0x70));
     HudPacket_End(&p);
 }
 

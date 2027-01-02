@@ -2,6 +2,7 @@
 // away, the host leaving; and what a guest that forges its messages gets, which is nothing.
 #include "coop_room.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -102,6 +103,7 @@ void play_together() {
     one.pack[4] = 4;
     one.room.tell_world();
     host.room.poll(10, true);
+    host.room.tell_world(); // (what the pack came to)
     two.room.poll(10, true);
     CHECK(two.flags[5] == 1 && two.pack == host.pack && host.pack[4] == 4);
 
@@ -142,15 +144,34 @@ void play_together() {
     CHECK(hit && hit->damage == 40 && !two.room.next_hit());
     const auto shot = two.room.next_shot();
     CHECK(shot && shot->magic == 5 && shot->place[2] == 3 && !two.room.next_shot());
-    one.room.tell(Find{6, 0}); // each of the others gets one, and its finder's name
-    two.room.tell(Find{0, 30});
+    one.room.tell(News{0, 6, 1, 0});
+    two.room.tell(News{0, 0, 0, 30});
     host.room.poll(1290, true);
     two.room.poll(31000, true);
-    const auto found = two.room.next_find();
-    CHECK(found && found->find.item == 6 && found->by == "One" && !two.room.next_find());
-    const auto first = host.room.next_find(), second = host.room.next_find();
-    CHECK(first && second && first->find.item == 6 && second->find.gold == 30 && !host.room.next_find());
-    one.room.tell(Find{7, 0}); // (taken before all fell, heard after: the last save has it lying there still)
+    const auto found = two.room.next_news();
+    CHECK(found && found->news.item == 6 && found->by == "One" && !two.room.next_news());
+    const auto first = host.room.next_news(), second = host.room.next_news();
+    CHECK(first && second && first->news.item == 6 && second->news.gold == 30 && !host.room.next_news());
+
+    const Gear sword{151}, shield{0, 221};
+    one.room.wear(sword); // One has the sword first; Two, who has not heard so, puts it on too
+    two.room.wear(sword);
+    for (Machine *each : {&host, &one, &two})
+        each->room.poll(31000, false); // (with a menu open too)
+    for (Machine *each : {&host, &one, &two})
+        CHECK(wearer_of(each->room.wearers(), 151) == 2 && wearer_of(each->room.wearers(), 0) == 0);
+    CHECK(two.room.name_of(2) == "One" && two.room.name_of(9).empty());
+    for (Machine *each : {&host, &one, &two}) // (a colour is a seat's: the same on every machine)
+        CHECK(each->room.seat_of(1) == 0 && each->room.seat_of(2) == 1 && each->room.seat_of(3) == 2 && !each->room.seat_of(9) && !each->room.seat_of(0));
+    two.room.wear(shield);
+    one.room.wear(shield);
+    two.room.wear(sword); // it let the shield go, and so One has it
+    for (Machine *each : {&host, &one, &two})
+        each->room.poll(31000, false);
+    for (Machine *each : {&host, &one, &two})
+        CHECK(wearer_of(each->room.wearers(), 151) == 3 && wearer_of(each->room.wearers(), 221) == 2);
+
+    one.room.tell(News{0, 7, 1, 0}); // (taken before all fell, heard after: the last save has it lying there still)
     host.room.poll(1295, true);
     one.room.ask_save();
     host.room.poll(1300, true);
@@ -161,7 +182,8 @@ void play_together() {
     CHECK(one.room.take_saved() && !one.room.take_saved() && !host.room.take_saved());
     host.room.wipe();
     one.room.poll(1400, true);
-    CHECK(one.room.take_wipe() && !host.room.next_find());
+    CHECK(one.room.take_wipe() && !host.room.next_news());
+    host.room.wear(sword); // (everyone's is free again, and the host's own goes back on first)
 
     // everyone down: the host's last save, and everyone let in to it
     host.pack[4] = 1;
@@ -175,7 +197,7 @@ void play_together() {
         CHECK(guest->room.stage() == Stage::arriving);
         guest->share();
         guest->room.arrived();
-        CHECK(guest->pack[4] == 1);
+        CHECK(guest->pack[4] == 1 && wearer_of(guest->room.wearers(), 151) == 1 && wearer_of(guest->room.wearers(), 221) == 0);
     }
     // with a menu open the world waits, whole and in order
     host.pack[4] = 9;
@@ -185,9 +207,16 @@ void play_together() {
     one.room.poll(1470, true);
     CHECK(one.pack[4] == 9 && one.room.take_world_changed() && !one.room.take_world_changed());
 
+    two.room.wear(shield);
+    host.room.poll(1480, true);
+    one.room.poll(1480, true);
+    CHECK(wearer_of(one.room.wearers(), 221) == 3); // (and it goes back to the pack when Two is sent away)
     CHECK(!one.room.send_away(3) && host.room.send_away(3));
     two.room.poll(1500, true);
     CHECK(two.room.stage() == Stage::over);
+    one.room.poll(1500, true);
+    CHECK(wearer_of(one.room.wearers(), 221) == 0);
+    CHECK(one.room.seat_of(2) == 1 && !one.room.seat_of(3)); // (its seat is free, and One keeps its own)
     CHECK(host.room.refused() == 0 && one.room.refused() == 0 && two.room.refused() == 0); // honest play refuses nothing
     post.leave(1);
     one.room.poll(1600, true);
@@ -210,6 +239,8 @@ void changed_at_once() {
         Machine &one = *all[random() % 3];
         if (random() % 2)
             one.flags[100 + random() % 12] = static_cast<std::uint8_t>(random());
+        if (std::uint8_t &count = one.pack[random() % 6]; random() % 2) // found and used up, often the last one or one too many
+            count = static_cast<std::uint8_t>(std::clamp(static_cast<int>(count) + static_cast<int>(random() % 41) - 20, 0, 99));
         if (random() % 2)
             one.room.tell_world();
         if (random() % 2)
@@ -220,8 +251,9 @@ void changed_at_once() {
             each->room.tell_world();
             each->room.poll(400000 + i * 1000, true);
         }
-    CHECK(a.flags == host.flags);
-    CHECK(b.flags == host.flags);
+    CHECK(a.flags == host.flags && a.pack == host.pack);
+    CHECK(b.flags == host.flags && b.pack == host.pack);
+    CHECK(host.room.refused() == 0 && a.room.refused() == 0 && b.room.refused() == 0);
 }
 
 // Whoever the host sent away is not let in again, under any name; someone else is
@@ -316,9 +348,10 @@ void forged() {
     say(Hit{9, 1, 1, 9999}, 4, 1);
     say(Pose{}, 4, 1);
     say(Save{}, 4, 1);
-    say(Find{6, 0}, 4, 1);
+    say(News{0, 6, 1, 0}, 4, 1);
+    say(Wear{{151}}, 4, 1);
     host.room.poll(0, true);
-    CHECK(host.flags[1] == 9 && !host.room.next_hit() && !host.room.take_save() && !host.room.next_find() && host.room.refused() == 5);
+    CHECK(host.flags[1] == 9 && !host.room.next_hit() && !host.room.take_save() && !host.room.next_news() && host.room.wearers().empty() && host.room.refused() == 6);
     CHECK(host.room.players(0).size() == 1);
     say(Hello{"Forger"}, 4, 2);     // to a guest, as if it were the host
     say(World{run}, 4, 2);
@@ -326,8 +359,9 @@ void forged() {
     say(Wipe{}, 4, 2);
     say(Saved{}, 4, 2);
     say(SentAway{}, 4, 2);
+    say(Wearers{{{4, {151}}}}, 4, 2);
     guest.room.poll(0, true);
-    CHECK(guest.flags[1] == 9 && !guest.room.take_wipe() && !guest.room.take_saved() && guest.room.stage() == Stage::playing && guest.room.refused() == 5);
+    CHECK(guest.flags[1] == 9 && !guest.room.take_wipe() && !guest.room.take_saved() && guest.room.stage() == Stage::playing && guest.room.wearers().empty() && guest.room.refused() == 6);
     say(Hello{"Forger"}, 4, 1);
     say(Hello{"Host"}, 4, 1);       // a second name
     say(World{{1, 0, 0, 1, 0, 100}}, 4, 1);

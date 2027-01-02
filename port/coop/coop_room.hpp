@@ -11,6 +11,7 @@
 #include "coop_listing.hpp"
 #include "coop_message.hpp"
 #include "coop_owners.hpp"
+#include "coop_wardrobe.hpp"
 #include "coop_world.hpp"
 
 #include <deque>
@@ -46,8 +47,8 @@ public:
     virtual void describe(const Listing &listing) = 0; // the host's: a public room's row says so
 };
 
-struct Found {
-    Find find;
+struct ToldNews {
+    News news;
     std::string by; // a player's name
 };
 
@@ -101,7 +102,12 @@ public:
     void tell(const Creatures &creatures);
     void tell(const Hit &hit);
     void tell(const Shot &shot);
-    void tell(const Find &find);
+    void tell(const News &news);
+    // What this player has on, each time it may have changed. The host says who has a piece that two put on
+    void wear(const Gear &gear);
+    const std::vector<Wearer> &wearers() const { return hosting_ ? wardrobe_.wearers() : heard_wearers_; }
+    std::optional<int> seat_of(PeerId peer) const; // below players_most; this player's too. None: not told yet
+    std::string name_of(PeerId peer) const; // another player's; empty: not known yet
     void tell_world(); // what changed since
     void ask_save();
     void tell_saved(); // the host: its game was saved just now
@@ -117,7 +123,7 @@ public:
     const Creature *creature(std::uint8_t map, std::uint8_t spawn, std::uint32_t now_ms) const;
     std::optional<Hit> next_hit();
     std::optional<Shot> next_shot();
-    std::optional<Found> next_find();
+    std::optional<ToldNews> next_news();
     bool take_save();  // the host: a guest stood at a save point
     bool take_saved(); // a guest: the host's game was saved
     bool take_wipe();  // a guest: back to the last save; its stage is waiting again
@@ -146,6 +152,9 @@ private:
     bool keep_world(PeerId from, const Other &other, World world);
     void put_world();
     void remove_sent_away();
+    void tell_wearers();
+    void seat(PeerId peer);  // the host: in the first that is free, and everyone told
+    void leave_seat(PeerId peer);
     bool within_budget(Other &other, std::uint32_t now_ms);
     bool take_hello(PeerId from, Other &other, const Hello &hello);
     void welcome(PeerId peer, Other &other);
@@ -168,7 +177,11 @@ private:
     std::map<std::pair<std::uint8_t, std::uint8_t>, Seen> seen_;
     std::deque<Hit> hits_;
     std::deque<Shot> shots_;
-    std::deque<Found> finds_; // not in this player's pack yet
+    std::deque<ToldNews> news_;
+    Wardrobe wardrobe_;              // the host's; a guest's copy is heard_wearers_
+    std::vector<Wearer> heard_wearers_;
+    Seats seats_;                    // the host's, or as a guest heard them
+    std::optional<Gear> told_gear_;  // as last told in this world
     struct Told { PeerId from; World world; }; // (no runs: Taken, which counts from its place among them on)
     std::deque<Told> waiting_world_;           // not in the game yet
     std::deque<std::vector<std::uint8_t>> untaken_; // a guest's own changes that the host has not taken yet

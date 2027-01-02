@@ -41,6 +41,12 @@ const char *port_coop_code(void);   /* this room's, "" outside one; until the ne
 const char *port_coop_status(void); /* a line of words for the menu; the same */
 /* The n-th other player's name, 0 when there is none; the host can send it away */
 int port_coop_player_name(int n, char *name, size_t size);
+/* Each player's colour, the same on every screen: its name over its head and in the party display, and the mark on what it
+   wears. Of four that the colour-blind can tell apart, by who came when */
+typedef struct {
+    uint8_t red, green, blue;
+} PortCoopColour;
+PortCoopColour port_coop_player_colour(int n); /* the n-th other player's; white: none, or not known yet */
 void port_coop_ask_send_away(int n); /* and not let in to this room again */
 
 /* The public rooms this player can find. The list is kept while port_coop_want_rooms is called, each frame it is shown. */
@@ -67,6 +73,7 @@ typedef enum { PORT_COOP_FRIEND_UP, PORT_COOP_FRIEND_DOWN, PORT_COOP_FRIEND_SILE
 typedef struct {
     char name[64];
     char where[64]; /* its map's name; "" on this player's own */
+    PortCoopColour colour;
     uint8_t health; /* hundredths */
     PortCoopFriendState state;
 } PortCoopFriend;
@@ -108,7 +115,8 @@ typedef struct {
     float place[3], heading, pitch;
 } PortCoopShot;
 
-typedef enum { PORT_COOP_STATE, PORT_COOP_COUNTS, PORT_COOP_DROPPED_ITEMS, PORT_COOP_TRIGGER_ITEMS } PortCoopRegionKind;
+typedef enum { PORT_COOP_STATE, PORT_COOP_COUNTS, PORT_COOP_DROPPED_ITEMS, PORT_COOP_TRIGGER_ITEMS, PORT_COOP_TOTALS,
+               PORT_COOP_SPELL_LEVELS, PORT_COOP_GEAR } PortCoopRegionKind;
 typedef struct {
     void *bytes;
     size_t size;
@@ -161,13 +169,24 @@ int port_coop_take_saved(void); /* a guest: the host's game was saved */
 int port_coop_take_wipe(void);
 int port_coop_next_hit(uint8_t *map, uint8_t *spawn, uint8_t *type, int *damage);
 int port_coop_next_shot(PortCoopShot *shot);
-/* What another player found, for this one to get too: an item, or (item 0) gold */
+/* What a player did to the pack they all share, for the others to read: so many of an item, or (item 0) gold found */
+typedef enum { PORT_COOP_FOUND, PORT_COOP_BOUGHT, PORT_COOP_SOLD, PORT_COOP_NEWS_COUNT } PortCoopNewsKind;
 typedef struct {
-    int item, gold;
-    char name[64]; /* who did */
-} PortCoopFind;
-void port_coop_tell_find(int item, int gold); /* this player's: one of the two, the other 0 */
-int port_coop_next_find(PortCoopFind *find);
+    PortCoopNewsKind what;
+    int item, count, gold;
+    char name[64]; /* who did it; this player's own news needs none */
+} PortCoopNews;
+void port_coop_tell_news(const PortCoopNews *news);
+int port_coop_next_news(PortCoopNews *news);
+
+/* The gear there is one of in the party's pack, which one player at a time has on. By item number: weapon, shield, helm, armor,
+   gauntlets, boots, ring, bracelet, amulet; 0: nothing there */
+#define PORT_COOP_GEAR_SLOTS 9
+void port_coop_wear(const uint16_t gear[PORT_COOP_GEAR_SLOTS]); /* all this player has on; cheap when nothing changed */
+/* 1: another player has this on, by the host's word, and `name` (when not NULL) is who. Menus can ask: it is as of now */
+int port_coop_worn_by_another(int item, char *name, size_t size);
+/* 1: in a room, and `colour` is the wearer's: who by the host's word has the item on, else this player */
+int port_coop_wearer_colour(int item, PortCoopColour *colour);
 
 /* The n-th other player as it is shown now (0: none, or not seen lately: `peer` is then 0 only when there is none); `peer` tells players apart, never 0 */
 int port_coop_player(int n, PortCoopPose *pose, uint64_t *peer);
@@ -175,10 +194,9 @@ int port_coop_player_count(void);
 /* 1: another player's machine runs this creature; `creature` is what it last said of it */
 int port_coop_creature(uint8_t map, uint8_t spawn, uint16_t distance, PortCoopCreature *creature);
 
-typedef enum { PORT_COOP_KEPT_CHARACTER, PORT_COOP_KEPT_PACK } PortCoopKept;
-/* A guest's character in one host's worlds, and its own pack there: <data folder>/coop/character-<world>.bin and pack-<world>.bin. Read: 1 when all `size` bytes were. */
-int port_coop_kept_read(PortCoopKept what, uint32_t world, void *bytes, size_t size);
-void port_coop_kept_write(PortCoopKept what, uint32_t world, const void *bytes, size_t size);
+/* What a guest had on in one host's world, for when it comes back: <data folder>/coop/character-<world>.bin. Read: 1 when all `size` bytes were. */
+int port_coop_kept_read(uint32_t world, void *bytes, size_t size);
+void port_coop_kept_write(uint32_t world, const void *bytes, size_t size);
 
 #ifdef __cplusplus
 }

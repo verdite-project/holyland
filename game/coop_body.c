@@ -204,6 +204,7 @@ static void make_figure(Body *body, int index, const CoopWorn *worn) {
 
     body->worn = *worn;
     body->figure = FIGURE_FAILED;
+    port_dma_wait(1); /* (the last frame's list points into models[index], and its thread may be reading it still) */
     if (!read_stance(&body->skeleton, worn)) {
         return;
     }

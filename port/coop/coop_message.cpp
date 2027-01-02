@@ -3,12 +3,13 @@
 
 #include "coop_bytes.hpp"
 
+#include <algorithm>
 #include <type_traits>
 
 namespace port::coop {
 namespace {
 
-constexpr std::uint8_t message_version = 6;
+constexpr std::uint8_t message_version = 8;
 
 bool between(std::uint8_t value, int first, int next) {
     return value >= first && value < next;
@@ -206,16 +207,80 @@ bool take(ByteReader &in, Rules &rules) {
     return in.ok() && rules.enemy_health < enemy_healths && rules.longest_wait < longest_waits && go <= 1;
 }
 
-void put(ByteWriter &out, const Find &find) {
-    out.u16(find.item);
-    out.u32(static_cast<std::uint32_t>(find.gold));
+void put(ByteWriter &out, const News &news) {
+    out.u8(news.what);
+    out.u16(news.item);
+    out.u8(news.count);
+    out.u32(static_cast<std::uint32_t>(news.gold));
 }
-bool take(ByteReader &in, Find &find) {
-    find.item = in.u16();
+bool take(ByteReader &in, News &news) {
+    news.what = in.u8();
+    news.item = in.u16();
+    news.count = in.u8();
     const std::uint32_t gold = in.u32();
-    if (!in.ok() || find.item >= item_numbers || gold > gold_most || (find.item == 0) == (gold == 0))
+    if (!in.ok() || news.what >= news_kinds || news.item >= item_numbers || news.count > 99 || gold > gold_most)
         return false;
-    find.gold = static_cast<std::int32_t>(gold);
+    news.gold = static_cast<std::int32_t>(gold);
+    return news.item != 0 ? news.count != 0 && gold == 0 : news.count == 0 && gold != 0 && news.what == 0;
+}
+
+void put(ByteWriter &out, const Gear &gear) {
+    for (const std::uint16_t item : gear)
+        out.u16(item);
+}
+bool take(ByteReader &in, Gear &gear) {
+    for (std::uint16_t &item : gear)
+        item = in.u16();
+    return in.ok() && gear_valid(gear);
+}
+
+void put(ByteWriter &out, const Wear &wear) { put(out, wear.gear); }
+bool take(ByteReader &in, Wear &wear) { return take(in, wear.gear); }
+
+void put(ByteWriter &out, const Seats &seats) {
+    for (const std::uint64_t peer : seats.peers) {
+        out.u32(static_cast<std::uint32_t>(peer));
+        out.u32(static_cast<std::uint32_t>(peer >> 32));
+    }
+}
+bool take(ByteReader &in, Seats &seats) {
+    for (std::size_t i = 0; i < seats.peers.size(); ++i) {
+        std::uint64_t peer = in.u32();
+        peer |= std::uint64_t{in.u32()} << 32;
+        if (peer != 0 && std::find(seats.peers.begin(), seats.peers.begin() + i, peer) != seats.peers.begin() + i)
+            return false;
+        seats.peers[i] = peer;
+    }
+    return in.ok() && seats.peers[0] != 0;
+}
+
+void put(ByteWriter &out, const Wearers &wearers) {
+    out.u8(static_cast<std::uint8_t>(wearers.wearers.size()));
+    for (const Wearer &each : wearers.wearers) {
+        out.u32(static_cast<std::uint32_t>(each.peer));
+        out.u32(static_cast<std::uint32_t>(each.peer >> 32));
+        put(out, each.gear);
+    }
+}
+bool take(ByteReader &in, Wearers &wearers) {
+    const std::uint8_t count = in.u8();
+    if (!in.ok() || count > players_most)
+        return false;
+    std::array<bool, item_numbers> worn{};
+    for (int i = 0; i < count; ++i) {
+        Wearer each;
+        each.peer = in.u32();
+        each.peer |= std::uint64_t{in.u32()} << 32;
+        if (!take(in, each.gear) || each.peer == 0 ||
+            std::ranges::any_of(wearers.wearers, [&](const Wearer &other) { return other.peer == each.peer; }))
+            return false;
+        for (const std::uint16_t item : each.gear) {
+            if (item != 0 && worn[item])
+                return false;
+            worn[item] = true;
+        }
+        wearers.wearers.push_back(each);
+    }
     return true;
 }
 
@@ -245,6 +310,15 @@ std::optional<Message> read_any(ByteReader &in, std::uint8_t kind, std::index_se
 bool worn_valid(const Worn &worn) {
     return worn.weapon < 70 && worn.shield < 30 && between(worn.head, 30, 55) && between(worn.body, 55, 80) &&
            between(worn.arms, 80, 105) && between(worn.legs, 105, 130);
+}
+
+// ItemNumber's groups, but for the first of each, which is the bare hand, head...
+bool gear_valid(const Gear &gear) {
+    constexpr std::array<std::uint16_t, 10> first{150, 220, 250, 275, 300, 325, 350, 360, 370, 380};
+    for (std::size_t slot = 0; slot < gear.size(); ++slot)
+        if (gear[slot] != 0 && (gear[slot] <= first[slot] || gear[slot] >= first[slot + 1]))
+            return false;
+    return true;
 }
 
 bool name_valid(std::string_view name) {
