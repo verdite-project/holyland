@@ -52,6 +52,11 @@ struct ToldNews {
     std::string by; // a player's name
 };
 
+struct ToldCast {
+    Cast cast;
+    PeerId by = 0;
+};
+
 enum class Stage {
     connecting,
     waiting,   // a guest, for the host's world
@@ -103,6 +108,7 @@ public:
     void tell(const Hit &hit);
     void tell(const Shot &shot);
     void tell(const News &news);
+    void tell(const Cast &cast);
     // What this player has on, each time it may have changed. The host says who has a piece that two put on
     void wear(const Gear &gear);
     const std::vector<Wearer> &wearers() const { return hosting_ ? wardrobe_.wearers() : heard_wearers_; }
@@ -123,6 +129,8 @@ public:
     const Creature *creature(std::uint8_t map, std::uint8_t spawn, std::uint32_t now_ms) const;
     std::optional<Hit> next_hit();
     std::optional<Shot> next_shot();
+    // Another's spell or arrow, once its caster is shown where it cast it; one not asked for in time is dropped
+    std::optional<ToldCast> next_cast(std::uint32_t now_ms);
     std::optional<ToldNews> next_news();
     bool take_save();  // the host: a guest stood at a save point
     bool take_saved(); // a guest: the host's game was saved
@@ -137,6 +145,7 @@ private:
         bool welcomed = false;    // the host: it has the world
         std::deque<Heard> poses;  // told one after the other, by its clock
         SenderClock clock;
+        std::deque<Cast> casts;   // not shown yet
         std::uint16_t creatures_number = 0;
         bool creatures_heard = false;
         std::uint32_t budget_at_ms = 0;

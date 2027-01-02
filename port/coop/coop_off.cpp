@@ -38,6 +38,7 @@ void port_coop_tell_pose(const PortCoopPose *) {}
 void port_coop_tell_creatures(uint8_t, const PortCoopCreature *, int) {}
 void port_coop_tell_hit(uint8_t, uint8_t, uint8_t, int) {}
 void port_coop_tell_shot(const PortCoopShot *) {}
+void port_coop_tell_cast(const PortCoopCast *) {}
 void port_coop_tell_world(void) {}
 void port_coop_ask_save(void) {}
 void port_coop_tell_saved(void) {}
@@ -48,6 +49,7 @@ int port_coop_take_saved(void) { return 0; }
 int port_coop_take_wipe(void) { return 0; }
 int port_coop_next_hit(uint8_t *, uint8_t *, uint8_t *, int *) { return 0; }
 int port_coop_next_shot(PortCoopShot *) { return 0; }
+int port_coop_next_cast(PortCoopCast *, uint64_t *) { return 0; }
 void port_coop_tell_news(const PortCoopNews *) {}
 int port_coop_next_news(PortCoopNews *) { return 0; }
 void port_coop_wear(const uint16_t[PORT_COOP_GEAR_SLOTS]) {}

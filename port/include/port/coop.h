@@ -115,6 +115,16 @@ typedef struct {
     float place[3], heading, pitch;
 } PortCoopShot;
 
+/* A player's spell, its weapon's, or its arrow: `magic` is the row of the magic table, 1 to PORT_COOP_CAST_MAGICS - 1; `strength` how
+   far its bow was drawn, to 5000. `told_ms` as the pose's */
+#define PORT_COOP_CAST_MAGICS 128
+typedef struct {
+    uint32_t told_ms;
+    uint8_t map, magic;
+    uint16_t strength;
+    float place[3], heading, pitch;
+} PortCoopCast;
+
 typedef enum { PORT_COOP_STATE, PORT_COOP_COUNTS, PORT_COOP_DROPPED_ITEMS, PORT_COOP_TRIGGER_ITEMS, PORT_COOP_TOTALS,
                PORT_COOP_SPELL_LEVELS, PORT_COOP_GEAR } PortCoopRegionKind;
 typedef struct {
@@ -149,6 +159,7 @@ void port_coop_tell_pose(const PortCoopPose *pose);
 void port_coop_tell_creatures(uint8_t map, const PortCoopCreature *creatures, int count);
 void port_coop_tell_hit(uint8_t map, uint8_t spawn, uint8_t type, int damage);
 void port_coop_tell_shot(const PortCoopShot *shot);
+void port_coop_tell_cast(const PortCoopCast *cast);
 void port_coop_tell_world(void);
 void port_coop_ask_save(void); /* a guest at a save point */
 void port_coop_tell_saved(void); /* the host: its game was saved just now */
@@ -169,6 +180,7 @@ int port_coop_take_saved(void); /* a guest: the host's game was saved */
 int port_coop_take_wipe(void);
 int port_coop_next_hit(uint8_t *map, uint8_t *spawn, uint8_t *type, int *damage);
 int port_coop_next_shot(PortCoopShot *shot);
+int port_coop_next_cast(PortCoopCast *cast, uint64_t *peer); /* due now, and whose (port_coop_player) */
 /* What a player did to the pack they all share, for the others to read: so many of an item, or (item 0) gold found */
 typedef enum { PORT_COOP_FOUND, PORT_COOP_BOUGHT, PORT_COOP_SOLD, PORT_COOP_NEWS_COUNT } PortCoopNewsKind;
 typedef struct {

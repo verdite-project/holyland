@@ -7,8 +7,11 @@
 #include <string.h>
 
 #include "arrow_path.h"
+#include "coop_attack_sounds.h"
+#include "coop_banks.h"
 #include "coop_body.h"
 #include "coop_fallen.h"
+#include "coop_friend_shots.h"
 #include "coop_gear.h"
 #include "coop_growth.h"
 #include "coop_last_boss.h"
@@ -29,6 +32,7 @@
 #include "map/map.h"
 #include "map_object/map_object.h"
 #include "model/motion.h"
+#include "player/magic_ladder.h"
 #include "player/player.h"
 #include "port/automap.h"
 #include "port/coop.h"
@@ -62,12 +66,14 @@
 #define MAP_OBJECT_KIND_ITEM_HOLDER 3 /* bones and gravestones (MapObject_MarkEmptied) */
 #define KILLS_AT_ONCE 9999      /* (attack.c's, for an attack that kills by chance) */
 #define SHOT_REACH 2000.0f     /* a creature's shots start no further from it */
+#define WEAPON_HEARD 4000.0f    /* a friend this near has its weapon's sounds loaded; they are heard to 2500 */
 #define CREATURE_JUMP 600.0f   /* further than this from where it is shown: put there, not moved */
 
 extern PlayerState player_state;
 extern GameStatus game_status;
 extern PlayerItemDef weapon_defs[];
 extern DisplayContext *held_item_model_ptr;
+extern f32 weapon_tip_position[4], weapon_tip_angles[4];
 extern MapSlot map_slots[2];
 extern int current_map_slot;
 extern MapLoadState map_load_state;
@@ -150,6 +156,7 @@ static struct {
     uint64_t visit;           /* Go to Friend: to be gone to, once in play */
     u32 visited_at;
     PortCoopPose told;        /* this player's last pose */
+    CoopAttackSounds attack_sounds[COOP_BODIES];
     Puppet puppets[2][SPAWNS];
 } coop;
 
@@ -279,6 +286,8 @@ static void forget_room(void) {
     coop.visited_at = coop.fought_at = 0;
     memset(coop.puppets, 0, sizeof(coop.puppets));
     CoopBodies_HideAll();
+    CoopFriendShots_EndAll();
+    memset(coop.attack_sounds, 0, sizeof(coop.attack_sounds));
     CoopNews_Forget();
 }
 
@@ -539,11 +548,22 @@ void Coop_GameSaved(void) {
     }
 }
 
+/* KF4_COOP_TRACE=1: the log says what this machine has and does */
+static int tracing(void) {
+    static int on = -1;
+
+    if (on < 0) {
+        on = getenv("KF4_COOP_TRACE") != NULL;
+    }
+    return on;
+}
+
 /* ---- What this player does, told to the others ---- */
 
 static int shared_creature(const Entity *entity);
 static Puppet *puppet_of(const Entity *entity);
 static int live(const Entity *entity);
+static void tell_cast(int magic, const f32 place[3], const f32 angles[3], int strength);
 
 /* What its weapon began to do this frame, by the steps of the game's own handlers of it (Player_SwingWeapon, and for what
    shoots Player_FireProjectile, which draws, then Player_DrawBow, which looses or lowers it); COOP_ACT_COUNT: nothing new */
@@ -588,6 +608,9 @@ static void watch_player(void) {
     } else if (began != COOP_ACT_COUNT || cast) {
         coop.act = began != COOP_ACT_COUNT ? (u8)began : COOP_ACT_CAST;
         coop.act_count++;
+        if (began == COOP_ACT_LOOSE) {
+            tell_cast(weapon_defs[player_state.weapon].second_magic_id, weapon_tip_position, weapon_tip_angles, player_state.power_gauge);
+        }
     } else if (coop.act == COOP_ACT_DOWN) {
         coop.act = COOP_ACT_NONE; /* (a swing stays told: it is played once) */
     }
@@ -658,6 +681,27 @@ static void tell_pose(void) {
     coop.told = pose;
 }
 
+/* A friend's swing, its bow, its blade on stone */
+static void hear_weapon(int friend, const CoopBodyPose *pose) {
+    const PlayerItemDef *def;
+    CoopAttackNow now = {.act = pose->act, .act_count = pose->act_count, .act_frame = pose->act_frame};
+    int sound;
+
+    if (!CoopWorn_Valid(&pose->worn) || CoopPlace_Distance(pose->position, (const f32 *)&player_state.position) > WEAPON_HEARD) {
+        return;
+    }
+    def = &weapon_defs[pose->worn.weapon];
+    now.swing_sound = def->draw_sound_id;
+    now.swing_frame = def->draw_sound_frame;
+    sound = CoopAttackSounds_Next(&coop.attack_sounds[friend], &now);
+    if (CoopBanks_Want(COOP_BANK_WEAPON, pose->worn.weapon) && sound != COOP_NO_SOUND) {
+        CoopBanks_Play(COOP_BANK_WEAPON, pose->worn.weapon, sound, pose->position);
+        if (tracing()) {
+            port_event("co-op sound %d of weapon %d, friend %d", sound, pose->worn.weapon, friend);
+        }
+    }
+}
+
 static void show_others(void) {
     int n;
 
@@ -667,11 +711,13 @@ static void show_others(void) {
         uint64_t peer;
         int slot;
 
-        if (!port_coop_player(n, &from, &peer) || (coop.fallen.down && peer == coop.fallen.watched)) {
+        if (!port_coop_player(n, &from, &peer)) {
+            CoopFriendShots_End(n);
             continue;
         }
         slot = CoopPlace_SlotOfMap(from.at.map);
         if (slot < 0) {
+            CoopFriendShots_End(n);
             CoopBody_Hide(n);
             continue;
         }
@@ -683,19 +729,13 @@ static void show_others(void) {
         pose.act_frame = from.act_frame == PORT_COOP_NO_FRAME ? COOP_FRAME_NOT_TOLD : (f32)from.act_frame;
         pose.look = from.look;
         pose.flash = from.hurt;
-        CoopBody_Show(n, &pose);
+        CoopFriendShots_Follow(n, peer, pose.position, pose.look, pose.heading, pose.worn.weapon);
+        hear_weapon(n, &pose);
+        if (!coop.fallen.down || peer != coop.fallen.watched) {
+            CoopBody_Show(n, &pose);
+        }
     }
     CoopBodies_Update();
-}
-
-/* KF4_COOP_TRACE=1: the log says what this machine has and does */
-static int tracing(void) {
-    static int on = -1;
-
-    if (on < 0) {
-        on = getenv("KF4_COOP_TRACE") != NULL;
-    }
-    return on;
 }
 
 /* ---- The creatures ---- */
@@ -876,10 +916,32 @@ static const Entity *creature_of(const void *owner) {
     return entity;
 }
 
+/* A spell of this player's or its weapon's, or its arrow (`strength`: how far the bow was drawn), for the others to see and hear */
+static void tell_cast(int magic, const f32 place[3], const f32 angles[3], int strength) {
+    PortCoopCast cast = {.told_ms = told_ms(), .map = map_slots[current_map_slot].tag, .magic = (u8)magic, .strength = (u16)strength};
+
+    if (!in_room() || magic <= 0 || magic >= PORT_COOP_CAST_MAGICS) {
+        return;
+    }
+    CoopPlace_ToMap(current_map_slot, place, cast.place);
+    cast.pitch = wrapped(angles[0]);
+    cast.heading = wrapped(angles[1]);
+    port_coop_tell_cast(&cast);
+    if (tracing()) {
+        port_event("co-op cast %d told", magic);
+    }
+}
+
 void Coop_Launched(const Entity *owner, int magic, const f32 place[3], const f32 angles[3]) {
     const Entity *entity;
     PortCoopShot shot;
 
+    if (owner == (const Entity *)&player_state) {
+        if (place != weapon_tip_position) { /* (a bow being drawn: told when it is let go, watch_player) */
+            tell_cast(magic, place, angles, 0);
+        }
+        return;
+    }
     entity = in_room() && !CoopShots_Launching() && place != NULL ? creature_of(owner) : NULL;
     if (entity == NULL || !shared_creature(entity) ||
         puppet_of(entity)->shown) {
@@ -955,6 +1017,40 @@ static void take_shots(void) {
             if (tracing()) {
                 port_event("co-op shot %d shown by %d", shot.magic, shot.spawn);
             }
+        }
+    }
+}
+
+static int body_of(uint64_t peer) {
+    int n;
+
+    for (n = 0; n < COOP_BODIES; n++) {
+        PortCoopPose pose;
+        uint64_t other;
+
+        if (port_coop_player(n, &pose, &other) && other == peer) {
+            return n;
+        }
+    }
+    return -1;
+}
+
+/* What the others cast, from where they are shown (CoopFriendShots_Follow) */
+static void take_casts(void) {
+    PortCoopCast cast;
+    uint64_t peer;
+
+    while (port_coop_next_cast(&cast, &peer)) {
+        int friend = body_of(peer), slot = CoopPlace_SlotOfMap(cast.map), launched;
+        CoopFriendShot shot = {.magic = cast.magic, .strength = cast.strength, .pitch = cast.pitch, .heading = cast.heading};
+
+        if (friend < 0 || slot < 0) {
+            continue;
+        }
+        CoopPlace_ToWorld(slot, cast.place, shot.place);
+        launched = CoopFriendShots_Launch(friend, &shot);
+        if (tracing()) {
+            port_event("co-op cast %d of friend %d shown %d", cast.magic, friend, launched);
         }
     }
 }
@@ -1479,6 +1575,11 @@ static void do_scripted(const char *what, int a, int b) {
         player_state.weapon = (u8)a;
         Player_RecomputeStats();
         Player_LoadArmModels();
+    } else if (strcmp(what, "cast") == 0 && a > 0 && a < PORT_COOP_CAST_MAGICS) { /* spell a, known or not; it is then the one at hand */
+        player_state.magic_gauge = 5000;
+        player_state.mp_now = player_state.mp_max = 999;
+        player_state.equipped_magic = (u8)a;
+        Player_CastMagic(a);
     } else if (strcmp(what, "look") == 0) {
         player_state.rotation.x = (f32)a * 0.01f;
     } else if (strcmp(what, "kill") == 0) {
@@ -1622,6 +1723,7 @@ void Coop_AfterCreatures(void) {
     if (!in_room() || game_status.bit9) {
         port_coop_tell_view(&(PortCoopView){0});
         CoopBodies_HideAll();
+        CoopFriendShots_EndAll();
         return;
     }
     stay_fallen();
@@ -1629,6 +1731,7 @@ void Coop_AfterCreatures(void) {
     watch_player();
     take_hits();
     take_shots();
+    take_casts();
     note_motions();
     if (due(&coop.world_at, WORLD_VBLANKS)) {
         exchange_world();

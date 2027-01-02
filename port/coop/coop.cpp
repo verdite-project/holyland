@@ -690,6 +690,13 @@ void port_coop_tell_shot(const PortCoopShot *shot) {
         s.room->tell(Shot{shot->map, shot->spawn, shot->type, shot->magic, {shot->place[0], shot->place[1], shot->place[2]}, shot->heading, shot->pitch});
 }
 
+void port_coop_tell_cast(const PortCoopCast *cast) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    if (s.room)
+        s.room->tell(Cast{cast->told_ms, cast->map, cast->magic, cast->strength, {cast->place[0], cast->place[1], cast->place[2]}, cast->heading, cast->pitch});
+}
+
 void port_coop_tell_world(void) {
     State &s = state();
     const std::lock_guard lock(s.mutex);
@@ -777,6 +784,18 @@ int port_coop_next_shot(PortCoopShot *shot) {
     if (!next)
         return 0;
     *shot = {next->map, next->spawn, next->type, next->magic, {next->place[0], next->place[1], next->place[2]}, next->heading, next->pitch};
+    return 1;
+}
+
+int port_coop_next_cast(PortCoopCast *cast, uint64_t *peer) {
+    State &s = state();
+    const std::lock_guard lock(s.mutex);
+    const auto next = s.room ? s.room->next_cast(now_ms()) : std::nullopt;
+    if (!next)
+        return 0;
+    const Cast &from = next->cast;
+    *cast = {from.told_ms, from.map, from.magic, from.strength, {from.place[0], from.place[1], from.place[2]}, from.heading, from.pitch};
+    *peer = next->by;
     return 1;
 }
 

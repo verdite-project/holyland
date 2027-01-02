@@ -7,6 +7,7 @@
 #include "common.h"
 #include "coop_body.h"
 #include "coop_figure.h"
+#include "coop_file.h"
 #include "entity/entity.h"
 #include "item/item.h"
 #include "map/map.h"
@@ -16,7 +17,6 @@
 
 #define MODEL_BYTES 0x140000 /* the disc's largest pieces together make 0xF0000 */
 #define PIECE_BYTES_MOST 0x100000u
-#define SECTOR_BYTES 2048u
 #define FLASH_FRAMES 3
 #define GAME_FRAMES_A_SECOND 30.0f
 /* The menu's figure is 172 units tall, its eyes at about 160; the player's own eyes are 220 above the feet
@@ -76,26 +76,6 @@ int CoopWorn_Valid(const CoopWorn *worn) {
 
 /* ---- Making the figure --------------------------------------------------------------------------- */
 
-/* a member of KF4.DAT whole, for the caller to free; NULL: not there, or not a size such a file has */
-static uint8_t *read_member(const char *name, size_t *size) {
-    u32 lsn, bytes, sectors;
-    uint8_t *data;
-
-    if (!port_disc_find_member(name, &lsn, &bytes) || bytes == 0 || bytes > PIECE_BYTES_MOST) {
-        port_event("co-op: %s is not on the disc", name);
-        return NULL;
-    }
-    sectors = (bytes + SECTOR_BYTES - 1) / SECTOR_BYTES;
-    data = malloc((size_t)sectors * SECTOR_BYTES);
-    if (data != NULL && !port_disc_read(lsn, sectors, data)) {
-        port_event("co-op: %s could not be read", name);
-        free(data);
-        data = NULL;
-    }
-    *size = bytes;
-    return data;
-}
-
 static int read_stance(CoopSkeleton *skeleton, const CoopWorn *worn) {
     const PlayerItemDef *weapon = &weapon_defs[worn->weapon];
     int stance = weapon->equip_menu_motion; /* (Menu_UpdateEquip's choice) */
@@ -108,7 +88,7 @@ static int read_stance(CoopSkeleton *skeleton, const CoopWorn *worn) {
         stance += worn_defs[worn->shield].equip_menu_motion_offset;
     }
     snprintf(name, sizeof(name), "menu/equip/a%03d.mi2", stance);
-    data = read_member(name, &size);
+    data = CoopFile_Read(name, PIECE_BYTES_MOST, &size);
     ok = data != NULL && CoopSkeleton_Read(data, size, skeleton);
     free(data);
     skeleton->armed = worn->weapon != 0;
@@ -124,7 +104,7 @@ static void outline(CoopSkeleton *skeleton, int number) {
     int i;
 
     snprintf(name, sizeof(name), "menu/equip/i%04d.mod", number);
-    data = read_member(name, &file.size);
+    data = CoopFile_Read(name, PIECE_BYTES_MOST, &file.size);
     file.data = data;
     if (data == NULL) {
         return;
@@ -153,7 +133,7 @@ static void wield(CoopSkeleton *skeleton, const CoopWorn *worn) {
     }
     skeleton->shielded = def->action_handler_index == 0 && worn->shield != ITEM_WORN_INDEX(ITEM_SHIELD_NONE);
     snprintf(name, sizeof(name), "item_arm/i%04d.arm", number);
-    data = read_member(name, &size);
+    data = CoopFile_Read(name, PIECE_BYTES_MOST, &size);
     if (data != NULL && !CoopSkeleton_Wield(skeleton, data, size, number, hands[def->action_handler_index], hit)) {
         port_event("co-op: no motion to attack with in %s", name);
     }
@@ -182,7 +162,7 @@ static size_t make_model(const CoopWorn *worn, const CoopGrips *grips, char *out
             continue;
         }
         snprintf(name, sizeof(name), "menu/equip/i%04d.mod", (int)item_name_defs[items[i]].file_number);
-        data[i] = read_member(name, &files[i].size);
+        data[i] = CoopFile_Read(name, PIECE_BYTES_MOST, &files[i].size);
         files[i].data = data[i];
         ok = data[i] != NULL;
     }

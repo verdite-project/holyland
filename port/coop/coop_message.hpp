@@ -95,6 +95,17 @@ struct Shot {
     std::array<float, 3> place{};
     float heading = 0, pitch = 0;
 };
+// A player to everyone: it cast a spell, its weapon did, or it loosed an arrow. To be seen and heard: what it hits, its own
+// machine tells
+struct Cast {
+    std::uint32_t told_ms = 0;       // as its poses, which it is shown with
+    std::uint8_t map = 0;
+    std::uint8_t magic = 1;          // the magic table's row, below cast_magics, not 0
+    std::uint16_t strength = 0;      // an arrow's, to strength_most
+    std::array<float, 3> place{};
+    float heading = 0, pitch = 0;
+};
+inline constexpr int cast_magics = 128, strength_most = 5000;
 // The host to everyone: its game was saved just now, and that is what the party goes back to
 struct Saved {};
 // The host to everyone: all were down, and the party goes back to the last save. The world and a Welcome come again
@@ -149,7 +160,7 @@ struct Seats {
 
 // The host has put this guest's next World in the game, or refused it
 struct Taken {};
-using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken, Saved, Rules, Shot, News, Wear, Wearers, Seats>;
+using Message = std::variant<Hello, Welcome, World, Pose, Creatures, Hit, Wipe, Save, SentAway, Taken, Saved, Rules, Shot, News, Wear, Wearers, Seats, Cast>;
 
 std::vector<std::uint8_t> encode(const Message &message);
 std::optional<Message> decode(std::span<const std::uint8_t> bytes);

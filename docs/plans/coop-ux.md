@@ -149,6 +149,18 @@ The service's two changes are additions: Verdite1's games keep working as they a
 - **Sums are the host's.** Guests tell what they added or took, the host tells what it came to. So two who spend at once are both
   counted. Two who use the last one at once both get its effect, and the count stops at none.
 
+## Friends' attacks
+
+Built 2027-01-01. A friend's spells, weapon magic and arrows are seen, and their swings, bows and spells heard, from where they stand.
+
+- The caster's machine tells each cast (`Cast`: magic, strength, place, angles, and the time on its pose clock). The others hold it until
+  they show the caster at that time, and drop it when it is over a second late.
+- It is the game's own effect, begun for a stand-in owner (`game/coop_friend_shots.h`). It hurts nobody: the caster's machine alone tells
+  hits. Only spells and weapon magic can be told, never a creature's.
+- All friends' effects together begin only while they hold less than half of the game's pool (the largest spell grows to some 150 of 384).
+- Their sounds are loaded into five banks of sound memory the game leaves free, the longest unused going first (`game/coop_banks.h`).
+- Not shown: spells that only act on their caster, such as healing.
+
 ## Words
 
 Labels are in Title Case as in the rest of the menu. Every new one goes into the five translations. A help text is there only where

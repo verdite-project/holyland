@@ -854,7 +854,8 @@ target_sources(game_data PRIVATE game/arachnophobia.c game/arachnophobia_picture
 # co-op (port/include/port/coop.h): the game's side
 target_sources(game_data PRIVATE game/coop_body.c game/coop_figure.c game/coop_pose.c game/coop_gait.c game/coop_sway.c game/coop_leg.c game/coop_swing.c game/coop_arm.c game/coop_turn.c
                game/coop_joints.c game/coop_motions.c game/coop_trunk.c game/coop_clear.c game/coop_hand.c game/coop_fallen.c game/coop_rules.c
-               game/coop_last_boss.c game/coop_shots.c)
+               game/coop_last_boss.c game/coop_shots.c game/coop_friend_shots.c game/coop_banks.c game/coop_bank_memory.c
+               game/coop_attack_sounds.c game/coop_file.c)
 target_sources(game_host PRIVATE game/coop.c game/coop_lying.c game/coop_places.c game/coop_pack.c game/coop_growth.c game/coop_gear.c game/coop_news.c) # (its state is the room's, not a save state's)
 if(TARGET verdite_online)
     add_library(kf4_coop_port STATIC port/coop/coop.cpp port/coop/coop_wire.cpp port/platform/root_certificates.cpp) # (C++20, which the rest of kf4_port is not)
@@ -1343,8 +1344,9 @@ foreach(module coop_figure coop_pose coop_gait coop_swing coop_joints coop_clear
     endif()
 endforeach()
 
-# Co-op's rules: falling, and what the host chose (game/coop_fallen.h, coop_rules.h)
-foreach(module coop_fallen coop_rules)
+# Co-op's rules: falling, and what the host chose (game/coop_fallen.h, coop_rules.h); when a friend's weapon is heard, and where
+# its sounds go in sound memory (game/coop_attack_sounds.h, coop_bank_memory.h)
+foreach(module coop_fallen coop_rules coop_attack_sounds coop_bank_memory)
     add_executable(${module}_test tests/${module}_test.c game/${module}.c)
     target_include_directories(${module}_test PRIVATE game port/include)
     if(NOT WIN32)

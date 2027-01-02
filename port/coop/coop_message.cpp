@@ -9,7 +9,7 @@
 namespace port::coop {
 namespace {
 
-constexpr std::uint8_t message_version = 8;
+constexpr std::uint8_t message_version = 9;
 
 bool between(std::uint8_t value, int first, int next) {
     return value >= first && value < next;
@@ -192,6 +192,24 @@ bool take(ByteReader &in, Shot &shot) {
     take_place(in, shot.place, shot.heading);
     shot.pitch = in.f32(angle_most);
     return in.ok() && shot.map < map_tags && shot.spawn < spawns_of_map;
+}
+
+void put(ByteWriter &out, const Cast &cast) {
+    out.u32(cast.told_ms);
+    out.u8(cast.map);
+    out.u8(cast.magic);
+    out.u16(cast.strength);
+    put_place(out, cast.place, cast.heading);
+    out.f32(cast.pitch);
+}
+bool take(ByteReader &in, Cast &cast) {
+    cast.told_ms = in.u32();
+    cast.map = in.u8();
+    cast.magic = in.u8();
+    cast.strength = in.u16();
+    take_place(in, cast.place, cast.heading);
+    cast.pitch = in.f32(angle_most);
+    return in.ok() && cast.map < map_tags && cast.magic != 0 && cast.magic < cast_magics && cast.strength <= strength_most;
 }
 
 void put(ByteWriter &out, const Rules &rules) {

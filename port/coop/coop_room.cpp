@@ -14,6 +14,8 @@ constexpr std::uint32_t creature_ms = CreatureOwners::silence_ms;
 constexpr std::size_t poses_kept = 32;
 constexpr std::size_t hits_kept = 256;
 constexpr std::size_t shots_kept = 32, news_kept = 256;          // (the game takes them each frame; effects have few slots)
+constexpr std::size_t casts_kept = 32;                                 // from each player
+constexpr std::uint32_t cast_late_ms = 1000;   // seen so long after it was cast, a spell is none any more
 constexpr std::size_t waiting_world_most = 2 * 1024 * 1024;
 constexpr std::size_t waiting_messages_most = 20000;
 constexpr std::size_t untaken_most = 4000; // (8 minutes of them: the host is in a menu, or gone)
@@ -185,6 +187,14 @@ bool Room::take_message(PeerId from, Other &other, Message &message, std::uint32
             return false;
         if (shots_.size() < shots_kept) // (a player in a menu takes none: that is no one's fault)
             shots_.push_back(*shot);
+        return true;
+    }
+    if (const auto *cast = std::get_if<Cast>(&message)) {
+        if (stage_ != Stage::playing || other.name.empty())
+            return false;
+        if (other.casts.size() >= casts_kept) // (nor is this)
+            other.casts.pop_front();
+        other.casts.push_back(*cast);
         return true;
     }
     if (const auto *news = std::get_if<News>(&message)) {
@@ -414,6 +424,7 @@ void Room::tell(const Creatures &creatures) {
 void Room::tell(const Hit &hit) { send_all(true, hit); }
 void Room::tell(const Shot &shot) { send_all(true, shot); }
 void Room::tell(const News &news) { send_all(true, news); }
+void Room::tell(const Cast &cast) { send_all(true, cast); }
 
 void Room::wear(const Gear &gear) {
     if (stage_ != Stage::playing || told_gear_ == gear)
@@ -505,8 +516,10 @@ void Room::wipe() {
     news_.clear();
     wardrobe_.clear(); // (the host has what it wore at the last save; the guests put on what is free then)
     told_gear_.reset();
-    for (auto &[peer, other] : others_)
+    for (auto &[peer, other] : others_) {
         other.welcomed = false;
+        other.casts.clear();
+    }
 }
 
 void Room::welcome_all() {
@@ -535,6 +548,22 @@ std::optional<Shot> Room::next_shot() {
     const Shot shot = shots_.front();
     shots_.pop_front();
     return shot;
+}
+
+std::optional<ToldCast> Room::next_cast(std::uint32_t now_ms) {
+    for (auto &[peer, other] : others_) {
+        const std::uint32_t shown = other.clock.at(now_ms) - shown_late_ms;
+        while (!other.casts.empty()) {
+            const auto since = static_cast<std::int32_t>(shown - other.casts.front().told_ms);
+            if (since < 0 && since > -static_cast<std::int32_t>(cast_late_ms))
+                break; // (not yet; told further ahead, it is of no clock known here)
+            const Cast cast = other.casts.front();
+            other.casts.pop_front();
+            if (since >= 0 && since < static_cast<std::int32_t>(cast_late_ms))
+                return ToldCast{cast, peer};
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<ToldNews> Room::next_news() {

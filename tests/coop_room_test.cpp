@@ -144,6 +144,30 @@ void play_together() {
     CHECK(hit && hit->damage == 40 && !two.room.next_hit());
     const auto shot = two.room.next_shot();
     CHECK(shot && shot->magic == 5 && shot->place[2] == 3 && !two.room.next_shot());
+    for (const std::uint32_t t : {50000u, 50033u}) { // a spell is seen with the pose it was cast in, a tenth of a second late
+        Pose pose;
+        pose.told_ms = t;
+        one.room.tell(pose);
+        two.room.poll(40000 + t - 50000, true);
+    }
+    one.room.tell(Cast{50033, 9, 5, 0, {1, 2, 3}, 0, 0});
+    one.room.tell(Cast{50050, 9, 6, 0, {}, 0, 0});
+    one.room.tell(Cast{90000, 9, 7, 0, {}, 0, 0}); // (of no clock: dropped)
+    two.room.poll(40040, true);
+    CHECK(!two.room.next_cast(40100));
+    const auto cast = two.room.next_cast(40135);
+    CHECK(cast && cast->cast.magic == 5 && cast->by == 2 && !two.room.next_cast(40135));
+    CHECK(two.room.next_cast(40155)->cast.magic == 6 && !two.room.next_cast(40155));
+    one.room.tell(Cast{50060, 9, 8, 0, {}, 0, 0}); // (taken from under a menu, much later)
+    two.room.poll(42000, true);
+    CHECK(!two.room.next_cast(42000));
+    for (int i = 0; i < 100; ++i)
+        one.room.tell(Cast{52000, 9, 8, 0, {}, 0, 0});
+    two.room.poll(42010, true);
+    int kept = 0;
+    while (two.room.next_cast(42110))
+        ++kept;
+    CHECK(kept == 32);
     one.room.tell(News{0, 6, 1, 0});
     two.room.tell(News{0, 0, 0, 30});
     host.room.poll(1290, true);
